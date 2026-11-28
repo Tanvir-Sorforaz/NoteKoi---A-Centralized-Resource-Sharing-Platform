@@ -14,6 +14,7 @@ import type {
   ListOwnResourcesQuery,
   ListResourcesQuery,
   PublishResourceInput,
+  ShareResourcesInput,
   UploadResourceInput,
 } from "./resource.validation.js";
 
@@ -89,7 +90,7 @@ export const listResourceVersions: RequestHandler = async (req, res) => {
   sendResponse(res, { message: "Resource versions loaded", data: versions });
 };
 
-/** POST /api/v1/resources/:id/publish — PRIVATE → PERMITTED or PLATFORM (S4-B3). */
+/** POST /api/v1/resources/:id/publish — compatibility endpoint for teacher audience changes. */
 export const publishResource: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<PublishResourceInput, never, ResourceIdParams>(res);
   const resource = await resourceService.publishResource(requireAuth(req), params.id, body);
@@ -103,6 +104,12 @@ export const addResourceGrants: RequestHandler = async (req, res) => {
   const resource = await resourceService.addResourceGrants(requireAuth(req), params.id, body);
 
   sendResponse(res, { message: "Batches added", data: resource });
+};
+
+export const shareResources: RequestHandler = async (req, res) => {
+  const { body } = getValidated<ShareResourcesInput>(res);
+  const resources = await resourceService.shareResources(requireAuth(req), body);
+  sendResponse(res, { message: "Files shared with batches", data: resources });
 };
 
 /** DELETE /api/v1/resources/:id/grants/:sessionId — revoke one batch (S4-B4). */
@@ -121,7 +128,7 @@ export const promoteResource: RequestHandler = async (req, res) => {
   sendResponse(res, { message: "Resource promoted to PLATFORM", data: resource });
 };
 
-/** PATCH /api/v1/resources/:id/visibility — change a CR-scoped file's audience. */
+/** PATCH /api/v1/resources/:id/visibility — change an approved resource's audience. */
 export const changeResourceVisibility: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<ChangeResourceVisibilityInput, never, ResourceIdParams>(res);
   const resource = await resourceService.changeResourceVisibility(requireAuth(req), params.id, body);
@@ -151,6 +158,16 @@ export const listResources: RequestHandler = async (req, res) => {
       total: result.total,
       totalPages: result.totalPages,
     },
+  });
+};
+
+export const listTeacherPlatformResources: RequestHandler = async (req, res) => {
+  const { query } = getValidated<never, ListResourcesQuery>(res);
+  const result = await resourceService.listTeacherPlatformResources(requireAuth(req), query);
+  sendResponse(res, {
+    message: "Platform teacher files loaded",
+    data: result.items,
+    meta: { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages },
   });
 };
 

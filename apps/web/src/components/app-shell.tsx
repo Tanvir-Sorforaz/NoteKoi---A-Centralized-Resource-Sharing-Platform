@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import {
   Bell,
   Building2,
+  BookOpen,
   ClipboardCheck,
   ChevronDown,
   CircleHelp,
@@ -14,6 +15,7 @@ import {
   MoreHorizontal,
   Moon,
   Search,
+  Globe2,
   Settings,
   Sun,
   Upload,
@@ -137,6 +139,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Link>
 
       <nav className="flex flex-1 flex-col gap-1" aria-label="Main navigation">
+        {user?.type === "TEACHER" ? <>
+          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /> <span>Dashboard</span></Link>
+          <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
+          <Link href="/published" className={cn("shell-nav-item", pathname === "/published" && "active")}><BookOpen /> <span>Published</span></Link>
+          <Link href="/platform-files" className={cn("shell-nav-item", pathname === "/platform-files" && "active")}><Globe2 /> <span>Platform files</span></Link>
+        </> : <>
         <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}>
           <Home /> <span>Dashboard</span>
         </Link>
@@ -169,6 +177,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {isCr ? <Link href="/review-queue" className={cn("shell-nav-item", pathname === "/review-queue" && "active")}>
           <ClipboardCheck /> <span>Review queue</span>
         </Link> : null}
+        </>}
       </nav>
 
       {user ? (
@@ -246,16 +255,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </div>
-        <div className="mobile-page-title">{pathname === "/dashboard" ? "Dashboard" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi"}</div>
+        <div className="mobile-page-title">{pathname === "/dashboard" ? "Dashboard" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : pathname === "/platform-files" ? "Platform files" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi"}</div>
       </header>
 
       <main className="app-main"><div className="app-content">{children}</div></main>
 
       <nav className="mobile-tabs" aria-label="Mobile navigation">
+        {user?.type === "TEACHER" ? <>
+          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
+          <Link href="/my-files" className={pathname === "/my-files" ? "active" : ""}><Upload />Files</Link>
+          <Link href="/published" className={pathname === "/published" ? "active" : ""}><BookOpen />Published</Link>
+          <Link href="/platform-files" className={pathname === "/platform-files" ? "active" : ""}><Globe2 />Platform</Link>
+        </> : <>
         <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
         <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") || pathname.startsWith("/courses") ? "active" : ""}><LayoutGrid />Semesters</Link>
         <Link href="/colleges" className={pathname.startsWith("/colleges") ? "active" : ""}><Building2 />Others</Link>
         {isCr ? <Link href="/review-queue" className={pathname === "/review-queue" ? "active" : ""}><ClipboardCheck />Queue</Link> : user?.type === "STUDENT" ? <Link href="/students" className={pathname === "/students" ? "active" : ""}><UserRound />Students</Link> : <Link href="/upload" className={pathname === "/upload" ? "active" : ""}><Upload />Uploads</Link>}
+        </>}
       </nav>
 
       {semesterDialog ? <div className="semester-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !createSemester.isPending && !renameSemester.isPending && !removeSemester.isPending) setSemesterDialog(null); }}>

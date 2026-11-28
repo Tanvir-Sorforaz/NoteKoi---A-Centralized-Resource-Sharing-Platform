@@ -17,6 +17,7 @@ import {
   publishResourceSchema,
   resourceGrantParamsSchema,
   resourceIdParamsSchema,
+  shareResourcesSchema,
   uploadResourceSchema,
 } from "./resource.validation.js";
 
@@ -84,6 +85,13 @@ resourceRouter.post(
   controller.addResourceGrants,
 );
 
+resourceRouter.post(
+  "/share",
+  checkAuth,
+  validateRequest({ body: shareResourcesSchema }),
+  controller.shareResources,
+);
+
 resourceRouter.delete(
   "/:id/grants/:sessionId",
   checkAuth,
@@ -138,6 +146,13 @@ resourceRouter.get(
   optionalAuth,
   validateRequest({ query: listResourcesQuerySchema }),
   controller.listResources,
+);
+
+resourceRouter.get(
+  "/platform",
+  checkAuth,
+  validateRequest({ query: listResourcesQuerySchema }),
+  controller.listTeacherPlatformResources,
 );
 
 // Before `/:id`, otherwise "mine" would be parsed as a resource id.

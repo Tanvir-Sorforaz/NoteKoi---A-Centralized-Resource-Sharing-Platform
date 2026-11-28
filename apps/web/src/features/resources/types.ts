@@ -45,6 +45,7 @@ export interface ResourceListItem {
   createdAt: string;
   updatedAt: string;
   uploader: { id: string; name: string };
+  college?: { id: string; name: string };
   department: { id: string; name: string };
   course: { id: string; name: string };
   versionNo: number | null;
@@ -80,6 +81,8 @@ export interface UploadTokenResult {
 }
 
 export interface ResourceListFilters {
+  collegeId?: string;
+  departmentId?: string;
   courseId?: string;
   semesterCourseId?: string;
   categoryId?: string;

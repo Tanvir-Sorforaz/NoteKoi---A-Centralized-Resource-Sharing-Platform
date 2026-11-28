@@ -25,6 +25,26 @@ function DashboardContent() {
     { href: "/dashboard#profile", title: "Profile and settings", description: "Your details, verification and preferences.", icon: UserRound },
   ] as const;
 
+  if (user.type === "TEACHER" && profile?.kind === "teacher") {
+    const teacherShortcuts = [
+      { href: "/my-files", title: "My files", description: "Manage your course files and batch permissions.", icon: LayoutGrid },
+      { href: "/published", title: "Published", description: "Review files shared with batches or everyone.", icon: Building2 },
+      { href: "/platform-files", title: "Platform files", description: "Browse teacher files shared across NoteKoi.", icon: Upload },
+      { href: "/my-files", title: "Upload a file", description: "Add a resource to one of your courses.", icon: Plus },
+      { href: "/notifications", title: "Notifications", description: "Review your latest updates.", icon: Bell },
+      { href: "/dashboard#profile", title: "Profile and settings", description: "Manage your profile and preferences.", icon: UserRound },
+    ] as const;
+    return <div className="dashboard-page">
+      <section className="welcome-card">
+        <h1>Welcome back, {user.name}</h1>
+        <p>Your teaching resources, ready to share with the right classes.</p>
+        <div className="badge-row"><span className="neutral-chip">{profile.college.name}</span>{profile.departments.map((item) => <span className="neutral-chip" key={item.id}>{item.name}</span>)}<span className="role-chip">Teacher</span></div>
+      </section>
+      <h2 className="shortcuts-title">Shortcuts</h2>
+      <div className="shortcuts-grid">{teacherShortcuts.map(({ href, title, description, icon: Icon }) => <Link href={href} key={title} className="shortcut-card"><span className="shortcut-icon"><Icon /></span><strong>{title}</strong><span className="shortcut-description">{description}</span></Link>)}</div>
+    </div>;
+  }
+
   return (
     <div className="dashboard-page">
       <section className="welcome-card">

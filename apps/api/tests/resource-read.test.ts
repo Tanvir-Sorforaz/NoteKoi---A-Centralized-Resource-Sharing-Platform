@@ -142,6 +142,11 @@ const uploadFixture = async (
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) return;
 
+  await prisma.resource.updateMany({
+    where: { audience: "PLATFORM", state: "APPROVED" },
+    data: { state: "DELETED", deletedAt: new Date() },
+  });
+
   const collegeA = await prisma.college.create({ data: { name: `Read College A ${runId}` } });
   const collegeB = await prisma.college.create({ data: { name: `Read College B ${runId}` } });
   const deptA = await prisma.department.create({ data: { name: `Read CSE ${runId}` } });
@@ -225,13 +230,14 @@ beforeAll(async () => {
     collegeId: f.a.collegeId,
     departmentIds: [f.a.departmentId],
   });
+  const browseSession = await prisma.session.create({ data: { departmentId: f.a.departmentId, name: `Browse Batch ${runId}` } });
   const browseStudent = await signUp({
     role: "STUDENT",
     name: "Browse Reader",
     email: emailOf("browse-student"),
     collegeId: f.a.collegeId,
     departmentId: f.a.departmentId,
-    sessionId: f.a.sessionId,
+    sessionId: browseSession.id,
     regNo: `BR-${runId}`,
   });
   const browseTeacher = await signUp({
@@ -293,7 +299,7 @@ beforeAll(async () => {
   await prisma.resource.updateMany({ where: { id: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
   await prisma.resourceVersion.updateMany({ where: { resourceId: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
   const permittedFile = await uploadFixture(browseTeacherCookie, `Browse permitted ${runId}`, "browse-permitted", {
-    audience: "PERMITTED", sessionIds: f.a.sessionId, semesterCourseId: placements[0]!.id,
+    audience: "PERMITTED", sessionIds: browseSession.id, semesterCourseId: placements[0]!.id,
   });
   const privateFile = await uploadFixture(browseTeacherCookie, `Browse private ${runId}`, "browse-private", {
     audience: "PRIVATE", semesterCourseId: placements[0]!.id,

@@ -364,8 +364,8 @@ describeWithDatabase("governance workflows (S5-B3)", () => {
     });
     expect(auditRows).toHaveLength(2);
     expect(auditRows.map((row) => ({ actorId: row.actorId, ...(row.metadata as Record<string, unknown>) }))).toEqual([
-      { actorId: fixtures.cr.userId, previousAudience: "COLLEGE", nextAudience: "PLATFORM" },
-      { actorId: fixtures.cr.userId, previousAudience: "PLATFORM", nextAudience: "COLLEGE" },
+      { actorId: fixtures.cr.userId, previousAudience: "COLLEGE", nextAudience: "PLATFORM", previousBatchIds: "", nextBatchIds: "" },
+      { actorId: fixtures.cr.userId, previousAudience: "PLATFORM", nextAudience: "COLLEGE", previousBatchIds: "", nextBatchIds: "" },
     ]);
   });
 
