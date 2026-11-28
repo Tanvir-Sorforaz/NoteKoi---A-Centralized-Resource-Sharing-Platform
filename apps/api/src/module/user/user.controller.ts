@@ -6,6 +6,7 @@ import * as userService from "./user.service.js";
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentsQueryInput,
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
   RejectVerificationInput,
@@ -49,6 +50,14 @@ export const listStudentVerifications: RequestHandler = async (req, res) => {
   const students = await userService.listStudentVerifications(requireAuth(req), query);
 
   sendResponse(res, { message: "Student registrations", data: students, meta: { total: students.length } });
+};
+
+/** GET /api/v1/users/batch */
+export const listBatchStudents: RequestHandler = async (req, res) => {
+  const { query } = getValidated<unknown, BatchStudentsQueryInput>(res);
+  const students = await userService.listBatchStudents(requireAuth(req), query);
+
+  sendResponse(res, { message: "Batch members", data: students, meta: { total: students.length } });
 };
 
 /** POST /api/v1/users/verification/students/:profileId/approve */

@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import {
   Bell,
   Building2,
+  ClipboardCheck,
   ChevronDown,
   CircleHelp,
   Home,
@@ -162,6 +163,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/my-uploads" className={cn("shell-nav-item", pathname === "/my-uploads" && "active")}>
           <Upload /> <span>My uploads</span>
         </Link>
+        {user?.type === "STUDENT" ? <Link href="/students" className={cn("shell-nav-item", pathname === "/students" && "active")}>
+          <UserRound /> <span>Students</span>
+        </Link> : null}
+        {isCr ? <Link href="/review-queue" className={cn("shell-nav-item", pathname === "/review-queue" && "active")}>
+          <ClipboardCheck /> <span>Review queue</span>
+        </Link> : null}
       </nav>
 
       {user ? (
@@ -239,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </div>
-        <div className="mobile-page-title">{pathname === "/dashboard" ? "Dashboard" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi"}</div>
+        <div className="mobile-page-title">{pathname === "/dashboard" ? "Dashboard" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi"}</div>
       </header>
 
       <main className="app-main"><div className="app-content">{children}</div></main>
@@ -248,7 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
         <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") || pathname.startsWith("/courses") ? "active" : ""}><LayoutGrid />Semesters</Link>
         <Link href="/colleges" className={pathname.startsWith("/colleges") ? "active" : ""}><Building2 />Others</Link>
-        <Link href="/upload" className={pathname === "/upload" ? "active" : ""}><Upload />Uploads</Link>
+        {isCr ? <Link href="/review-queue" className={pathname === "/review-queue" ? "active" : ""}><ClipboardCheck />Queue</Link> : user?.type === "STUDENT" ? <Link href="/students" className={pathname === "/students" ? "active" : ""}><UserRound />Students</Link> : <Link href="/upload" className={pathname === "/upload" ? "active" : ""}><Upload />Uploads</Link>}
       </nav>
 
       {semesterDialog ? <div className="semester-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !createSemester.isPending && !renameSemester.isPending && !removeSemester.isPending) setSemesterDialog(null); }}>

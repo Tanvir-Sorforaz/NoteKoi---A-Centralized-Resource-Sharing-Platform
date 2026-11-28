@@ -226,6 +226,52 @@ describeWithDatabase("resources: metadata and versions (S3-B7)", () => {
     expect(nonOwner.body.code).toBe("RESOURCE_NOT_FOUND");
   });
 
+  it("requeues an owned file when its semester or category changes", async () => {
+    const resource = await createStudentResource();
+    await approveInitial(resource.id);
+    const semester = await prisma.semester.create({
+      data: {
+        collegeId: fixtures.collegeId,
+        departmentId: fixtures.departmentId,
+        sessionId: fixtures.sessionId,
+        name: `Placement ${runId}`,
+        createdById: fixtures.cr.userId,
+      },
+    });
+    const placement = await prisma.semesterCourse.create({ data: { semesterId: semester.id, courseId: fixtures.courseId } });
+    const category = await prisma.category.create({ data: { semesterCourseId: placement.id, name: `Notes ${runId}`, createdById: fixtures.cr.userId } });
+    const otherBatchSemester = await prisma.semester.create({
+      data: {
+        collegeId: fixtures.collegeId,
+        departmentId: fixtures.departmentId,
+        sessionId: fixtures.otherSessionId,
+        name: `Other placement ${runId}`,
+        createdById: fixtures.otherCr.userId,
+      },
+    });
+    const otherPlacement = await prisma.semesterCourse.create({ data: { semesterId: otherBatchSemester.id, courseId: fixtures.courseId } });
+
+    expect((await api().patch(`/api/v1/resources/${resource.id}`).send({ semesterCourseId: placement.id })).status).toBe(401);
+    expect((await api().patch(`/api/v1/resources/${resource.id}`).set("Cookie", fixtures.peer.cookie).send({ semesterCourseId: placement.id })).status).toBe(404);
+    expect((await api().patch(`/api/v1/resources/${resource.id}`).set("Cookie", fixtures.student.cookie).send({ semesterCourseId: "bad-id" })).status).toBe(400);
+    expect((await api().patch(`/api/v1/resources/${resource.id}`).set("Cookie", fixtures.student.cookie).send({ semesterCourseId: otherPlacement.id })).status).toBe(400);
+
+    const updated = await api()
+      .patch(`/api/v1/resources/${resource.id}`)
+      .set("Cookie", fixtures.student.cookie)
+      .send({ semesterCourseId: placement.id, categoryId: category.id });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.state).toBe("PENDING");
+
+    const stored = await prisma.resource.findUniqueOrThrow({
+      where: { id: resource.id },
+      select: { state: true, semesterCourseId: true, categoryId: true, currentVersion: { select: { state: true } } },
+    });
+    expect(stored).toMatchObject({ state: "PENDING", semesterCourseId: placement.id, categoryId: category.id, currentVersion: { state: "PENDING" } });
+    const mine = await api().get("/api/v1/resources/mine").set("Cookie", fixtures.student.cookie);
+    expect(mine.body.data.find((item: { id: string }) => item.id === resource.id)).toMatchObject({ semester: semester.name, category: category.name, semesterCourseId: placement.id, categoryId: category.id });
+  });
+
   it("rejects scope changes and invalid metadata without mutating the resource", async () => {
     const resource = await createStudentResource();
     const response = await api()

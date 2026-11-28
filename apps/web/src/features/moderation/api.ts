@@ -1,5 +1,5 @@
 import { apiPost, apiRequest, toQueryString } from "@/lib/api";
-import type { ModerationQueueResult, ModerationQueueState } from "./types";
+import type { ModerationHistoryResult, ModerationQueueResult, ModerationQueueState } from "./types";
 
 export const fetchModerationQueue = async (
   params: { state?: ModerationQueueState; page: number; pageSize: number },
@@ -30,4 +30,18 @@ export const approveResource = async (id: string): Promise<void> => {
 
 export const rejectResource = async (id: string, reason: string): Promise<void> => {
   await apiPost(`/moderation/resources/${id}/reject`, { reason });
+};
+
+export const fetchModerationHistory = async (page: number, signal?: AbortSignal): Promise<ModerationHistoryResult> => {
+  const response = await apiRequest<ModerationHistoryResult["items"]>(`/moderation/history${toQueryString({ page, pageSize: 50 })}`, { signal });
+  const numberMeta = (key: string, fallback: number): number =>
+    typeof response.meta[key] === "number" ? (response.meta[key] as number) : fallback;
+
+  return {
+    items: response.data,
+    page: numberMeta("page", page),
+    pageSize: numberMeta("pageSize", 50),
+    total: numberMeta("total", response.data.length),
+    totalPages: numberMeta("totalPages", response.data.length ? 1 : 0),
+  };
 };

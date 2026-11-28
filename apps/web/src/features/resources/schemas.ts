@@ -21,6 +21,8 @@ export const resourceMetadataSchema = z.object({
   description: z.string().trim().max(2000),
   tags: z.string().trim().max(320),
   resourceType: z.enum(RESOURCE_TYPES),
+  semesterCourseId: z.uuid().nullable().optional(),
+  categoryId: z.uuid().nullable().optional(),
 });
 
 export type ResourceMetadataInput = z.infer<typeof resourceMetadataSchema>;

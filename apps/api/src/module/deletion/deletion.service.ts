@@ -26,6 +26,9 @@ const deletionRequestSelect = {
       uploader: { select: { id: true, name: true } },
       course: { select: { id: true, name: true } },
       session: { select: { id: true, name: true } },
+      semesterCourse: { select: { semester: { select: { name: true } } } },
+      category: { select: { name: true } },
+      currentVersion: { select: { versionNo: true, physicalFile: { select: { mimeType: true, sizeBytes: true } } } },
     },
   },
 } as const;
@@ -41,7 +44,20 @@ const toDeletionRequestView = (row: DeletionRequestRow): DeletionRequestView => 
   decidedAt: row.decidedAt?.toISOString() ?? null,
   requester: row.requester,
   decidedBy: row.decidedBy,
-  resource: row.resource,
+  resource: {
+    id: row.resource.id,
+    title: row.resource.title,
+    state: row.resource.state,
+    audience: row.resource.audience,
+    uploader: row.resource.uploader,
+    course: row.resource.course,
+    session: row.resource.session,
+    semester: row.resource.semesterCourse?.semester.name ?? null,
+    category: row.resource.category?.name ?? null,
+    versionNo: row.resource.currentVersion?.versionNo ?? null,
+    mimeType: row.resource.currentVersion?.physicalFile?.mimeType ?? null,
+    sizeBytes: row.resource.currentVersion?.physicalFile ? Number(row.resource.currentVersion.physicalFile.sizeBytes) : null,
+  },
 });
 
 const resourceNotFound = (): AppError => AppError.notFound("Resource not found", "RESOURCE_NOT_FOUND");
@@ -160,7 +176,7 @@ export const requestOrDeleteResource = async (
     return { resourceId: id, action: "DELETED", state: "DELETED" };
   }
 
-  if (resource.state === "PENDING") {
+  if (resource.state === "PENDING" || resource.state === "REJECTED") {
     await softDelete(auth, resource, false, false);
     return { resourceId: id, action: "CANCELED", state: "DELETED" };
   }
@@ -231,6 +247,7 @@ const decideDeletionRequest = async (
   auth: AuthUser,
   id: string,
   status: Extract<DeletionRequestStatus, "APPROVED" | "DENIED">,
+  decisionReason?: string,
 ): Promise<DeletionRequestView> => {
   const request = await prisma.deletionRequest.findFirst({
     where: { AND: [requestScope(auth), { id }] },
@@ -267,7 +284,7 @@ const decideDeletionRequest = async (
       payload: {
         resourceId: request.resourceId,
         resourceTitle: request.resource.title,
-        ...(status === "DENIED" ? { reason: request.reason } : {}),
+        ...(status === "DENIED" ? { reason: decisionReason } : {}),
       },
       excludeUserId: auth.userId,
     });
@@ -281,5 +298,27 @@ const decideDeletionRequest = async (
 export const approveDeletionRequest = (auth: AuthUser, id: string): Promise<DeletionRequestView> =>
   decideDeletionRequest(auth, id, "APPROVED");
 
-export const denyDeletionRequest = (auth: AuthUser, id: string): Promise<DeletionRequestView> =>
-  decideDeletionRequest(auth, id, "DENIED");
+export const denyDeletionRequest = (auth: AuthUser, id: string, reason: string): Promise<DeletionRequestView> =>
+  decideDeletionRequest(auth, id, "DENIED", reason);
+
+export const cancelDeletionRequest = async (auth: AuthUser, id: string): Promise<{ id: string; resourceId: string; status: "CANCELED" }> => {
+  const request = await prisma.deletionRequest.findFirst({
+    where: {
+      id,
+      requesterId: auth.userId,
+      status: "PENDING",
+      resource: { uploaderId: auth.userId, deletedAt: null },
+    },
+    select: { id: true, resourceId: true },
+  });
+
+  if (!request) throw requestNotFound();
+
+  const removed = await prisma.deletionRequest.deleteMany({ where: { id, requesterId: auth.userId, status: "PENDING" } });
+  if (removed.count === 0) {
+    throw AppError.conflict("This deletion request has already been decided", "DELETION_REQUEST_ALREADY_DECIDED");
+  }
+
+  return { ...request, status: "CANCELED" };
+};
+

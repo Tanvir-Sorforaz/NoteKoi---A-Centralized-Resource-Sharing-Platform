@@ -70,6 +70,12 @@ export interface ResourceListItem {
   uploaderType: UploaderType;
   collegeId: string;
   sessionId: string | null;
+  semesterId?: string | null;
+  semester?: string | null;
+  semesterCourseId?: string | null;
+  categoryId?: string | null;
+  category?: string | null;
+  pendingDeletionRequestId?: string | null;
   createdAt: string;
   updatedAt: string;
   uploader: { id: string; name: string };

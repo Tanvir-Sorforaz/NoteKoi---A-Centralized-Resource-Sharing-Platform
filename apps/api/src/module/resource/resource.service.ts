@@ -537,20 +537,73 @@ export const editResourceMetadata = async (
 ): Promise<ResourceDetail> => {
   const owned = await prisma.resource.findFirst({
     where: { id, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
-    select: { id: true },
+    select: {
+      id: true,
+      collegeId: true,
+      departmentId: true,
+      courseId: true,
+      sessionId: true,
+      semesterCourseId: true,
+      categoryId: true,
+      currentVersionId: true,
+    },
   });
 
   if (!owned) throw resourceNotFound();
 
-  const updated = await prisma.resource.update({
-    where: { id },
-    data: {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.description !== undefined ? { description: input.description || null } : {}),
-      ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
-      ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
-    },
-    select: detailSelect,
+  const nextSemesterCourseId = input.semesterCourseId === undefined ? owned.semesterCourseId : input.semesterCourseId;
+  const nextCategoryId = input.categoryId === undefined ? owned.categoryId : input.categoryId;
+  const placementChanged = nextSemesterCourseId !== owned.semesterCourseId || nextCategoryId !== owned.categoryId;
+  let nextCourseId = owned.courseId;
+
+  if (nextSemesterCourseId) {
+    const placement = await prisma.semesterCourse.findFirst({
+      where: {
+        id: nextSemesterCourseId,
+        semester: {
+          is: {
+            collegeId: owned.collegeId,
+            departmentId: owned.departmentId,
+            ...(auth.profile?.kind === "student" ? { sessionId: auth.profile.sessionId } : {}),
+          },
+        },
+        ...(auth.profile?.kind === "teacher" ? { teacherProfileId: auth.profile.id } : {}),
+      },
+      select: { id: true, courseId: true },
+    });
+    if (!placement) throw AppError.badRequest("Choose a course in your own department", "INVALID_SEMESTER_COURSE");
+    nextCourseId = placement.courseId;
+
+    if (nextCategoryId) {
+      const category = await prisma.category.findFirst({
+        where: { id: nextCategoryId, semesterCourseId: placement.id, isSystem: false },
+        select: { id: true },
+      });
+      if (!category) throw AppError.badRequest("Choose a category from the selected course", "INVALID_CATEGORY");
+    }
+  } else if (nextCategoryId) {
+    throw AppError.badRequest("Choose a course before selecting a category", "INVALID_CATEGORY");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (placementChanged && owned.currentVersionId) {
+      await tx.resourceVersion.updateMany({
+        where: { id: owned.currentVersionId, resourceId: id, state: { in: ["APPROVED", "REJECTED", "IN_REVIEW", "PENDING"] } },
+        data: { state: "PENDING", rejectionReason: null },
+      });
+    }
+
+    return tx.resource.update({
+      where: { id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined ? { description: input.description || null } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
+        ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
+        ...(placementChanged ? { semesterCourseId: nextSemesterCourseId, categoryId: nextCategoryId, courseId: nextCourseId, state: "PENDING" as const } : {}),
+      },
+      select: detailSelect,
+    });
   });
 
   return toResourceDetail(updated);
@@ -1277,6 +1330,11 @@ const buildListFilters = (query: ListResourcesQuery): Prisma.ResourceWhereInput[
 
 const ownListSelect = {
   ...listSelect,
+  semesterCourseId: true,
+  categoryId: true,
+  semesterCourse: { select: { semesterId: true, semester: { select: { id: true, name: true } } } },
+  category: { select: { name: true } },
+  deletionRequests: { where: { status: "PENDING" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { id: true } },
   versions: {
     orderBy: { versionNo: "desc" },
     take: 1,
@@ -1286,6 +1344,12 @@ const ownListSelect = {
 
 const toOwnListItem = (row: Prisma.ResourceGetPayload<{ select: typeof ownListSelect }>): ResourceListItem => ({
   ...toListItem(row),
+  semesterId: row.semesterCourse?.semester.id ?? null,
+  semester: row.semesterCourse?.semester.name ?? null,
+  semesterCourseId: row.semesterCourseId,
+  categoryId: row.categoryId,
+  category: row.category?.name ?? null,
+  pendingDeletionRequestId: row.deletionRequests[0]?.id ?? null,
   latestVersionState: row.versions[0]?.state ?? row.currentVersion?.state ?? null,
   rejectionReason: row.versions[0]?.rejectionReason ?? null,
 });

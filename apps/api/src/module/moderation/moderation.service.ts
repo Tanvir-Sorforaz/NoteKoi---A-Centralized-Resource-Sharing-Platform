@@ -1,7 +1,7 @@
 import type { Prisma } from "../../../generated/prisma/client.js";
 import type { EscalationStatus, ResourceState, VersionState } from "../../../generated/prisma/enums.js";
 import { writeAuditLog } from "../../lib/audit.js";
-import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
+import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import { notifyUsers } from "../notification/notification.service.js";
@@ -9,6 +9,7 @@ import type {
   ModerationDecision,
   ModerationQueueItem,
   ModerationQueueResult,
+    ModerationHistoryResult,
   EscalationListResult,
   EscalationView,
 } from "./moderation.interface.js";
@@ -17,6 +18,7 @@ import type {
   DecideEscalationInput,
   ListEscalationsQuery,
   ModerationQueueQuery,
+  ModerationHistoryQuery,
 } from "./moderation.validation.js";
 
 /**
@@ -116,6 +118,8 @@ const queueSelect = {
   uploader: { select: { id: true, name: true, email: true } },
   course: { select: { id: true, name: true } },
   session: { select: { id: true, name: true } },
+  semesterCourse: { select: { semester: { select: { name: true } } } },
+  category: { select: { name: true } },
   currentVersion: {
     select: {
       versionNo: true,
@@ -147,6 +151,8 @@ const toQueueItem = (row: {
   uploader: { id: string; name: string; email: string };
   course: { id: string; name: string };
   session: { id: string; name: string } | null;
+  semesterCourse: { semester: { name: string } } | null;
+  category: { name: string } | null;
   currentVersion: {
     versionNo: number;
     state: ModerationQueueItem["versionState"];
@@ -179,6 +185,8 @@ const toQueueItem = (row: {
   uploader: row.uploader,
   course: row.course,
   session: row.session,
+  semester: row.semesterCourse?.semester.name ?? null,
+  category: row.category?.name ?? null,
     };
   })(),
 });
@@ -212,6 +220,10 @@ export const listModerationQueue = async (
   auth: AuthUser,
   query: ModerationQueueQuery,
 ): Promise<ModerationQueueResult> => {
+  if (!isClassRepresentative(auth.roles)) {
+    throw AppError.forbidden("Only a CR or Co-CR can access the review queue", "FORBIDDEN_ROLE");
+  }
+
   const queueState: Prisma.ResourceWhereInput = query.state
     ? { OR: [{ state: query.state }, { versions: { some: { state: query.state } } }] }
     : {
@@ -245,6 +257,72 @@ export const listModerationQueue = async (
     pageSize: query.pageSize,
     total,
     totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+  };
+};
+
+export const listModerationHistory = async (
+  auth: AuthUser,
+  query: ModerationHistoryQuery,
+): Promise<ModerationHistoryResult> => {
+  if (!isClassRepresentative(auth.roles)) {
+    throw AppError.forbidden("Only a CR or Co-CR can access the review queue", "FORBIDDEN_ROLE");
+  }
+
+  const where: Prisma.ResourceWhereInput = {
+    AND: [
+      moderationScope(auth),
+      {
+        OR: [
+          { state: { in: ["APPROVED", "REJECTED"] } },
+          { versions: { some: { state: { in: ["APPROVED", "REJECTED"] } } } },
+        ],
+      },
+      { NOT: { OR: [{ state: { in: MOVABLE } }, { versions: { some: { state: { in: MOVABLE_VERSIONS } } } }] } },
+    ],
+  };
+  const [total, rows] = await prisma.$transaction([
+    prisma.resource.count({ where }),
+    prisma.resource.findMany({
+      where,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+      select: {
+        ...queueSelect,
+        updatedAt: true,
+        versions: {
+          orderBy: { versionNo: "desc" },
+          take: 1,
+          select: {
+            versionNo: true,
+            state: true,
+            updatedAt: true,
+            physicalFile: { select: { mimeType: true, sizeBytes: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const items = rows.flatMap((row) => {
+    const latestVersion = row.versions[0];
+    const decision = latestVersion?.state === "APPROVED" || latestVersion?.state === "REJECTED"
+      ? latestVersion.state
+      : row.state === "APPROVED" || row.state === "REJECTED" ? row.state : null;
+
+    if (!decision) return [];
+
+    const item = toQueueItem({ ...row, versions: latestVersion ? [latestVersion] : [] });
+
+    return [{ ...item, decision, decidedAt: (latestVersion?.updatedAt ?? row.updatedAt).toISOString() }];
+  });
+
+  return {
+    items,
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / query.pageSize),
   };
 };
 

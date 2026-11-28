@@ -7,6 +7,7 @@ import type { EntityRef, MeResponse } from "../auth/auth.interface.js";
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentsQueryInput,
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
   RoleListQueryInput,
@@ -15,6 +16,7 @@ import type {
   VerificationListQueryInput,
 } from "./user.validation.js";
 import type {
+  BatchStudentItem,
   RoleAssignmentItem,
   RoleRevocationResponse,
   RoleSummary,
@@ -243,6 +245,73 @@ export const listStudentVerifications = async (
   });
 
   return rows.map(toStudentItem);
+};
+
+export const listBatchStudents = async (
+  auth: AuthUser,
+  query: BatchStudentsQueryInput,
+): Promise<BatchStudentItem[]> => {
+  const profile = auth.profile;
+
+  if (auth.type !== "STUDENT" || profile?.kind !== "student") {
+    throw AppError.forbidden("Only students and class representatives can view batch members", "FORBIDDEN_ROLE");
+  }
+
+  const isCr = crScopes(auth).some(
+    (scope) =>
+      scope.collegeId === profile.collegeId &&
+      scope.departmentId === profile.departmentId &&
+      scope.sessionId === profile.sessionId,
+  );
+  const search = query.q?.trim();
+  const rows = await prisma.studentProfile.findMany({
+    where: {
+      collegeId: profile.collegeId,
+      departmentId: profile.departmentId,
+      sessionId: profile.sessionId,
+      verificationStatus: "ACTIVE",
+      ...(search
+        ? {
+            user: {
+              OR: [
+                { name: { contains: search, mode: "insensitive" as const } },
+                ...(isCr ? [{ studentProfile: { regNo: { contains: search, mode: "insensitive" as const } } }] : []),
+              ],
+            },
+          }
+        : {}),
+    },
+    orderBy: { user: { name: "asc" } },
+    take: query.limit,
+    select: {
+      id: true,
+      regNo: true,
+      department: { select: { id: true, name: true } },
+      session: { select: { id: true, name: true } },
+      user: {
+        select: {
+          name: true,
+          roles: {
+            where: { ...activeNow(), role: { in: ["CR", "CO_CR"] } },
+            select: { role: true },
+          },
+        },
+      },
+    },
+  });
+
+  return rows.map((row) => {
+    const role = row.user.roles[0]?.role;
+
+    return {
+      profileId: row.id,
+      name: row.user.name,
+      ...(isCr ? { regNo: row.regNo } : {}),
+      department: row.department,
+      session: row.session,
+      role: role === "CR" || role === "CO_CR" ? role : "STUDENT",
+    };
+  });
 };
 
 interface StudentProfileScope {

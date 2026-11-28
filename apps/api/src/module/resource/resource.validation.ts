@@ -83,6 +83,8 @@ export const editResourceMetadataSchema = z
       return tagsInput.parse(value);
     }, z.array(z.string().trim().min(1).max(32)).max(10).optional()),
     resourceType: z.enum(RESOURCE_TYPES).optional(),
+    semesterCourseId: z.union([z.uuid(), z.null()]).optional(),
+    categoryId: z.union([z.uuid(), z.null()]).optional(),
   })
   .strict()
   .refine((value) => Object.values(value).some((entry) => entry !== undefined), {

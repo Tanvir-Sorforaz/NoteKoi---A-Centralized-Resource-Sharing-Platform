@@ -16,7 +16,13 @@ export const moderationQueueQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+export const moderationHistoryQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 export type ModerationQueueQuery = z.infer<typeof moderationQueueQuerySchema>;
+export type ModerationHistoryQuery = z.infer<typeof moderationHistoryQuerySchema>;
 
 export const moderationResourceIdParamsSchema = z.object({
   id: z.string().uuid(),
@@ -29,7 +35,7 @@ export const rejectResourceSchema = z.object({
   reason: z
     .string()
     .trim()
-    .min(10, "Give the uploader at least a sentence")
+    .min(5, "Give the uploader a reason of at least 5 characters")
     .max(500, "Keep the reason under 500 characters"),
 });
 
