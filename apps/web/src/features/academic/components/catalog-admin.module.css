@@ -1,0 +1,220 @@
+.page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.filter {
+  display: flex;
+  width: min(100%, 240px);
+  flex-direction: column;
+  gap: 5px;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filter select {
+  width: 100%;
+  height: 38px;
+  color: hsl(var(--foreground));
+}
+
+.toolbarSpacer {
+  min-width: 8px;
+  flex: 1;
+}
+
+.table {
+  --catalog-columns: minmax(0, 1.8fr) minmax(0, 1.2fr) 88px 48px;
+  overflow: visible;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--card));
+}
+
+.tableHead,
+.tableRow {
+  display: grid;
+  grid-template-columns: var(--catalog-columns);
+  align-items: center;
+  gap: 12px;
+}
+
+.tableHead {
+  min-height: 34px;
+  padding: 7px 16px;
+  background: hsl(var(--surface-secondary));
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.tableRow {
+  min-height: 56px;
+  padding: 8px 16px;
+  border-top: 1px solid hsl(var(--border));
+  font-size: 13px;
+}
+
+.tableHead > *:nth-child(n + 2),
+.tableRow > *:nth-child(n + 2) {
+  min-width: 0;
+  justify-self: center;
+  text-align: center;
+}
+
+.tableHead > :first-child,
+.tableRow > :first-child {
+  min-width: 0;
+  justify-self: start;
+  text-align: left;
+}
+
+.courseName {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.teachers {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: hsl(var(--muted-foreground));
+}
+
+.fileCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+}
+
+.moreButton {
+  width: 32px;
+  height: 32px;
+}
+
+.dialogBackdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(17 18 24 / 34%);
+}
+
+.dialog {
+  width: min(100%, 440px);
+  max-height: min(90vh, 680px);
+  overflow: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 16px 48px rgb(0 0 0 / 18%);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.dialogHeader h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dialogClose {
+  width: 32px;
+  height: 32px;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.dialogField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.dialogError {
+  border-left: 3px solid hsl(var(--destructive));
+  padding: 8px 10px;
+  background: hsl(var(--danger-soft));
+  color: hsl(var(--destructive));
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .toolbar {
+    align-items: stretch;
+  }
+
+  .filter {
+    width: calc(50% - 6px);
+    min-width: 0;
+  }
+
+  .toolbarSpacer {
+    display: none;
+  }
+
+  .toolbar > button {
+    width: 100%;
+  }
+
+  .table {
+    --catalog-columns: minmax(0, 1.15fr) minmax(0, 1fr) 48px 36px;
+  }
+
+  .tableHead,
+  .tableRow {
+    gap: 6px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .tableHead {
+    font-size: 10px;
+  }
+
+  .tableRow {
+    font-size: 12px;
+  }
+}

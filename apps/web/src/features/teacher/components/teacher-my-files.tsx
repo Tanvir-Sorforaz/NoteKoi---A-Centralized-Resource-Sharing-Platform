@@ -2,29 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { MoreHorizontal, UploadCloud, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useMe } from "@/features/auth/hooks/use-auth";
-import { useCourseList } from "@/features/academic/hooks";
-import { fetchSemester } from "@/features/academic/semester-api";
-import { useAddSemesterCourse, useRemoveSemesterCourse, useRenameSemester, useSemesters } from "@/features/academic/semester-hooks";
-import { useSessionList } from "@/features/academic/hooks";
-import type { SemesterCourse, SemesterDetail } from "@/features/academic/semester-types";
+import { useAddTeacherCourse, useCatalogEntries, useFixedSemesters, useRemoveTeacherCourse, useSessionList, useTeacherCourses } from "@/features/academic/hooks";
+import type { TeacherCourseView } from "@/features/academic/types";
 import { useMyResources, useResourceDetail, useShareResources, useUpdateResourceMetadata, useUploadResource, useUploadResourceVersion } from "@/features/resources/hooks";
 import { deleteTeacherResource, fetchResourceDetail } from "@/features/resources/api";
 import type { ResourceListItem, ResourceType } from "@/features/resources/types";
 import { getErrorMessage } from "@/lib/api";
 import { ManageBatchesDialog, TeacherResourceAudienceDialog } from "./teacher-published";
-
-interface TeacherCourse {
-  semesterId: string;
-  semesterName: string;
-  course: SemesterCourse;
-}
 
 function fileType(resource: ResourceListItem) {
   const mime = resource.mimeType?.toLowerCase() ?? "";
@@ -42,13 +34,11 @@ function audience(resource: ResourceListItem) {
 
 export function TeacherMyFiles() {
   const me = useMe();
-  const semesters = useSemesters(Boolean(me.data));
+  const semesters = useFixedSemesters(Boolean(me.data));
   const resources = useMyResources();
-  const queryClient = useQueryClient();
   const upload = useUploadResource();
-  const addSemesterCourse = useAddSemesterCourse();
-  const renameSemester = useRenameSemester();
-  const removeSemesterCourse = useRemoveSemesterCourse();
+  const addTeacherCourse = useAddTeacherCourse();
+  const removeTeacherCourse = useRemoveTeacherCourse();
   const [activeCourseId, setActiveCourseId] = useState("");
   const [search, setSearch] = useState("");
   const [audienceFilter, setAudienceFilter] = useState("ALL");
@@ -57,11 +47,13 @@ export function TeacherMyFiles() {
   const [batchDialog, setBatchDialog] = useState<{ resourceIds: string[]; departmentId: string } | null>(null);
   const [manageBatchesResourceId, setManageBatchesResourceId] = useState("");
   const [audienceDialog, setAudienceDialog] = useState<{ resources: ResourceListItem[]; action: "private" | "everyone" } | null>(null);
-  const [courseDialog, setCourseDialog] = useState<{ kind: "add" } | { kind: "edit" | "remove"; entry: TeacherCourse } | null>(null);
-  const [courseChoice, setCourseChoice] = useState("");
-  const [newCourseName, setNewCourseName] = useState("");
-  const [semesterLabel, setSemesterLabel] = useState("");
+  const [courseDialog, setCourseDialog] = useState(false);
+  const [removeCourseTarget, setRemoveCourseTarget] = useState<TeacherCourseView | null>(null);
+  const [dialogSemesterId, setDialogSemesterId] = useState("");
+  const [dialogDepartmentId, setDialogDepartmentId] = useState("");
+  const [dialogCourseId, setDialogCourseId] = useState("");
   const [courseError, setCourseError] = useState("");
+  const [removeCourseError, setRemoveCourseError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadTags, setUploadTags] = useState("");
@@ -69,21 +61,14 @@ export function TeacherMyFiles() {
   const [uploadError, setUploadError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const profileId = me.data?.profile?.kind === "teacher" ? me.data.profile.id : "";
-  const courseQuery = useQuery<TeacherCourse[]>({
-    queryKey: ["teacher-courses", profileId, semesters.data?.map((semester) => semester.id)],
-    enabled: Boolean(profileId && semesters.data),
-    queryFn: async () => {
-      const details = await Promise.all((semesters.data ?? []).map((semester) => fetchSemester(semester.id)));
-      return details.flatMap((detail: SemesterDetail, index) => detail.courses
-        .filter((course) => course.teacherProfileId === profileId)
-        .map((course) => ({ semesterId: detail.id, semesterName: semesters.data?.[index]?.name ?? detail.name, course })));
-    },
-  });
-  const courses = courseQuery.data ?? [];
-  const activeCourse = courses.find((entry) => entry.course.id === activeCourseId) ?? courses[0];
-  const activeSemester = semesters.data?.find((semester) => semester.id === activeCourse?.semesterId);
-  const departmentCourses = useCourseList({ departmentId: activeSemester?.departmentId, status: "active" }, Boolean(activeSemester?.departmentId));
-  const courseResources = (resources.data ?? []).filter((resource) => resource.semesterCourseId === activeCourse?.course.id);
+  const teacherCourses = useTeacherCourses(Boolean(profileId));
+  const courses = teacherCourses.data ?? [];
+  const activeCourse = courses.find((entry) => entry.id === activeCourseId) ?? courses[0];
+  const teacherDepartments = me.data?.profile?.kind === "teacher" ? me.data.profile.departments : [];
+  const catalogCourses = useCatalogEntries(dialogSemesterId, dialogDepartmentId);
+  const availableCatalogCourses = (catalogCourses.data ?? []).filter((entry) => !courses.some((course) => course.id === entry.id));
+  const selectedCatalogCourse = availableCatalogCourses.find((entry) => entry.id === dialogCourseId);
+  const courseResources = (resources.data ?? []).filter((resource) => resource.semesterCourseId === activeCourse?.id);
   const term = search.trim().toLowerCase();
   const rows = courseResources.filter((resource) =>
     (!term || [resource.title, ...resource.tags].some((value) => value.toLowerCase().includes(term))) &&
@@ -111,7 +96,7 @@ export function TeacherMyFiles() {
       await upload.mutateAsync({
         input: {
           title: uploadTitle.trim(), description: "", tags: uploadTags, resourceType: "OTHER",
-          courseId: activeCourse.course.courseId, semesterCourseId: activeCourse.course.id,
+          courseId: activeCourse.courseId, semesterCourseId: activeCourse.id,
           categoryId: "", audience: "PRIVATE",
         },
         file: uploadFile,
@@ -127,33 +112,36 @@ export function TeacherMyFiles() {
   };
   const openAddCourse = () => {
     setCourseError("");
-    setCourseChoice("");
-    setNewCourseName("");
-    setSemesterLabel(activeCourse?.semesterName ?? "");
-    setCourseDialog({ kind: "add" });
+    setDialogSemesterId("");
+    setDialogDepartmentId("");
+    setDialogCourseId("");
+    setCourseDialog(true);
   };
   const saveCourseDialog = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!courseDialog || !activeCourse) return;
+    if (!courseDialog || !selectedCatalogCourse) return;
     setCourseError("");
     try {
-      if (courseDialog.kind === "add") {
-        const input = courseChoice === "__create__"
-          ? { courseName: newCourseName.trim(), semesterNumber: Number(semesterLabel.match(/\\d+/)?.[0]) || undefined, teacherProfileId: profileId }
-          : { courseId: courseChoice, teacherProfileId: profileId };
-        const added = await addSemesterCourse.mutateAsync({ semesterId: activeCourse.semesterId, input });
-        await queryClient.invalidateQueries({ queryKey: ["teacher-courses", profileId] });
-        if (typeof added === "object" && added !== null && "id" in added) setActiveCourseId(String(added.id));
-      } else if (courseDialog.kind === "edit") {
-        await renameSemester.mutateAsync({ id: courseDialog.entry.semesterId, name: semesterLabel.trim() });
-      } else {
-        await removeSemesterCourse.mutateAsync(courseDialog.entry.course.id);
-        setSelectedIds([]);
-      }
-      setCourseDialog(null);
-      await queryClient.invalidateQueries({ queryKey: ["teacher-courses", profileId] });
+      const added = await addTeacherCourse.mutateAsync({
+        semesterId: dialogSemesterId,
+        departmentId: dialogDepartmentId,
+        courseId: selectedCatalogCourse.courseId,
+      });
+      setActiveCourseId(added.id);
+      setCourseDialog(false);
     } catch (error) {
       setCourseError(getErrorMessage(error));
+    }
+  };
+  const removeCourse = async () => {
+    if (!removeCourseTarget) return;
+    setRemoveCourseError("");
+    try {
+      await removeTeacherCourse.mutateAsync(removeCourseTarget.id);
+      setSelectedIds([]);
+      setRemoveCourseTarget(null);
+    } catch (error) {
+      setRemoveCourseError(getErrorMessage(error));
     }
   };
   const updateSelectedVisibility = async (target: "PRIVATE" | "PLATFORM") => {
@@ -169,30 +157,32 @@ export function TeacherMyFiles() {
         <Button disabled={pendingVerification || !activeCourse} onClick={() => setUploadOpen(true)}><UploadCloud aria-hidden /> Upload</Button>
       </header>
 
-      {courseQuery.isPending || semesters.isPending ? <div className="space-y-2" aria-label="Loading courses"><div className="h-10 animate-pulse rounded-lg bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-muted" /></div> : null}
-      {courseQuery.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(courseQuery.error)}</p> : null}
-      {!courseQuery.isPending && courses.length === 0 ? <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground"><p>Add the courses you teach to start uploading.</p><Button variant="outline" className="mt-3 border-dashed" disabled={pendingVerification} onClick={openAddCourse}>+ Add course</Button></div> : null}
+      {teacherCourses.isPending || semesters.isPending ? <div className="space-y-2" aria-label="Loading courses"><div className="h-10 animate-pulse rounded-lg bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-muted" /></div> : null}
+      {teacherCourses.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(teacherCourses.error)}</p> : null}
+      {!teacherCourses.isPending && courses.length === 0 ? <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground"><p>Add the courses you teach to start uploading.</p><Button variant="outline" className="mt-3 border-dashed" disabled={pendingVerification} onClick={openAddCourse}>+ Add course</Button></div> : null}
 
       {activeCourse ? <>
         <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Courses">
-          {courses.map((entry) => <div key={entry.course.id} className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 ${entry.course.id === activeCourse.course.id ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>
-            <button type="button" role="tab" aria-selected={entry.course.id === activeCourse.course.id} onClick={() => { setActiveCourseId(entry.course.id); setSelectedIds([]); }} className="min-w-0 max-w-48 px-1 text-left">
-              <span className="block truncate text-[13px] font-semibold">{entry.course.name}</span><span className="block truncate text-[11px] opacity-80">{entry.semesterName}</span>
+          {courses.map((entry) => <div key={entry.id} className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 ${entry.id === activeCourse.id ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>
+            <button type="button" role="tab" aria-selected={entry.id === activeCourse.id} onClick={() => { setActiveCourseId(entry.id); setSelectedIds([]); }} className="min-w-0 max-w-48 px-1 text-left">
+              <span className="block truncate text-[13px] font-semibold">{entry.courseName}</span><span className="block truncate text-[11px] opacity-80">Semester {entry.semesterNumber}, {entry.departmentName}</span>
             </button>
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Course actions for ${entry.course.name}`} disabled={pendingVerification} className="size-5 shrink-0 rounded-full text-current"><MoreHorizontal aria-hidden className="size-4" /></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Course actions for ${entry.courseName}`} disabled={pendingVerification} className="size-5 shrink-0 rounded-full text-current"><MoreHorizontal aria-hidden className="size-4" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" collisionPadding={8}>
-                <DropdownMenuItem onSelect={() => { setSemesterLabel(entry.semesterName); setCourseError(""); setCourseDialog({ kind: "edit", entry }); }}>Edit</DropdownMenuItem>
-                <DropdownMenuItem disabled={entry.course.fileCount > 0} title={entry.course.fileCount > 0 ? "Only a course without your files can be removed. Delete its files first." : undefined} className="text-destructive focus:text-destructive" onSelect={() => { setCourseError(""); setCourseDialog({ kind: "remove", entry }); }}>Remove</DropdownMenuItem>
+                <DropdownMenuItem disabled={entry.fileCount > 0 || removeTeacherCourse.isPending} title={entry.fileCount > 0 ? "Only a course without your files can be removed. Delete its files first." : undefined} className="danger-action" onSelect={() => { setRemoveCourseError(""); setRemoveCourseTarget(entry); }}>
+                  <span>Remove</span>
+                  {entry.fileCount > 0 ? <small>Only a course without your files can be removed. Delete its files first.</small> : null}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>)}
-          <Button variant="outline" className="shrink-0 border-dashed" disabled={pendingVerification || !activeCourse} onClick={openAddCourse}>+ Add course</Button>
+          <Button variant="outline" className="shrink-0 border-dashed" disabled={pendingVerification} onClick={openAddCourse}>+ Add course</Button>
         </div>
 
         <div className="overflow-hidden rounded-xl border bg-card">
           <div className="flex flex-wrap items-center gap-2 border-b p-3">
-            <Input className="min-w-0 flex-1 basis-full sm:basis-72" aria-label={`Search in ${activeCourse.course.name}`} placeholder={`Search in ${activeCourse.course.name}`} value={search} onChange={(event) => setSearch(event.target.value)} />
+            <Input className="min-w-0 flex-1 basis-full sm:basis-72" aria-label={`Search in ${activeCourse.courseName}`} placeholder={`Search in ${activeCourse.courseName}`} value={search} onChange={(event) => setSearch(event.target.value)} />
             <select className="h-9 min-w-0 max-w-full flex-1 rounded-lg border bg-background px-3 text-sm sm:flex-none" aria-label="Audience filter" value={audienceFilter} onChange={(event) => setAudienceFilter(event.target.value)}>
               <option value="ALL">Audience: All</option><option value="PRIVATE">Private</option><option value="PERMITTED">Shared</option><option value="PLATFORM">Everyone</option>
             </select>
@@ -212,30 +202,28 @@ export function TeacherMyFiles() {
 
       {selectedIds.length ? <div className="fixed inset-x-3 bottom-20 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-[#1B1B1F] px-4 py-2.5 text-white shadow-lg md:inset-x-auto md:bottom-4 md:left-[calc(var(--sidebar-width)+20px)] md:right-5 md:flex-nowrap">
         <div className="flex shrink-0 items-center gap-2"><strong className="whitespace-nowrap text-sm">{selectedIds.length} {selectedIds.length === 1 ? "file" : "files"} selected</strong><Button variant="ghost" size="sm" className="text-white" onClick={() => setSelectedIds(rows.map((row) => row.id))}>Select all</Button><Button variant="ghost" size="sm" className="text-white" onClick={() => { setSelectedIds([]); setSelectMode(false); }}>Clear</Button></div>
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-1"><Button disabled={pendingVerification || !activeSemester} onClick={() => activeSemester && setBatchDialog({ resourceIds: selectedIds, departmentId: activeSemester.departmentId })} className="min-w-0 bg-primary text-primary-foreground"><span className="truncate">Give permission to batches</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More selection actions" className="shrink-0 text-white"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" collisionPadding={8}><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PLATFORM")}>Make visible to everyone</DropdownMenuItem><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PRIVATE")}>Make private</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1"><Button disabled={pendingVerification || !activeCourse} onClick={() => activeCourse && setBatchDialog({ resourceIds: selectedIds, departmentId: activeCourse.departmentId })} className="min-w-0 bg-primary text-primary-foreground"><span className="truncate">Give permission to batches</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More selection actions" className="shrink-0 text-white"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" collisionPadding={8}><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PLATFORM")}>Make visible to everyone</DropdownMenuItem><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PRIVATE")}>Make private</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
       </div> : null}
       {batchDialog ? <TeacherBatchDialog resourceIds={batchDialog.resourceIds} departmentId={batchDialog.departmentId} onClose={() => setBatchDialog(null)} onSaved={() => { setBatchDialog(null); setSelectedIds([]); setSelectMode(false); }} /> : null}
       {manageBatchesResourceId ? <ManageBatchesDialog resourceId={manageBatchesResourceId} onClose={() => setManageBatchesResourceId("")} /> : null}
       {audienceDialog ? <TeacherResourceAudienceDialog resource={audienceDialog.resources} initialAction={audienceDialog.action} onClose={() => setAudienceDialog(null)} onSaved={() => { setAudienceDialog(null); if (selectedIds.length) { setSelectedIds([]); setSelectMode(false); } }} /> : null}
-      {courseDialog && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !addSemesterCourse.isPending && !renameSemester.isPending && !removeSemesterCourse.isPending) setCourseDialog(null); }}>
+      {courseDialog && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !addTeacherCourse.isPending) setCourseDialog(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="teacher-course-dialog-title" className="w-full max-w-[420px] rounded-xl border bg-card p-5 shadow-xl max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:max-w-none max-sm:rounded-b-none">
-          <header className="mb-4 flex items-center justify-between"><h2 id="teacher-course-dialog-title" className="text-lg font-semibold">{courseDialog.kind === "add" ? "Add course" : courseDialog.kind === "edit" ? "Edit semester label" : "Remove course"}</h2><Button type="button" variant="ghost" size="icon" aria-label="Close course dialog" onClick={() => setCourseDialog(null)}><X /></Button></header>
+          <header className="mb-4 flex items-center justify-between"><h2 id="teacher-course-dialog-title" className="text-lg font-semibold">Add course</h2><Button type="button" variant="ghost" size="icon" aria-label="Close course dialog" disabled={addTeacherCourse.isPending} onClick={() => setCourseDialog(false)}><X /></Button></header>
           <form className="space-y-4" onSubmit={(event) => void saveCourseDialog(event)}>
-            {courseDialog.kind === "add" ? <>
-              <label className="block space-y-1 text-sm">Choose a course<select className="h-10 w-full rounded-lg border bg-background px-3" required value={courseChoice} onChange={(event) => setCourseChoice(event.target.value)}><option value="">Choose a course</option>{(departmentCourses.data ?? []).map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}<option value="__create__">+ Create new course</option></select></label>
-              {courseChoice === "__create__" ? <>
-                <label className="block space-y-1 text-sm">Course name<Input autoFocus required minLength={2} maxLength={160} value={newCourseName} onChange={(event) => setNewCourseName(event.target.value)} placeholder="Course name" /></label>
-                <label className="block space-y-1 text-sm">Semester label<Input required maxLength={80} value={semesterLabel} onChange={(event) => setSemesterLabel(event.target.value)} placeholder="Semester 3" /></label>
-              </> : null}
-              {departmentCourses.isPending ? <p className="text-xs text-muted-foreground">Loading department courses…</p> : null}
-              {departmentCourses.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(departmentCourses.error)}</p> : null}
-            </> : courseDialog.kind === "edit" ? <label className="block space-y-1 text-sm">Semester label<Input autoFocus required minLength={2} maxLength={80} value={semesterLabel} onChange={(event) => setSemesterLabel(event.target.value)} /></label> : <p className="text-sm text-muted-foreground">Remove <strong>{courseDialog.entry.course.name}</strong> from this semester?</p>}
+            <label className="block space-y-1 text-sm">Semester<Select value={dialogSemesterId} disabled={semesters.isPending || addTeacherCourse.isPending} onChange={(event) => { setDialogSemesterId(event.target.value); setDialogDepartmentId(""); setDialogCourseId(""); }}><option value="">Select a semester</option>{semesters.data?.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}</Select></label>
+            <label className="block space-y-1 text-sm">Department<Select value={dialogDepartmentId} disabled={!dialogSemesterId || addTeacherCourse.isPending} onChange={(event) => { setDialogDepartmentId(event.target.value); setDialogCourseId(""); }}><option value="">Select a department</option>{teacherDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</Select></label>
+            <label className="block space-y-1 text-sm">Course<Select value={dialogCourseId} disabled={!dialogSemesterId || !dialogDepartmentId || catalogCourses.isPending || teacherCourses.isPending || addTeacherCourse.isPending} onChange={(event) => setDialogCourseId(event.target.value)}><option value="">Select a course</option>{availableCatalogCourses.map((entry) => <option key={entry.id} value={entry.id}>{entry.courseName}</option>)}</Select></label>
+            {catalogCourses.isPending && dialogSemesterId && dialogDepartmentId ? <p className="text-xs text-muted-foreground">Loading courses…</p> : null}
+            {catalogCourses.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(catalogCourses.error)}</p> : null}
+            {!catalogCourses.isPending && dialogSemesterId && dialogDepartmentId && availableCatalogCourses.length === 0 ? <p className="text-sm text-muted-foreground">No courses yet for this semester and department. Ask the Platform Admin to add one.</p> : null}
             {courseError ? <p role="alert" className="text-sm text-destructive">{courseError}</p> : null}
-            <footer className="flex justify-end gap-2 border-t pt-3"><Button type="button" variant="outline" disabled={addSemesterCourse.isPending || renameSemester.isPending || removeSemesterCourse.isPending} onClick={() => setCourseDialog(null)}>Cancel</Button><Button type="submit" variant={courseDialog.kind === "remove" ? "destructive" : "default"} disabled={addSemesterCourse.isPending || renameSemester.isPending || removeSemesterCourse.isPending || (courseDialog.kind === "add" && (!courseChoice || departmentCourses.isPending || (courseChoice === "__create__" && (newCourseName.trim().length < 2 || semesterLabel.trim().length < 2)))) || (courseDialog.kind === "edit" && semesterLabel.trim().length < 2) || (courseDialog.kind === "remove" && courseDialog.entry.course.fileCount > 0)}>{addSemesterCourse.isPending || renameSemester.isPending || removeSemesterCourse.isPending ? "Saving…" : courseDialog.kind === "remove" ? "Remove" : "Save"}</Button></footer>
+            <footer className="flex justify-end gap-2 border-t pt-3"><Button type="button" variant="outline" disabled={addTeacherCourse.isPending} onClick={() => setCourseDialog(false)}>Cancel</Button><Button type="submit" disabled={!selectedCatalogCourse || catalogCourses.isPending || teacherCourses.isPending || addTeacherCourse.isPending}>{addTeacherCourse.isPending ? "Saving…" : "Save"}</Button></footer>
           </form>
         </section>
       </div>, document.body) : null}
-      {uploadOpen && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !upload.isPending) setUploadOpen(false); }}><section role="dialog" aria-modal="true" aria-labelledby="teacher-upload-title" className="w-full max-w-lg rounded-xl border bg-card p-5 shadow-xl"><header className="mb-4 flex items-center justify-between"><h2 id="teacher-upload-title" className="text-lg font-semibold">Upload to {activeCourse?.course.name}</h2><Button variant="ghost" size="icon" aria-label="Close upload dialog" onClick={() => setUploadOpen(false)}><X /></Button></header><form className="space-y-3" onSubmit={(event) => void submitUpload(event)}><label className="block space-y-1 text-sm">Title<Input required minLength={3} maxLength={200} value={uploadTitle} onChange={(event) => setUploadTitle(event.target.value)} /></label><label className="block space-y-1 text-sm">File<Input ref={fileInput} type="file" required accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} /></label><label className="block space-y-1 text-sm">Tags<Input maxLength={320} placeholder="Comma-separated" value={uploadTags} onChange={(event) => setUploadTags(event.target.value)} /></label><p className="text-xs text-muted-foreground">New teacher uploads start as Private.</p>{uploadError ? <p role="alert" className="text-sm text-destructive">{uploadError}</p> : null}<footer className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>Cancel</Button><Button type="submit" disabled={upload.isPending || !uploadFile}>{upload.isPending ? "Uploading…" : "Upload"}</Button></footer></form></section></div>, document.body) : null}
+      {removeCourseTarget && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !removeTeacherCourse.isPending) setRemoveCourseTarget(null); }}><section role="dialog" aria-modal="true" aria-labelledby="teacher-remove-course-title" className="w-full max-w-[420px] rounded-xl border bg-card p-5 shadow-xl"><header className="mb-4 flex items-center justify-between"><h2 id="teacher-remove-course-title" className="text-lg font-semibold">Remove course</h2><Button type="button" variant="ghost" size="icon" aria-label="Close remove course dialog" disabled={removeTeacherCourse.isPending} onClick={() => setRemoveCourseTarget(null)}><X /></Button></header><p className="text-sm text-muted-foreground">Remove <strong>{removeCourseTarget.courseName}</strong> from your teaching list?</p>{removeCourseError ? <p role="alert" className="mt-3 text-sm text-destructive">{removeCourseError}</p> : null}<footer className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" disabled={removeTeacherCourse.isPending} onClick={() => setRemoveCourseTarget(null)}>Cancel</Button><Button type="button" variant="destructive" disabled={removeTeacherCourse.isPending} onClick={() => void removeCourse()}>{removeTeacherCourse.isPending ? "Removing…" : "Remove"}</Button></footer></section></div>, document.body) : null}
+      {uploadOpen && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !upload.isPending) setUploadOpen(false); }}><section role="dialog" aria-modal="true" aria-labelledby="teacher-upload-title" className="w-full max-w-lg rounded-xl border bg-card p-5 shadow-xl"><header className="mb-4 flex items-center justify-between"><h2 id="teacher-upload-title" className="text-lg font-semibold">Upload to {activeCourse?.courseName}</h2><Button variant="ghost" size="icon" aria-label="Close upload dialog" onClick={() => setUploadOpen(false)}><X /></Button></header><form className="space-y-3" onSubmit={(event) => void submitUpload(event)}><label className="block space-y-1 text-sm">Title<Input required minLength={3} maxLength={200} value={uploadTitle} onChange={(event) => setUploadTitle(event.target.value)} /></label><label className="block space-y-1 text-sm">File<Input ref={fileInput} type="file" required accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} /></label><label className="block space-y-1 text-sm">Tags<Input maxLength={320} placeholder="Comma-separated" value={uploadTags} onChange={(event) => setUploadTags(event.target.value)} /></label><p className="text-xs text-muted-foreground">New teacher uploads start as Private.</p>{uploadError ? <p role="alert" className="text-sm text-destructive">{uploadError}</p> : null}<footer className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>Cancel</Button><Button type="submit" disabled={upload.isPending || !uploadFile}>{upload.isPending ? "Uploading…" : "Upload"}</Button></footer></form></section></div>, document.body) : null}
     </section>
   );
 }

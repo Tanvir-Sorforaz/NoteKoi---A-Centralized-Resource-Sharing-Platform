@@ -10,7 +10,7 @@ export const resourceUploadSchema = z.object({
   resourceType: z.enum(RESOURCE_TYPES),
   courseId: z.uuid("Choose a course"),
   semesterCourseId: z.uuid("Choose a semester course"),
-  categoryId: z.uuid("Choose a category"),
+  categoryId: z.union([z.uuid("Choose a category"), z.literal("")]),
   audience: z.enum(RESOURCE_AUDIENCES),
 });
 

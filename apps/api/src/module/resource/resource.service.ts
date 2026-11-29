@@ -212,22 +212,22 @@ const resolveUploadContext = async (
       select: {
         id: true,
         courseId: true,
-        teacherProfileId: true,
-        semester: { select: { collegeId: true, departmentId: true, sessionId: true } },
+        teacherLinks: {
+          where: profile?.kind === "teacher" ? { teacherProfileId: profile.id } : undefined,
+          select: { id: true },
+        },
       },
     });
-    if (
-      !placement || placement.courseId !== course.id || placement.semester.collegeId !== collegeId ||
-      placement.semester.departmentId !== course.departmentId ||
-      (policy.isStudent && placement.semester.sessionId !== policy.sessionId) ||
-      (profile?.kind === "teacher" && placement.teacherProfileId !== profile.id)
-    ) {
+    if (!placement || placement.courseId !== course.id || (profile?.kind === "teacher" && placement.teacherLinks.length === 0)) {
       throw AppError.badRequest("Choose a semester course that matches this resource", "INVALID_SEMESTER_COURSE");
     }
     semesterCourseId = placement.id;
     if (input.categoryId) {
+      if (profile?.kind === "teacher") {
+        throw AppError.badRequest("Teacher uploads appear in Sir's slides", "TEACHER_CATEGORY_FORBIDDEN");
+      }
       const category = await prisma.category.findFirst({
-        where: { id: input.categoryId, semesterCourseId: placement.id, isSystem: false },
+        where: { id: input.categoryId, semesterCourseId: placement.id, collegeId, isSystem: false },
         select: { id: true },
       });
       if (!category) throw AppError.badRequest("Choose a category in this semester course", "INVALID_CATEGORY");
@@ -568,6 +568,7 @@ export const editResourceMetadata = async (
       departmentId: true,
       courseId: true,
       sessionId: true,
+      uploaderType: true,
       semesterCourseId: true,
       categoryId: true,
       currentVersionId: true,
@@ -585,14 +586,8 @@ export const editResourceMetadata = async (
     const placement = await prisma.semesterCourse.findFirst({
       where: {
         id: nextSemesterCourseId,
-        semester: {
-          is: {
-            collegeId: owned.collegeId,
-            departmentId: owned.departmentId,
-            ...(auth.profile?.kind === "student" ? { sessionId: auth.profile.sessionId } : {}),
-          },
-        },
-        ...(auth.profile?.kind === "teacher" ? { teacherProfileId: auth.profile.id } : {}),
+        course: { departmentId: owned.departmentId },
+        ...(auth.profile?.kind === "teacher" ? { teacherLinks: { some: { teacherProfileId: auth.profile.id } } } : {}),
       },
       select: { id: true, courseId: true },
     });
@@ -600,8 +595,11 @@ export const editResourceMetadata = async (
     nextCourseId = placement.courseId;
 
     if (nextCategoryId) {
+      if (owned.uploaderType === "TEACHER") {
+        throw AppError.badRequest("Teacher uploads appear in Sir's slides", "TEACHER_CATEGORY_FORBIDDEN");
+      }
       const category = await prisma.category.findFirst({
-        where: { id: nextCategoryId, semesterCourseId: placement.id, isSystem: false },
+        where: { id: nextCategoryId, semesterCourseId: placement.id, collegeId: owned.collegeId, isSystem: false },
         select: { id: true },
       });
       if (!category) throw AppError.badRequest("Choose a category from the selected course", "INVALID_CATEGORY");
@@ -1295,64 +1293,69 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   sizeBytes: row.currentVersion?.physicalFile ? Number(row.currentVersion.physicalFile.sizeBytes) : null,
 });
 
-export const listBrowseSemesters = (query: BrowseSemestersQuery) =>
-  prisma.semester.findMany({
-    where: { collegeId: query.collegeId, departmentId: query.departmentId },
-    distinct: ["name"],
-    orderBy: { name: "asc" },
-    select: { name: true },
-  }).then((rows) => rows.map((row) => row.name));
+export const listBrowseSemesters = (_query: BrowseSemestersQuery) =>
+  prisma.semester.findMany({ orderBy: { number: "asc" }, select: { name: true } }).then((rows) => rows.map((row) => row.name));
 
 export const listBrowseCourses = async (query: BrowseCoursesQuery) => {
+  const semester = await prisma.semester.findFirst({ where: { name: query.semester }, select: { id: true } });
+  if (!semester) return [];
   const placements = await prisma.semesterCourse.findMany({
     where: {
-      semester: { collegeId: query.collegeId, departmentId: query.departmentId, name: query.semester },
-      course: { isActive: true },
+      semesterId: semester.id,
+      course: { departmentId: query.departmentId, isActive: true },
     },
-    orderBy: [{ course: { name: "asc" } }, { teacherProfile: { user: { name: "asc" } } }],
+    orderBy: { course: { name: "asc" } },
     select: {
+      id: true,
       courseId: true,
-      name: true,
-      teacherProfileId: true,
       course: { select: { name: true } },
-      teacherProfile: { select: { user: { select: { name: true } } } },
-      categories: { select: { name: true } },
+      teacherLinks: {
+        where: { teacherProfile: { collegeId: query.collegeId } },
+        select: { teacherProfile: { select: { id: true, user: { select: { name: true } } } } },
+      },
+      categories: { where: { collegeId: query.collegeId }, select: { name: true } },
     },
   });
-  const grouped = new Map<string, { courseId: string; name: string; teacherProfileId: string | null; teacherName: string | null; categories: Set<string> }>();
-  for (const placement of placements) {
-    const key = `${placement.courseId}:${placement.teacherProfileId ?? "none"}`;
-    const course = grouped.get(key) ?? {
-      courseId: placement.courseId,
-      name: placement.name ?? placement.course.name,
-      teacherProfileId: placement.teacherProfileId,
-      teacherName: placement.teacherProfile?.user.name ?? null,
-      categories: new Set<string>(),
-    };
-    for (const category of placement.categories) {
-      if (category.name.toLowerCase() !== "sir's slides") course.categories.add(category.name);
-    }
-    grouped.set(key, course);
-  }
-  return [...grouped.values()].map((course) => ({ ...course, categories: [...course.categories].sort((a, b) => a.localeCompare(b)) }));
+  return placements.map((entry) => ({
+    id: entry.id,
+    courseId: entry.courseId,
+    name: entry.course.name,
+    teacherNames: entry.teacherLinks.map((link) => link.teacherProfile.user.name).sort((a, b) => a.localeCompare(b)),
+    teachers: entry.teacherLinks.map((link) => ({ id: link.teacherProfile.id, name: link.teacherProfile.user.name })),
+    categories: entry.categories.map((category) => category.name).filter((name) => name.toLowerCase() !== "sir's slides").sort((a, b) => a.localeCompare(b)),
+  }));
 };
 
 export const listBrowseFiles = async (viewer: Viewer, query: BrowseFilesQuery): Promise<ResourceListItem[]> => {
-  const filters: Prisma.ResourceWhereInput[] = [
-    buildVisibilityWhere(viewer),
-    { uploaderType: "TEACHER", audience: { in: viewer.includeOtherColleges ? ["PLATFORM", "COLLEGE"] : ["PLATFORM"] } },
-    { collegeId: query.collegeId, departmentId: query.departmentId },
-    {
-      semesterCourse: {
-        is: {
-          courseId: query.courseId,
-          teacherProfileId: query.teacherProfileId === "none" ? null : query.teacherProfileId,
-          semester: { is: { collegeId: query.collegeId, departmentId: query.departmentId, name: query.semester } },
-        },
+  const semester = await prisma.semester.findFirst({ where: { name: query.semester }, select: { id: true } });
+  if (!semester) return [];
+  const entry = await prisma.semesterCourse.findFirst({
+    where: { semesterId: semester.id, courseId: query.courseId, course: { departmentId: query.departmentId } },
+    select: {
+      id: true,
+      teacherLinks: {
+        where: { teacherProfile: { collegeId: query.collegeId } },
+        select: { teacherProfile: { select: { userId: true } } },
       },
     },
+  });
+  if (!entry) return [];
+  const filters: Prisma.ResourceWhereInput[] = [
+    buildVisibilityWhere(viewer),
+    { collegeId: query.collegeId, departmentId: query.departmentId, semesterCourseId: entry.id },
   ];
-  if (query.categoryName !== "Sir's slides") filters.push({ category: { is: { name: query.categoryName } } });
+  if (query.categoryName === "Sir's slides") {
+    filters.push({
+      uploaderType: "TEACHER",
+      audience: { in: ["PERMITTED", "PLATFORM"] },
+      uploaderId: { in: entry.teacherLinks.map((link) => link.teacherProfile.userId) },
+    });
+  } else {
+    filters.push({
+      uploaderType: "STUDENT",
+      category: { is: { name: query.categoryName, collegeId: query.collegeId } },
+    });
+  }
   const rows = await prisma.resource.findMany({
     where: { AND: filters },
     orderBy: { createdAt: "desc" },

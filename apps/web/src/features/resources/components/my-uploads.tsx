@@ -89,7 +89,7 @@ export function MyUploads() {
     if (dialog?.kind !== "edit") return;
     setEditSemesterId(activeSemesterId);
     setEditSemesterCourseId(dialog.resource.semesterCourseId ?? "");
-    setEditCategoryId(dialog.resource.categoryId ?? "");
+    setEditCategoryId(dialog.resource.uploaderType === "TEACHER" ? "" : dialog.resource.categoryId ?? "");
     setEditTitle(dialog.resource.title);
     setEditDescription(dialog.resource.description ?? "");
     setEditTags(dialog.resource.tags.join(", "));
@@ -190,7 +190,7 @@ export function MyUploads() {
                 <label className="uploads-field">Tags<input value={editTags} onChange={(event) => setEditTags(event.target.value)} maxLength={320} placeholder="Comma-separated" /></label>
                 <label className="uploads-field">Semester<select value={editSemesterId} onChange={(event) => { setEditSemesterId(event.target.value); setEditSemesterCourseId(""); setEditCategoryId(""); setDidChooseSemester(true); }}><option value="">No semester</option>{semesters.data?.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}</select></label>
                 <label className="uploads-field">Course<select value={editSemesterCourseId} onChange={(event) => { setEditSemesterCourseId(event.target.value); setEditCategoryId(""); }} disabled={!editSemesterId}><option value="">Choose a course</option>{selectedSemester.data?.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>
-                <label className="uploads-field">Category<select value={editCategoryId} onChange={(event) => setEditCategoryId(event.target.value)} disabled={!editSemesterCourseId}><option value="">No category</option>{selectedCourse?.categories.filter((category) => !category.isSystem).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+                {dialog.resource.uploaderType !== "TEACHER" ? <label className="uploads-field">Category<select value={editCategoryId} onChange={(event) => setEditCategoryId(event.target.value)} disabled={!editSemesterCourseId}><option value="">No category</option>{selectedCourse?.categories.filter((category) => !category.isSystem && category.id !== null).map((category) => <option key={category.id} value={category.id!}>{category.name}</option>)}</select></label> : null}
                 {placementChanged ? <p className="uploads-warning">Changing course or category sends this file back to your CR for review.</p> : null}
               </> : dialog.kind === "version" ? <label className="uploads-field">Replacement file<input ref={fileInput} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(event) => setVersionFile(event.target.files?.[0] ?? null)} required /><small>The current approved version stays live until review is complete.</small></label>
                 : dialog.kind === "request-delete" ? <><label className="uploads-field">Reason<textarea name="reason" rows={3} minLength={10} maxLength={500} required placeholder="Why should this file be removed?" /></label><p className="uploads-dialog-note">Your CR will review this request.</p></>

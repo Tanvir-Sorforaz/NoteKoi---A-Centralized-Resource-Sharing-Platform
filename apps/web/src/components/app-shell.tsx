@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
-  MoreHorizontal,
   Moon,
   Search,
   Globe2,
@@ -30,11 +29,7 @@ import { toast } from "sonner";
 import { useLogout, useMe } from "@/features/auth/hooks/use-auth";
 import { useMarkAllNotificationsRead, useNotifications, useUnreadNotificationCount } from "@/features/notifications/hooks";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { getErrorMessage } from "@/lib/api";
-import { useCreateSemester, useRemoveSemester, useRenameSemester, useSemesters } from "@/features/academic/semester-hooks";
-import type { SemesterListItem } from "@/features/academic/semester-types";
+import { useFixedSemesters } from "@/features/academic/hooks";
 
 const AUTH_ROUTES = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password"];
 
@@ -47,10 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const me = useMe();
-  const semesters = useSemesters(Boolean(me.data));
-  const createSemester = useCreateSemester();
-  const removeSemester = useRemoveSemester();
-  const renameSemester = useRenameSemester();
+  const semesters = useFixedSemesters(Boolean(me.data));
   const unread = useUnreadNotificationCount(Boolean(me.data));
   const notifications = useNotifications(1, false);
   const markAll = useMarkAllNotificationsRead();
@@ -60,11 +52,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
-  const [semesterDialog, setSemesterDialog] = useState<"create" | "rename" | "remove" | null>(null);
-  const [semesterName, setSemesterName] = useState("");
-  const [semesterToRename, setSemesterToRename] = useState<SemesterListItem | null>(null);
-  const [semesterToRemove, setSemesterToRemove] = useState<SemesterListItem | null>(null);
-  const [semesterError, setSemesterError] = useState("");
 
   useEffect(() => setThemeReady(true), []);
 
@@ -81,45 +68,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? session.slice(department.length + 1)
       : session;
   const isCr = user?.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ?? false;
-
-  const openSemesterDialog = (type: "create" | "rename", semester?: SemesterListItem) => {
-    setSemesterError("");
-    setSemesterToRename(semester ?? null);
-    setSemesterName(semester?.name ?? "");
-    setSemesterDialog(type);
-  };
-
-  const openRemoveSemesterDialog = (semester: SemesterListItem) => {
-    setSemesterError("");
-    setSemesterToRemove(semester);
-    setSemesterDialog("remove");
-  };
-
-  const submitSemesterDialog = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSemesterError("");
-    try {
-      if (semesterDialog === "create") {
-        const id = await createSemester.mutateAsync({ name: semesterName.trim() });
-        setSemesterDialog(null);
-        router.push(`/semesters/${id}`);
-      } else if (semesterDialog === "rename" && semesterToRename) {
-        await renameSemester.mutateAsync({ id: semesterToRename.id, name: semesterName.trim() });
-        setSemesterDialog(null);
-      } else if (semesterDialog === "remove" && semesterToRemove) {
-        const previousIndex = semesters.data?.findIndex((item) => item.id === semesterToRemove.id) ?? -1;
-        await removeSemester.mutateAsync(semesterToRemove.id);
-        setSemesterDialog(null);
-        const refreshed = await semesters.refetch();
-        const remaining = refreshed.data ?? [];
-        const nearest = remaining[previousIndex > 0 ? previousIndex - 1 : 0];
-        router.push(nearest ? `/semesters/${nearest.id}` : "/semesters");
-      }
-    } catch (error) {
-      setSemesterError(getErrorMessage(error));
-    }
-  };
-
   const onLogout = async () => {
     try {
       await logout.mutateAsync();
@@ -142,6 +90,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {user?.type === "TEACHER" ? <>
           <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /> <span>Dashboard</span></Link>
           <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
+          <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={cn("shell-nav-item", pathname.startsWith("/semesters") && "active")}><LayoutGrid /> <span>Semesters</span><ChevronDown className="ml-auto" /></Link>
+          {semesters.data?.map((semester) => <Link key={semester.id} href={`/semesters/${semester.id}`} className={cn("semester-link", pathname === `/semesters/${semester.id}` && "active")}>{semester.name}</Link>)}
           <Link href="/published" className={cn("shell-nav-item", pathname === "/published" && "active")}><BookOpen /> <span>Published</span></Link>
           <Link href="/platform-files" className={cn("shell-nav-item", pathname === "/platform-files" && "active")}><Globe2 /> <span>Platform files</span></Link>
         </> : <>
@@ -151,20 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={cn("shell-nav-item", pathname.startsWith("/semesters") && "active")}>
           <LayoutGrid /> <span>Semesters</span><ChevronDown className="ml-auto" />
         </Link>
-        {semesters.data?.map((semester) => <div className="semester-nav-row" key={semester.id}>
-          <Link href={`/semesters/${semester.id}`} className={cn("semester-link", pathname === `/semesters/${semester.id}` && "active")}>{semester.name}</Link>
-          {isCr ? <DropdownMenu>
-            <DropdownMenuTrigger asChild><button type="button" className="semester-nav-more" aria-label={`Manage ${semester.name}`}><MoreHorizontal /></button></DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onSelect={() => openSemesterDialog("rename", semester)}>Rename</DropdownMenuItem>
-              <DropdownMenuItem className="danger-action" disabled={semester._count.courses > 0 || removeSemester.isPending} onSelect={() => openRemoveSemesterDialog(semester)}>
-                Remove
-                {semester._count.courses > 0 ? <small>Only an empty semester can be removed. Remove its courses first.</small> : null}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu> : null}
-        </div>)}
-        {isCr ? <button type="button" className="semester-link semester-create-link" onClick={() => openSemesterDialog("create")}>+ New semester</button> : null}
+        {semesters.data?.map((semester) => <Link key={semester.id} href={`/semesters/${semester.id}`} className={cn("semester-link", pathname === `/semesters/${semester.id}` && "active")}>{semester.name}</Link>)}
         <Link href="/colleges" className={cn("shell-nav-item", pathname.startsWith("/colleges") && "active")}>
           <Building2 /> <span>Other departments and colleges</span>
         </Link>
@@ -264,8 +201,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {user?.type === "TEACHER" ? <>
           <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
           <Link href="/my-files" className={pathname === "/my-files" ? "active" : ""}><Upload />Files</Link>
+          <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") ? "active" : ""}><LayoutGrid />Semesters</Link>
           <Link href="/published" className={pathname === "/published" ? "active" : ""}><BookOpen />Published</Link>
-          <Link href="/platform-files" className={pathname === "/platform-files" ? "active" : ""}><Globe2 />Platform</Link>
         </> : <>
         <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
         <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") || pathname.startsWith("/courses") ? "active" : ""}><LayoutGrid />Semesters</Link>
@@ -274,16 +211,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </>}
       </nav>
 
-      {semesterDialog ? <div className="semester-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !createSemester.isPending && !renameSemester.isPending && !removeSemester.isPending) setSemesterDialog(null); }}>
-        <section className="semester-dialog shell-semester-dialog" role="dialog" aria-modal="true" aria-labelledby="shell-semester-dialog-title">
-          <div className="semester-dialog-header"><h2 id="shell-semester-dialog-title">{semesterDialog === "create" ? "New semester" : semesterDialog === "rename" ? "Rename semester" : "Remove semester"}</h2><button type="button" aria-label="Close dialog" disabled={removeSemester.isPending} onClick={() => setSemesterDialog(null)}><X /></button></div>
-          <form onSubmit={submitSemesterDialog}>
-            {semesterDialog === "remove" ? <p className="dialog-confirm-copy">Remove <strong>{semesterToRemove?.name}</strong>?</p> : <label className="dialog-field"><span>Semester name</span><input autoFocus value={semesterName} onChange={(event) => setSemesterName(event.target.value)} placeholder="Semester 3" required minLength={2} maxLength={80} /></label>}
-            {semesterError ? <p className="dialog-error" role="alert">{semesterError}</p> : null}
-            <div className="semester-dialog-actions"><Button type="button" variant="outline" disabled={createSemester.isPending || renameSemester.isPending || removeSemester.isPending} onClick={() => setSemesterDialog(null)}>Cancel</Button><Button type="submit" variant={semesterDialog === "remove" ? "destructive" : "default"} disabled={createSemester.isPending || renameSemester.isPending || removeSemester.isPending || (semesterDialog !== "remove" && semesterName.trim().length < 2)}>{removeSemester.isPending ? "Removing…" : createSemester.isPending || renameSemester.isPending ? "Saving…" : semesterDialog === "remove" ? "Remove" : "Save"}</Button></div>
-          </form>
-        </section>
-      </div> : null}
     </div>
   );
 }

@@ -2,14 +2,14 @@
 
 import { RequireRole } from "@/components/require-role";
 import { AdminNav } from "@/features/academic/components/admin-nav";
-import { CourseAdmin } from "@/features/academic/components/course-admin";
+import { CatalogAdmin } from "@/features/academic/components/catalog-admin";
 
 export default function AdminCoursesPage() {
   return (
     <RequireRole roles={["PLATFORM_ADMIN"]}>
       <div className="flex flex-col gap-6">
         <AdminNav />
-        <CourseAdmin />
+        <CatalogAdmin />
       </div>
     </RequireRole>
   );

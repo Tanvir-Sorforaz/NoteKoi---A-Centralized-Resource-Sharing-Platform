@@ -12,34 +12,31 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorState, LoadingState } from "@/components/states";
 import { useMe } from "@/features/auth/hooks/use-auth";
-import { useChangeResourceVisibility, useDeleteResourceAsCr, useResourceList } from "@/features/resources/hooks";
+import { useChangeResourceVisibility, useDeleteResourceAsCr } from "@/features/resources/hooks";
 import type { ResourceListItem, ResourceType } from "@/features/resources/types";
 import { env } from "@/lib/env";
 import { getErrorMessage } from "@/lib/api";
-import { useCourseList } from "../hooks";
+import { fetchBrowseFiles } from "../browse-api";
 import {
-  useAddSemesterCourse,
   useCreateSemesterCategory,
   useRemoveSemesterCategory,
-  useRemoveSemesterCourse,
   useRenameSemesterCategory,
   useSemester,
-  useUpdateSemesterCourse,
 } from "../semester-hooks";
-import type { SemesterCategory, SemesterCourse } from "../semester-types";
+import type { SemesterCategory } from "../semester-types";
+
+type ManagedCategory = SemesterCategory & { id: string };
 
 type DialogState =
-  | { kind: "add-course" }
-  | { kind: "edit-course"; course: SemesterCourse }
   | { kind: "add-category" }
-  | { kind: "rename-category"; category: SemesterCategory }
-  | { kind: "remove-course"; course: SemesterCourse }
-  | { kind: "remove-category"; category: SemesterCategory }
+  | { kind: "rename-category"; category: ManagedCategory }
+  | { kind: "remove-category"; category: ManagedCategory }
   | { kind: "delete-file"; item: ResourceListItem }
   | null;
 
@@ -81,10 +78,6 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
   const [dateFilter, setDateFilter] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest" | "title">("newest");
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [courseChoice, setCourseChoice] = useState("");
-  const [createCourseMode, setCreateCourseMode] = useState(false);
-  const [courseName, setCourseName] = useState("");
-  const [teacherProfileId, setTeacherProfileId] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [dialogError, setDialogError] = useState("");
   const [visibilityItem, setVisibilityItem] = useState<ResourceListItem | null>(null);
@@ -95,29 +88,25 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
   const visibilityPopoverRef = useRef<HTMLDivElement>(null);
 
   const selectedCourse = semester?.courses.find((course) => course.id === selectedCourseId) ?? semester?.courses[0];
-  const categories = selectedCourse?.categories ?? [];
+  const categories = (selectedCourse?.categories ?? []).filter((category): category is ManagedCategory => category.id !== null && !category.isSystem);
   const activeCategory = selectedCategoryId === "auto" ? null : categories.find((category) => category.id === selectedCategoryId) ?? null;
-  const courseChoices = useCourseList({ departmentId: studentProfile?.department.id, status: "active" }, Boolean(isCr && semester));
-  const availableCourseChoices = (courseChoices.data ?? []).filter((course) => !semester?.courses.some((entry) => entry.courseId === course.id));
-  const availableTeachers = [...new Map((semester?.courses ?? [])
-    .filter((course) => course.teacherProfileId && course.teacherName)
-    .map((course) => [course.teacherProfileId as string, { id: course.teacherProfileId as string, name: course.teacherName as string }])).values()];
-  const resources = useResourceList({
-    ...(selectedCourse && selectedCategoryId === "auto"
-      ? { courseId: selectedCourse.courseId }
-      : selectedCourse && activeCategory
-        ? { semesterCourseId: selectedCourse.id, categoryId: activeCategory.id }
-        : { semesterCourseId: selectedCourse?.id }),
-    keyword: search || undefined,
-    resourceType: fileType || undefined,
-    sort,
-    page: 1,
-    pageSize: 50,
-  }, Boolean(selectedCourse));
+  const browseScope = studentProfile && semester ? {
+    collegeId: studentProfile.college.id,
+    departmentId: studentProfile.department.id,
+    semester: semester.name,
+  } : null;
+  const categoryNameForQuery = activeCategory?.name ?? "Sir's slides";
+  const resources = useQuery<ResourceListItem[]>({
+    queryKey: ["resources", "semester-browse", browseScope, selectedCourse?.id, categoryNameForQuery],
+    queryFn: ({ signal }) => fetchBrowseFiles({
+      ...(browseScope as NonNullable<typeof browseScope>),
+      courseId: selectedCourse?.courseId as string,
+      teacherProfileId: null,
+      categoryName: categoryNameForQuery,
+    }, signal),
+    enabled: Boolean(browseScope && selectedCourse),
+  });
 
-  const addCourse = useAddSemesterCourse();
-  const updateCourse = useUpdateSemesterCourse();
-  const removeCourse = useRemoveSemesterCourse();
   const addCategory = useCreateSemesterCategory();
   const updateCategory = useRenameSemesterCategory();
   const removeCategory = useRemoveSemesterCategory();
@@ -169,22 +158,24 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
   }, [semester, selectedCourseId]);
 
   const visibleResources = useMemo(() => {
-    let rows = resources.data?.items ?? [];
-    if (selectedCategoryId === "auto") rows = rows.filter((item) => item.uploaderType === "TEACHER" && item.audience === "PERMITTED");
+    let rows = resources.data ?? [];
+    const term = search.trim().toLowerCase();
+    if (term) rows = rows.filter((item) => [item.title, item.description ?? "", ...item.tags].some((value) => value.toLowerCase().includes(term)));
+    if (fileType) rows = rows.filter((item) => item.resourceType === fileType);
     if (addedBy) rows = rows.filter((item) => item.uploaderType === addedBy);
     if (dateFilter) {
       const cutoff = Date.now() - (dateFilter === "7" ? 7 : 30) * 24 * 60 * 60 * 1000;
       rows = rows.filter((item) => new Date(item.createdAt).getTime() >= cutoff);
     }
-    return rows;
-  }, [resources.data?.items, selectedCategoryId, addedBy, dateFilter]);
+    return [...rows].sort((a, b) => sort === "newest"
+      ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      : sort === "oldest"
+        ? new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        : a.title.localeCompare(b.title));
+  }, [resources.data, search, fileType, addedBy, dateFilter, sort]);
 
   const openDialog = (next: DialogState) => {
     setDialogError("");
-    setCourseChoice("");
-    setCreateCourseMode(false);
-    setCourseName(next?.kind === "edit-course" ? next.course.name : "");
-    setTeacherProfileId(next?.kind === "edit-course" ? next.course.teacherProfileId ?? "" : "");
     setCategoryName(next?.kind === "rename-category" ? next.category.name : "");
     setDialog(next);
   };
@@ -195,39 +186,27 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
     setDialogError("");
   };
 
-  const dialogBusy = addCourse.isPending || updateCourse.isPending || addCategory.isPending || updateCategory.isPending || removeCourse.isPending || removeCategory.isPending || deleteResource.isPending;
-  const dialogSaveDisabled = dialogBusy || (dialog?.kind === "add-course" && (courseChoices.isPending || (createCourseMode ? courseName.trim().length < 2 : !courseChoice))) || (dialog?.kind === "edit-course" && courseName.trim().length < 2) || ((dialog?.kind === "add-category" || dialog?.kind === "rename-category") && categoryName.trim().length < 2);
+  const dialogBusy = addCategory.isPending || updateCategory.isPending || removeCategory.isPending || deleteResource.isPending;
+  const dialogSaveDisabled = dialogBusy || ((dialog?.kind === "add-category" || dialog?.kind === "rename-category") && categoryName.trim().length < 2);
 
   const submitDialog = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!dialog || !semester || !selectedCourse && !["add-course", "remove-course", "delete-file"].includes(dialog.kind)) return;
+    if (!dialog || !semester || (!selectedCourse && dialog.kind !== "delete-file")) return;
     setDialogError("");
     try {
-      if (dialog.kind === "add-course") {
-        const input = createCourseMode
-          ? { courseName: courseName.trim(), semesterNumber: Number(semester.name.match(/\d+/)?.[0]) || undefined, teacherProfileId: teacherProfileId || null }
-          : { courseId: courseChoice, teacherProfileId: teacherProfileId || null };
-        const added = await addCourse.mutateAsync({ semesterId, input });
-        if (typeof added === "object" && added !== null && "id" in added) {
-          setSelectedCourseId(String(added.id));
-          setSelectedCategoryId("auto");
-        }
-      } else if (dialog.kind === "edit-course") {
-        await updateCourse.mutateAsync({ id: dialog.course.id, input: { courseName: courseName.trim(), teacherProfileId: teacherProfileId || null } });
-      } else if (dialog.kind === "add-category") {
+      if (dialog.kind === "add-category") {
         if (!selectedCourse) return;
         await addCategory.mutateAsync({ semesterCourseId: selectedCourse.id, name: categoryName.trim() });
       } else if (dialog.kind === "rename-category") {
         if (!selectedCourse) return;
         await updateCategory.mutateAsync({ semesterCourseId: selectedCourse.id, categoryId: dialog.category.id, name: categoryName.trim() });
-      } else if (dialog.kind === "remove-course") {
-        await removeCourse.mutateAsync(dialog.course.id);
       } else if (dialog.kind === "remove-category") {
         if (!selectedCourse) return;
         await removeCategory.mutateAsync({ semesterCourseId: selectedCourse.id, categoryId: dialog.category.id });
         if (selectedCategoryId === dialog.category.id) setSelectedCategoryId("auto");
       } else if (dialog.kind === "delete-file") {
         await deleteResource.mutateAsync(dialog.item.id);
+        await resources.refetch();
       }
       setDialog(null);
     } catch (error) {
@@ -235,12 +214,7 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
     }
   };
 
-  const onRemoveCourse = async (course: SemesterCourse) => {
-    if (course.fileCount > 0) return;
-    openDialog({ kind: "remove-course", course });
-  };
-
-  const onRemoveCategory = async (category: SemesterCategory) => {
+  const onRemoveCategory = async (category: ManagedCategory) => {
     if (category.fileCount > 0 || !selectedCourse) return;
     openDialog({ kind: "remove-category", category });
   };
@@ -360,6 +334,7 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
         <Link href={`/upload?semesterId=${semester.id}`} className="semester-upload"><Upload />Upload</Link>
       </div>
 
+      {semester.courses.length === 0 ? <div className="semester-empty">No courses in this semester yet.</div> : <>
       <div className="course-tabs" role="tablist" aria-label="Courses in this semester">
         {semester.courses.map((course) => {
           return (
@@ -375,21 +350,10 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
                 if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCourseId(course.id); setSelectedCategoryId("auto"); }
               }}
             >
-              <span className="course-tab-copy"><strong>{course.name}</strong>{course.teacherName ? <small>{course.teacherName}</small> : null}</span>
-              {isCr ? <DropdownMenu>
-                <DropdownMenuTrigger asChild><button type="button" className="course-tab-more" aria-label={`Manage ${course.name}`} onClick={(event) => event.stopPropagation()}><MoreHorizontal /></button></DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onSelect={() => openDialog({ kind: "edit-course", course })}>Edit</DropdownMenuItem>
-                  <DropdownMenuItem className="danger-action" disabled={course.fileCount > 0 || removeCourse.isPending} onSelect={() => void onRemoveCourse(course)}>
-                    Remove
-                    {course.fileCount > 0 ? <small>Only an empty course can be removed. Delete its files first.</small> : null}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu> : null}
+              <span className="course-tab-copy"><strong>{course.name}</strong><small>{course.teacherNames.length ? course.teacherNames.join(", ") : "No teacher yet"}</small></span>
             </div>
           );
         })}
-        {isCr ? <button type="button" className="add-course-pill" onClick={() => openDialog({ kind: "add-course" })}><Plus />Add course</button> : null}
       </div>
 
       <div className="category-row" hidden={!selectedCourse}>
@@ -441,6 +405,7 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
           <div className="semester-empty"><strong>No files in this category yet.</strong><Link href={`/upload?semesterId=${semester.id}&semesterCourseId=${selectedCourse?.id ?? ""}&categoryId=${activeCategory?.id ?? ""}`}><Upload />Upload</Link></div>
         ) : null}
       </section>
+      </>}
 
       {visibilityItem && visibilityAnchor && typeof document !== "undefined" ? createPortal(
         <div className="visibility-popover-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) closeVisibilityPopover(); }}>
@@ -477,34 +442,13 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
 
       {dialog ? <div className="semester-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
         <section className="semester-dialog" role="dialog" aria-modal="true" aria-labelledby="semester-dialog-title">
-          <div className="semester-dialog-header"><h2 id="semester-dialog-title">{dialog.kind === "add-course" ? "Add course" : dialog.kind === "edit-course" ? "Edit course" : dialog.kind === "add-category" ? "Add category" : dialog.kind === "rename-category" ? "Rename category" : dialog.kind === "remove-course" ? "Remove course" : dialog.kind === "remove-category" ? "Remove category" : "Delete file"}</h2><button type="button" aria-label="Close dialog" onClick={closeDialog} disabled={dialogBusy}><X /></button></div>
+          <div className="semester-dialog-header"><h2 id="semester-dialog-title">{dialog.kind === "add-category" ? "Add category" : dialog.kind === "rename-category" ? "Rename category" : dialog.kind === "remove-category" ? "Remove category" : "Delete file"}</h2><button type="button" aria-label="Close dialog" onClick={closeDialog} disabled={dialogBusy}><X /></button></div>
           <form onSubmit={submitDialog}>
-            {dialog.kind === "add-course" ? <>
-              {courseChoices.isPending ? <p className="dialog-loading">Loading courses…</p> : null}
-              {courseChoices.isError ? <p className="dialog-error" role="alert">{getErrorMessage(courseChoices.error)}</p> : null}
-              <label className="dialog-field"><span>Course</span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild><button type="button" className="dialog-course-trigger">{createCourseMode ? "Create new course" : availableCourseChoices.find((course) => course.id === courseChoice)?.name ?? "Choose a course"}<ChevronDown /></button></DropdownMenuTrigger>
-                  <DropdownMenuContent className="course-choice-menu" align="start" side="bottom">
-                    {availableCourseChoices.map((course) => <DropdownMenuItem key={course.id} onSelect={() => { setCreateCourseMode(false); setCourseChoice(course.id); setCourseName(""); }}>{course.name}</DropdownMenuItem>)}
-                    {availableCourseChoices.length > 0 ? <div className="course-choice-divider" role="separator" /> : null}
-                    <DropdownMenuItem className="course-create-choice" onSelect={() => { setCreateCourseMode(true); setCourseChoice(""); setCourseName(""); }}><Plus />Create new course</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </label>
-              {createCourseMode ? <label className="dialog-field"><span>New course name</span><input autoFocus value={courseName} onChange={(event) => setCourseName(event.target.value)} placeholder="Course name" required minLength={2} maxLength={160} /></label> : null}
-              <label className="dialog-field"><span>Teacher <small>Optional</small></span><select value={teacherProfileId} onChange={(event) => setTeacherProfileId(event.target.value)}><option value="">No teacher assigned</option>{availableTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></label>
-            </> : null}
-            {dialog.kind === "edit-course" ? <>
-              <label className="dialog-field"><span>Course name</span><input autoFocus value={courseName} onChange={(event) => setCourseName(event.target.value)} required /></label>
-              <label className="dialog-field"><span>Assigned teacher <small>Optional</small></span><select value={teacherProfileId} onChange={(event) => setTeacherProfileId(event.target.value)}><option value="">No teacher assigned</option>{availableTeachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></label>
-            </> : null}
             {dialog.kind === "add-category" || dialog.kind === "rename-category" ? <label className="dialog-field"><span>Category name</span><input autoFocus value={categoryName} onChange={(event) => setCategoryName(event.target.value)} required /></label> : null}
-            {dialog.kind === "remove-course" ? <p className="dialog-confirm-copy">Remove <strong>{dialog.course.name}</strong> from this semester?</p> : null}
             {dialog.kind === "remove-category" ? <p className="dialog-confirm-copy">Remove <strong>{dialog.category.name}</strong> from this course?</p> : null}
             {dialog.kind === "delete-file" ? <p className="dialog-confirm-copy">Delete <strong>{dialog.item.title}</strong>? This action cannot be undone.</p> : null}
             {dialogError ? <p className="dialog-error" role="alert">{dialogError}</p> : null}
-            <div className="semester-dialog-actions"><Button type="button" variant="outline" onClick={closeDialog} disabled={dialogBusy}>Cancel</Button><Button type="submit" variant={dialog.kind === "delete-file" || dialog.kind === "remove-course" || dialog.kind === "remove-category" ? "destructive" : "default"} disabled={dialogSaveDisabled}>{dialogBusy ? "Saving…" : dialog.kind === "delete-file" ? "Delete file" : dialog.kind === "remove-course" || dialog.kind === "remove-category" ? "Remove" : "Save"}</Button></div>
+            <div className="semester-dialog-actions"><Button type="button" variant="outline" onClick={closeDialog} disabled={dialogBusy}>Cancel</Button><Button type="submit" variant={dialog.kind === "delete-file" || dialog.kind === "remove-category" ? "destructive" : "default"} disabled={dialogSaveDisabled}>{dialogBusy ? "Saving…" : dialog.kind === "delete-file" ? "Delete file" : dialog.kind === "remove-category" ? "Remove" : "Save"}</Button></div>
           </form>
         </section>
       </div> : null}

@@ -8,10 +8,18 @@ import type {
   CollegeSummary,
   CollegeUpdateInput,
   CollegeView,
+  CatalogEntryCreateInput,
+  CatalogEntryRenameResult,
+  CatalogEntryView,
+  CatalogEntryWriteResult,
   CourseCreateInput,
   CourseListParams,
   CourseUpdateInput,
   CourseView,
+  FixedSemesterView,
+  TeacherCourseCreateInput,
+  TeacherCourseLinkResult,
+  TeacherCourseView,
   DepartmentCollegeLink,
   DepartmentDetail,
   DepartmentInput,
@@ -108,6 +116,35 @@ export const updateCourse = (courseId: string, input: CourseUpdateInput): Promis
 
 export const deactivateCourse = (courseId: string): Promise<CourseView> =>
   apiDelete<CourseView>(`/courses/${courseId}`);
+
+// ── Global semester and course catalog ──────────────────────────────────────
+export const fetchFixedSemesters = (signal?: AbortSignal): Promise<FixedSemesterView[]> =>
+  apiGet<FixedSemesterView[]>("/semesters", signal);
+
+export const fetchCatalogEntries = (
+  params: { semesterId: string; departmentId: string },
+  signal?: AbortSignal,
+): Promise<CatalogEntryView[]> => apiGet<CatalogEntryView[]>(`/catalog${toQueryString(params)}`, signal);
+
+export const createCatalogEntry = async (input: CatalogEntryCreateInput): Promise<CatalogEntryWriteResult> =>
+  (await apiPost<CatalogEntryWriteResult>("/catalog", input)).data;
+
+export const renameCatalogEntry = (
+  entryId: string,
+  input: { name: string },
+): Promise<CatalogEntryRenameResult> => apiPatch<CatalogEntryRenameResult>(`/catalog/${entryId}`, input);
+
+export const removeCatalogEntry = (entryId: string): Promise<{ id: string }> =>
+  apiDelete<{ id: string }>(`/catalog/${entryId}`);
+
+export const fetchTeacherCourses = (signal?: AbortSignal): Promise<TeacherCourseView[]> =>
+  apiGet<TeacherCourseView[]>("/teacher/courses", signal);
+
+export const createTeacherCourse = async (input: TeacherCourseCreateInput): Promise<TeacherCourseLinkResult> =>
+  (await apiPost<TeacherCourseLinkResult>("/teacher/courses", input)).data;
+
+export const removeTeacherCourse = (entryId: string): Promise<{ id: string }> =>
+  apiDelete<{ id: string }>(`/teacher/courses/${entryId}`);
 
 export type {
   CollegeDepartmentLink,
