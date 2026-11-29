@@ -11,6 +11,7 @@ import type {
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
   RoleListQueryInput,
+  ReplaceRoleInput,
   UpdateMeInput,
   UpdateStudentProfileInput,
   VerificationListQueryInput,
@@ -681,6 +682,35 @@ export const assignTeacherDepartments = async (
     throw AppError.badRequest("One of the selected departments is deactivated", "DEPARTMENT_INACTIVE");
   }
 
+  const currentDepartments = await prisma.teacherDepartment.findMany({
+    where: { teacherProfileId: profile.id },
+    select: { departmentId: true },
+  });
+  const nextDepartmentIds = new Set(input.departmentIds);
+  const removedDepartmentIds = currentDepartments
+    .map((link) => link.departmentId)
+    .filter((departmentId) => !nextDepartmentIds.has(departmentId));
+
+  if (removedDepartmentIds.length > 0) {
+    const resource = await prisma.resource.findFirst({
+      where: {
+        uploaderId: profile.userId,
+        uploaderType: "TEACHER",
+        collegeId: profile.collegeId,
+        departmentId: { in: removedDepartmentIds },
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+
+    if (resource) {
+      throw AppError.conflict(
+        "A department cannot be removed while this teacher has files there",
+        "TEACHER_DEPARTMENT_HAS_FILES",
+      );
+    }
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.teacherDepartment.deleteMany({ where: { teacherProfileId: profile.id } });
 
@@ -696,8 +726,8 @@ export const assignTeacherDepartments = async (
       metadata: {
         userId: profile.userId,
         collegeId: profile.collegeId,
-        departmentCount: input.departmentIds.length,
-        departmentIds: input.departmentIds.join(","),
+        fromDepartmentIds: currentDepartments.map((link) => link.departmentId).join(","),
+        toDepartmentIds: input.departmentIds.join(","),
       },
     });
   });
@@ -967,6 +997,22 @@ export const appointCr = async (auth: AuthUser, input: AppointCrInput): Promise<
     );
   }
 
+  const existingStudentRole = await prisma.userRole.findFirst({
+    where: {
+      ...activeNow(),
+      userId: input.userId,
+      role: { in: ["CR", "CO_CR"] },
+      collegeId: input.collegeId,
+      departmentId: input.departmentId,
+      sessionId: input.sessionId,
+    },
+    select: { id: true },
+  });
+
+  if (existingStudentRole) {
+    throw AppError.conflict("This student already holds a representative role in this batch", "STUDENT_ALREADY_HAS_BATCH_ROLE");
+  }
+
   const taken = await prisma.userRole.findFirst({
     where: {
       ...activeNow(),
@@ -1022,6 +1068,121 @@ export const appointCr = async (auth: AuthUser, input: AppointCrInput): Promise<
   });
 
   return toRoleAssignment(created);
+};
+
+/** Atomically replace one active CR/Co-CR assignment within its existing batch. */
+export const replaceCr = async (
+  auth: AuthUser,
+  roleId: string,
+  input: ReplaceRoleInput,
+): Promise<RoleAssignmentItem> => {
+  const current = await prisma.userRole.findUnique({
+    where: { id: roleId },
+    select: {
+      id: true,
+      userId: true,
+      role: true,
+      collegeId: true,
+      departmentId: true,
+      sessionId: true,
+      revokedAt: true,
+      expiresAt: true,
+    },
+  });
+
+  if (!current || (current.role !== "CR" && current.role !== "CO_CR")) {
+    throw AppError.notFound("Representative assignment not found", "ROLE_NOT_FOUND");
+  }
+
+  if (!current.collegeId || !current.departmentId || !current.sessionId) {
+    throw AppError.notFound("Representative batch not found", "ROLE_NOT_FOUND");
+  }
+
+  assertCollegeScope(auth, current.collegeId);
+
+  if (current.revokedAt || (current.expiresAt && current.expiresAt <= new Date())) {
+    throw AppError.conflict("This representative assignment is no longer active", "ROLE_NOT_ACTIVE");
+  }
+
+  const profile = await prisma.studentProfile.findUnique({
+    where: { userId: input.userId },
+    select: { id: true, collegeId: true, departmentId: true, sessionId: true, verificationStatus: true },
+  });
+
+  if (!profile || profile.verificationStatus !== "ACTIVE") {
+    throw AppError.badRequest("Only a verified student can be appointed", "PROFILE_NOT_ACTIVE");
+  }
+
+  if (profile.collegeId !== current.collegeId || profile.departmentId !== current.departmentId || profile.sessionId !== current.sessionId) {
+    throw AppError.badRequest("The student must belong to that college, department and session", "INVALID_STUDENT_SCOPE");
+  }
+
+  const existingStudentRole = await prisma.userRole.findFirst({
+    where: {
+      ...activeNow(),
+      id: { not: current.id },
+      userId: input.userId,
+      role: { in: ["CR", "CO_CR"] },
+      collegeId: current.collegeId,
+      departmentId: current.departmentId,
+      sessionId: current.sessionId,
+    },
+    select: { id: true },
+  });
+
+  if (existingStudentRole) {
+    throw AppError.conflict("This student already holds a representative role in this batch", "STUDENT_ALREADY_HAS_BATCH_ROLE");
+  }
+
+  const reason = input.reason?.trim() || "Replaced by the Sub Admin";
+  const assignedAt = new Date();
+  const replacement = await prisma.$transaction(async (tx) => {
+    const revoked = await tx.userRole.updateMany({
+      where: { id: current.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: assignedAt } }] },
+      data: { revokedAt: assignedAt, revokedById: auth.userId, reason },
+    });
+
+    if (revoked.count === 0) {
+      throw AppError.conflict("This representative assignment is no longer active", "ROLE_NOT_ACTIVE");
+    }
+
+    const created = await tx.userRole.create({
+      data: {
+        userId: input.userId,
+        role: current.role,
+        scope: "DEPARTMENT_SESSION",
+        collegeId: current.collegeId,
+        departmentId: current.departmentId,
+        sessionId: current.sessionId,
+        assignedById: auth.userId,
+        appointmentType: "STANDARD",
+        expiresAt: current.expiresAt,
+        reason,
+      },
+      select: roleAssignmentSelect,
+    });
+
+    await writeAuditLog(tx, {
+      actorId: auth.userId,
+      action: "ROLE_REVOKED",
+      targetType: "USER_ROLE",
+      targetId: current.id,
+      justification: reason,
+      metadata: { userId: current.userId, role: current.role, collegeId: current.collegeId, from: current.role, to: null },
+    });
+    await writeAuditLog(tx, {
+      actorId: auth.userId,
+      action: "ROLE_APPOINTED",
+      targetType: "USER_ROLE",
+      targetId: created.id,
+      justification: reason,
+      metadata: { userId: input.userId, role: current.role, collegeId: current.collegeId, departmentId: current.departmentId, sessionId: current.sessionId, from: null, to: current.role },
+    });
+
+    return created;
+  });
+
+  return toRoleAssignment(replacement);
 };
 
 /**

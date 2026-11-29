@@ -11,6 +11,7 @@ import type {
   PeopleListQueryInput,
   RejectVerificationInput,
   RevokeRoleInput,
+  ReplaceRoleInput,
   RoleListQueryInput,
   UpdateMeInput,
   UpdateStudentProfileInput,
@@ -142,6 +143,14 @@ export const appointCr: RequestHandler = async (req, res) => {
     data: role,
     statusCode: 201,
   });
+};
+
+/** POST /api/v1/users/roles/:roleId/replace */
+export const replaceCr: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated<ReplaceRoleInput, unknown, RoleParams>(res);
+  const role = await userService.replaceCr(requireAuth(req), params.roleId, body);
+
+  sendResponse(res, { message: "Representative replaced", data: role });
 };
 
 /** POST /api/v1/users/roles/sub-admin */

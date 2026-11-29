@@ -1043,11 +1043,12 @@ export const changeResourceVisibility = async (
   if (!resource) throw resourceNotFound();
 
   const teacherOwner = resource.uploaderType === "TEACHER" && resource.uploaderId === auth.userId && auth.profile?.kind === "teacher";
-  const scopedAdmin = isAdmin || subAdminColleges.includes(resource.collegeId);
+  const scopedSubAdmin = subAdminColleges.includes(resource.collegeId);
+  const scopedAdmin = isAdmin || scopedSubAdmin;
   if (resource.uploaderType === "TEACHER") {
     if (!teacherOwner && !scopedAdmin) throw AppError.forbidden("Only the file owner or an in-scope admin can change its visibility", "FORBIDDEN_ROLE");
     if (teacherOwner) requirePublisher(auth);
-    if (input.audience === "COLLEGE") throw AppError.badRequest("Teacher files cannot use the COLLEGE audience", "INVALID_AUDIENCE");
+    if (input.audience === "COLLEGE" && !scopedSubAdmin) throw AppError.badRequest("Only a Sub Admin can set a teacher file to the COLLEGE audience", "INVALID_AUDIENCE");
   } else {
     const inOwnBatch = crRoles.some((role) =>
       role.collegeId === resource.collegeId &&
@@ -1118,6 +1119,7 @@ export const changeResourceVisibility = async (
       action: "RESOURCE_VISIBILITY_CHANGED",
       targetType: "RESOURCE",
       targetId: id,
+      justification: input.reason ?? null,
       metadata: {
         previousAudience: resource.audience,
         nextAudience: input.audience,
@@ -1373,6 +1375,7 @@ const buildListFilters = (query: ListResourcesQuery): Prisma.ResourceWhereInput[
   if (query.categoryId) filters.push({ categoryId: query.categoryId });
   if (query.departmentId) filters.push({ departmentId: query.departmentId });
   if (query.collegeId) filters.push({ collegeId: query.collegeId });
+  if (query.audience) filters.push({ audience: query.audience });
   if (query.resourceType) filters.push({ resourceType: query.resourceType });
 
   if (query.keyword) {

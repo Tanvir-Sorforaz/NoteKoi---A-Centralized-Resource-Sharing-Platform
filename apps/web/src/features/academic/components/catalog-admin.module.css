@@ -5,6 +5,12 @@
   gap: 16px;
 }
 
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.filterCard { padding: 10px 12px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
+.required { color: hsl(var(--destructive)); }
+.filterNote { max-width: 360px; align-self: center; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.4; }
+.createCourseOption { color: hsl(var(--primary)); font-weight: 600; }
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -24,7 +30,8 @@
 
 .filter select {
   width: 100%;
-  height: 38px;
+  height: 32px;
+  border-color: hsl(var(--primary));
   color: hsl(var(--foreground));
 }
 
@@ -37,7 +44,7 @@
   --catalog-columns: minmax(0, 1.8fr) minmax(0, 1.2fr) 88px 48px;
   overflow: visible;
   border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  border-radius: 12px;
   background: hsl(var(--card));
 }
 
@@ -88,14 +95,34 @@
 }
 
 .teachers {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
 }
 
 .muted {
   color: hsl(var(--muted-foreground));
 }
+
+.teacherChip,.neutralChip,.successChip {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.teacherChip { background: hsl(var(--purple-soft)); color: hsl(var(--purple)); }
+.neutralChip { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.successChip { background: hsl(var(--success-soft)); color: hsl(var(--success)); }
+.mobileCards { display: none; }
+.mobileCard { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
+.mobileCourseHeader { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; }
+.mobileCourseHeader h2 { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.mobileTeachers { display: flex; flex-wrap: wrap; gap: 5px; }
 
 .fileCount {
   font-variant-numeric: tabular-nums;
@@ -118,7 +145,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgb(17 18 24 / 34%);
+  background: hsl(var(--foreground) / 34%);
 }
 
 .dialog {
@@ -126,10 +153,10 @@
   max-height: min(90vh, 680px);
   overflow: auto;
   border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  border-radius: 12px;
   background: hsl(var(--card));
   color: hsl(var(--foreground));
-  box-shadow: 0 16px 48px rgb(0 0 0 / 18%);
+  box-shadow: 0 16px 48px hsl(var(--foreground) / 18%);
 }
 
 .dialogHeader {
@@ -181,7 +208,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 560px) {
+@media (max-width: 767px) {
   .toolbar {
     align-items: stretch;
   }
@@ -199,22 +226,12 @@
     width: 100%;
   }
 
-  .table {
-    --catalog-columns: minmax(0, 1.15fr) minmax(0, 1fr) 48px 36px;
-  }
-
-  .tableHead,
-  .tableRow {
-    gap: 6px;
-    padding-right: 8px;
-    padding-left: 8px;
-  }
-
-  .tableHead {
-    font-size: 10px;
-  }
-
-  .tableRow {
-    font-size: 12px;
-  }
+  .table { display: none; }
+  .mobileCards { display: flex; flex-direction: column; gap: 10px; }
+  .filterNote { width: 100%; max-width: none; }
+  .filterCard { align-items: stretch; }
+  .heading { align-items: flex-start; }
+  .dialogBackdrop { align-items: end; padding: 0; }
+  .dialog { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; }
 }
+.dialogSubtitle { padding: 14px 20px 0; color: hsl(var(--muted-foreground)); font-size: 13px; }

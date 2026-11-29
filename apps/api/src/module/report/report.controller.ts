@@ -3,7 +3,7 @@ import { requireAuth } from "../../middleware/checkAuth.js";
 import { getValidated } from "../../middleware/validateRequest.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import * as reportService from "./report.service.js";
-import type { FileReportInput, ListReportsQuery } from "./report.validation.js";
+import type { FileReportInput, ListReportsQuery, ReportActionInput, ReportDecisionInput } from "./report.validation.js";
 
 interface ReportIdParams {
   id: string;
@@ -28,15 +28,22 @@ export const listReports: RequestHandler = async (req, res) => {
 };
 
 export const resolveReport: RequestHandler = async (req, res) => {
-  const { params } = getValidated<never, never, ReportIdParams>(res);
-  const report = await reportService.resolveReport(requireAuth(req), params.id);
+  const { params, body } = getValidated<ReportDecisionInput, never, ReportIdParams>(res);
+  const report = await reportService.resolveReport(requireAuth(req), params.id, body);
 
   sendResponse(res, { message: "Report resolved", data: report });
 };
 
 export const dismissReport: RequestHandler = async (req, res) => {
-  const { params } = getValidated<never, never, ReportIdParams>(res);
-  const report = await reportService.dismissReport(requireAuth(req), params.id);
+  const { params, body } = getValidated<ReportDecisionInput, never, ReportIdParams>(res);
+  const report = await reportService.dismissReport(requireAuth(req), params.id, body);
 
   sendResponse(res, { message: "Report dismissed", data: report });
+};
+
+export const actOnReport: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated<ReportActionInput, never, ReportIdParams>(res);
+  const report = await reportService.actOnReport(requireAuth(req), params.id, body);
+
+  sendResponse(res, { message: "Report action completed", data: report });
 };

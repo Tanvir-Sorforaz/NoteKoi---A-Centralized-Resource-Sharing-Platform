@@ -1,4 +1,5 @@
 import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
+import { writeAuditLog } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import type { SessionListQuery, SessionView } from "./session.interface.js";
@@ -86,7 +87,7 @@ export const getSession = async (sessionId: string): Promise<SessionView> => {
 };
 
 /** S2-B3 — `POST /sessions` (a session belongs to exactly one department). */
-export const createSession = async (input: CreateSessionInput): Promise<SessionView> => {
+export const createSession = async (auth: AuthUser, input: CreateSessionInput): Promise<SessionView> => {
   const department = await prisma.department.findUnique({
     where: { id: input.departmentId },
     select: { id: true, isActive: true },
@@ -114,16 +115,18 @@ export const createSession = async (input: CreateSessionInput): Promise<SessionV
 
   assertOrder(startDate, endDate);
 
-  const created = await prisma.session.create({
-    data: { departmentId: input.departmentId, name: input.name, startDate, endDate },
-    select: sessionSelect,
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.session.create({
+      data: { departmentId: input.departmentId, name: input.name, startDate, endDate },
+      select: sessionSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "SESSION_CREATED", targetType: "SESSION", targetId: created.id });
+    return toView(created);
   });
-
-  return toView(created);
 };
 
 /** S2-B3 — `PATCH /sessions/:id`. */
-export const updateSession = async (sessionId: string, input: UpdateSessionInput): Promise<SessionView> => {
+export const updateSession = async (auth: AuthUser, sessionId: string, input: UpdateSessionInput): Promise<SessionView> => {
   const current = await prisma.session.findUnique({
     where: { id: sessionId },
     select: { id: true, departmentId: true, startDate: true, endDate: true },
@@ -153,36 +156,40 @@ export const updateSession = async (sessionId: string, input: UpdateSessionInput
 
   assertOrder(startDate, endDate);
 
-  const updated = await prisma.session.update({
-    where: { id: sessionId },
-    data: {
-      name: input.name,
-      isActive: input.isActive,
-      startDate: input.startDate === undefined ? undefined : startDate,
-      endDate: input.endDate === undefined ? undefined : endDate,
-    },
-    select: sessionSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.session.update({
+      where: { id: sessionId },
+      data: {
+        name: input.name,
+        isActive: input.isActive,
+        startDate: input.startDate === undefined ? undefined : startDate,
+        endDate: input.endDate === undefined ? undefined : endDate,
+      },
+      select: sessionSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: input.isActive === true ? "SESSION_REACTIVATED" : "SESSION_UPDATED", targetType: "SESSION", targetId: sessionId, metadata: { name: input.name ?? null, isActive: input.isActive ?? null } });
+    return toView(updated);
   });
-
-  return toView(updated);
 };
 
 /**
  * S2-B3 — `DELETE /sessions/:id` (soft delete).
  * Existing profiles keep their session; registration stops offering it.
  */
-export const deactivateSession = async (sessionId: string): Promise<SessionView> => {
+export const deactivateSession = async (auth: AuthUser, sessionId: string): Promise<SessionView> => {
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } });
 
   if (!session) {
     throw AppError.notFound("Session not found", "SESSION_NOT_FOUND");
   }
 
-  const updated = await prisma.session.update({
-    where: { id: sessionId },
-    data: { isActive: false },
-    select: sessionSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.session.update({
+      where: { id: sessionId },
+      data: { isActive: false },
+      select: sessionSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "SESSION_DEACTIVATED", targetType: "SESSION", targetId: sessionId });
+    return toView(updated);
   });
-
-  return toView(updated);
 };

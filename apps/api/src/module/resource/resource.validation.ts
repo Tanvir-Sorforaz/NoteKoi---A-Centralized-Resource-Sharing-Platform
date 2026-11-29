@@ -119,6 +119,7 @@ export const publishResourceSchema = z
 export const changeResourceVisibilitySchema = z.object({
   audience: z.enum(["PRIVATE", "COLLEGE", "PERMITTED", "PLATFORM"]),
   sessionIds: uuidList,
+  reason: z.string().trim().min(5, "Give the visibility change a reason").max(500).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.audience === "PERMITTED" && (!value.sessionIds || value.sessionIds.length === 0)) {
     ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "Pick at least one batch to share a PERMITTED resource with" });
@@ -161,6 +162,7 @@ export const listResourcesQuerySchema = z.object({
   categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
   departmentId: z.preprocess(emptyToUndefined, z.uuid("Select a valid department").optional()),
   collegeId: z.preprocess(emptyToUndefined, z.uuid("Select a valid college").optional()),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES, "Select a resource type").optional()),
   keyword: z.preprocess(
     emptyToUndefined,

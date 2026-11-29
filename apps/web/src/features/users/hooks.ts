@@ -15,6 +15,7 @@ import {
   fetchStudentVerifications,
   fetchTeachers,
   fetchTeacherVerifications,
+  replaceCr,
   rejectStudent,
   rejectTeacher,
   revokeRole,
@@ -27,6 +28,7 @@ import type {
   RoleAssignment,
   RoleListParams,
   RoleRevocation,
+  ReplaceCrInput,
   StudentDirectoryItem,
   StudentVerificationItem,
   TeacherDepartmentsResult,
@@ -141,6 +143,12 @@ export const useRoles = (params: RoleListParams = {}) =>
 
 export const useAppointCr = () =>
   useUserMutation<RoleAssignment, AppointCrInput>((input) => appointCr(input), "Role appointed.");
+
+export const useReplaceCr = () =>
+  useUserMutation<RoleAssignment, { roleId: string; input: ReplaceCrInput }>(
+    ({ roleId, input }) => replaceCr(roleId, input),
+    "Representative replaced.",
+  );
 
 export const useAppointSubAdmin = () =>
   useUserMutation<RoleAssignment, AppointSubAdminInput>((input) => appointSubAdmin(input), "Sub Admin appointed.");

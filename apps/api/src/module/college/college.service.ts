@@ -1,4 +1,5 @@
 import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
+import { writeAuditLog } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import type {
@@ -92,7 +93,7 @@ export const getCollege = async (collegeId: string): Promise<CollegeDetailRespon
 };
 
 /** S2-B2 — `POST /colleges`. */
-export const createCollege = async (input: CreateCollegeInput): Promise<CollegeView> => {
+export const createCollege = async (auth: AuthUser, input: CreateCollegeInput): Promise<CollegeView> => {
   const existing = await prisma.college.findFirst({
     where: { name: { equals: input.name, mode: "insensitive" } },
     select: { id: true },
@@ -102,13 +103,15 @@ export const createCollege = async (input: CreateCollegeInput): Promise<CollegeV
     throw AppError.conflict("A college with this name already exists", "COLLEGE_NAME_TAKEN");
   }
 
-  const college = await prisma.college.create({ data: { name: input.name }, select: collegeSelect });
-
-  return toView(college);
+  return prisma.$transaction(async (tx) => {
+    const college = await tx.college.create({ data: { name: input.name }, select: collegeSelect });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "COLLEGE_CREATED", targetType: "COLLEGE", targetId: college.id });
+    return toView(college);
+  });
 };
 
 /** S2-B2 — `PATCH /colleges/:id` (rename / re-activate). */
-export const updateCollege = async (collegeId: string, input: UpdateCollegeInput): Promise<CollegeView> => {
+export const updateCollege = async (auth: AuthUser, collegeId: string, input: UpdateCollegeInput): Promise<CollegeView> => {
   const college = await prisma.college.findUnique({ where: { id: collegeId }, select: { id: true } });
 
   if (!college) {
@@ -126,37 +129,41 @@ export const updateCollege = async (collegeId: string, input: UpdateCollegeInput
     }
   }
 
-  const updated = await prisma.college.update({
-    where: { id: collegeId },
-    data: { name: input.name, isActive: input.isActive },
-    select: collegeSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.college.update({
+      where: { id: collegeId },
+      data: { name: input.name, isActive: input.isActive },
+      select: collegeSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: input.isActive === true ? "COLLEGE_REACTIVATED" : "COLLEGE_UPDATED", targetType: "COLLEGE", targetId: collegeId, metadata: { name: input.name ?? null, isActive: input.isActive ?? null } });
+    return toView(updated);
   });
-
-  return toView(updated);
 };
 
 /**
  * S2-B2 — `DELETE /colleges/:id`.
  * Soft delete only: profiles, roles and resources keep pointing at the row.
  */
-export const deactivateCollege = async (collegeId: string): Promise<CollegeView> => {
+export const deactivateCollege = async (auth: AuthUser, collegeId: string): Promise<CollegeView> => {
   const college = await prisma.college.findUnique({ where: { id: collegeId }, select: { id: true } });
 
   if (!college) {
     throw AppError.notFound("College not found", "COLLEGE_NOT_FOUND");
   }
 
-  const updated = await prisma.college.update({
-    where: { id: collegeId },
-    data: { isActive: false },
-    select: collegeSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.college.update({
+      where: { id: collegeId },
+      data: { isActive: false },
+      select: collegeSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "COLLEGE_DEACTIVATED", targetType: "COLLEGE", targetId: collegeId });
+    return toView(updated);
   });
-
-  return toView(updated);
 };
 
 /** S2-B2 — `POST /colleges/:id/departments` (adopt a department, Q6). */
-export const adoptDepartment = async (collegeId: string, departmentId: string) => {
+export const adoptDepartment = async (auth: AuthUser, collegeId: string, departmentId: string) => {
   const college = await prisma.college.findUnique({
     where: { id: collegeId },
     select: { id: true, isActive: true },
@@ -192,50 +199,40 @@ export const adoptDepartment = async (collegeId: string, departmentId: string) =
     throw AppError.conflict("This college already offers that department", "DEPARTMENT_ALREADY_ADOPTED");
   }
 
-  const link = await prisma.collegeDepartment.create({
-    data: { collegeId, departmentId },
-    select: { adoptedAt: true, department: { select: { id: true, name: true, isActive: true } } },
+  return prisma.$transaction(async (tx) => {
+    const link = await tx.collegeDepartment.create({
+      data: { collegeId, departmentId },
+      select: { adoptedAt: true, department: { select: { id: true, name: true, isActive: true } } },
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "COLLEGE_DEPARTMENT_ADOPTED", targetType: "DEPARTMENT", targetId: departmentId, metadata: { collegeId } });
+    return {
+      id: link.department.id,
+      name: link.department.name,
+      isActive: link.department.isActive,
+      adoptedAt: link.adoptedAt.toISOString(),
+    };
   });
-
-  return {
-    id: link.department.id,
-    name: link.department.name,
-    isActive: link.department.isActive,
-    adoptedAt: link.adoptedAt.toISOString(),
-  };
 };
 
 /**
  * S2-B2 — `DELETE /colleges/:id/departments/:departmentId`.
  * Refuses while student profiles or resources still reference the pair (data-loss guard).
  */
-export const dropDepartment = async (collegeId: string, departmentId: string): Promise<{ departmentId: string }> => {
-  const link = await prisma.collegeDepartment.findUnique({
-    where: { unique_college_department: { collegeId, departmentId } },
-    select: { id: true },
+export const dropDepartment = async (auth: AuthUser, collegeId: string, departmentId: string): Promise<{ departmentId: string }> => {
+  return prisma.$transaction(async (tx) => {
+    const link = await tx.collegeDepartment.findUnique({ where: { unique_college_department: { collegeId, departmentId } }, select: { id: true } });
+    if (!link) throw AppError.notFound("This college does not offer that department", "COLLEGE_DEPARTMENT_NOT_FOUND");
+    const [students, resources] = await Promise.all([
+      tx.studentProfile.count({ where: { collegeId, departmentId } }),
+      tx.resource.count({ where: { collegeDepartment: { collegeId, departmentId } } }),
+    ]);
+    if (students > 0 || resources > 0) {
+      throw new AppError(409, "Students or resources still belong to this college and department. Deactivate the department instead.", "COLLEGE_DEPARTMENT_IN_USE", [{ students, resources }]);
+    }
+    await tx.collegeDepartment.delete({ where: { id: link.id } });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "COLLEGE_DEPARTMENT_DROPPED", targetType: "DEPARTMENT", targetId: departmentId, metadata: { collegeId } });
+    return { departmentId };
   });
-
-  if (!link) {
-    throw AppError.notFound("This college does not offer that department", "COLLEGE_DEPARTMENT_NOT_FOUND");
-  }
-
-  const [students, resources] = await Promise.all([
-    prisma.studentProfile.count({ where: { collegeId, departmentId } }),
-    prisma.resource.count({ where: { collegeDepartment: { collegeId, departmentId } } }),
-  ]);
-
-  if (students > 0 || resources > 0) {
-    throw new AppError(
-      409,
-      "Students or resources still belong to this college and department. Deactivate the department instead.",
-      "COLLEGE_DEPARTMENT_IN_USE",
-      [{ students, resources }],
-    );
-  }
-
-  await prisma.collegeDepartment.delete({ where: { id: link.id } });
-
-  return { departmentId };
 };
 
 /**

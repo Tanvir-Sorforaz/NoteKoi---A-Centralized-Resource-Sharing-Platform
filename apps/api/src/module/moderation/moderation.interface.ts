@@ -58,12 +58,14 @@ export interface EscalationView {
   status: EscalationStatus;
   createdAt: string;
   resolvedAt: string | null;
-  escalatedBy: { id: string; name: string };
+  escalatedBy: { id: string; name: string; role: string };
   assignedTo: { id: string; name: string } | null;
   resource: {
     id: string;
     title: string;
+    resourceType: string;
     audience: string;
+    uploaderType: string;
     uploader: { id: string; name: string };
     course: { id: string; name: string };
     session: { id: string; name: string } | null;

@@ -123,7 +123,8 @@ export const changeResourceVisibility = async (
   id: string,
   audience: "PRIVATE" | "COLLEGE" | "PERMITTED" | "PLATFORM",
   sessionIds?: string[],
-): Promise<ResourceDetail> => apiPatch<ResourceDetail>(`/resources/${id}/visibility`, { audience, ...(sessionIds ? { sessionIds } : {}) });
+  reason?: string,
+): Promise<ResourceDetail> => apiPatch<ResourceDetail>(`/resources/${id}/visibility`, { audience, ...(sessionIds ? { sessionIds } : {}), ...(reason ? { reason } : {}) });
 
 export const addResourceGrants = async (id: string, sessionIds: string[]): Promise<ResourceDetail> =>
   (await apiPost<ResourceDetail>(`/resources/${id}/grants`, { sessionIds })).data;

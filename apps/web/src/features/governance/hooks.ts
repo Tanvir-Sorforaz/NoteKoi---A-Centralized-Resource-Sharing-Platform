@@ -12,18 +12,23 @@ import {
   fetchPendingDeletionRequests,
   fetchDeletionRequests,
   fetchPendingReports,
+  fetchReports,
+  fetchReportTotal,
+  fetchEscalationTotal,
   fileResourceReport,
   promoteResource,
   requestResourceDeletion,
   resolveReport,
   decideEscalation,
+  actOnReport,
+  actOnEscalatedResource,
   fetchEscalations,
   fetchAuditLogs,
   overrideResourceUpdate,
   overrideResourceDelete,
   revokePlatformResource,
 } from "./api";
-import type { GovernanceActionResult } from "./types";
+import type { GovernanceActionResult, ReportStatus, EscalationStatus, ResourceModerationAction } from "./types";
 
 export const governanceKeys = {
   all: ["governance"] as const,
@@ -86,13 +91,18 @@ const useGovernanceMutation = <TVariables>(mutationFn: (variables: TVariables) =
       void queryClient.invalidateQueries({ queryKey: ["resources"] });
       void queryClient.invalidateQueries({ queryKey: ["deletionRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["pendingReports"] });
+      void queryClient.invalidateQueries({ queryKey: ["escalations"] });
       toast.success(message);
     },
   });
 };
 
-export const useResolveReport = () => useGovernanceMutation((id: string) => resolveReport(id), "Report resolved");
-export const useDismissReport = () => useGovernanceMutation((id: string) => dismissReport(id), "Report dismissed");
+export const useResolveReport = () => useGovernanceMutation((value: string | { id: string; note?: string }) => resolveReport(typeof value === "string" ? value : value.id, typeof value === "string" ? undefined : value.note), "Report resolved");
+export const useDismissReport = () => useGovernanceMutation((value: string | { id: string; note?: string }) => dismissReport(typeof value === "string" ? value : value.id, typeof value === "string" ? undefined : value.note), "Report dismissed");
+export const useActOnReport = () => useGovernanceMutation(({ id, input }: { id: string; input: ResourceModerationAction }) => actOnReport(id, input), "Report action completed");
+export const useActOnEscalatedResource = () => useGovernanceMutation(({ id, input }: { id: string; input: ResourceModerationAction }) => actOnEscalatedResource(id, input), "Escalation action completed");
 export const useApproveDeletionRequest = () => useGovernanceMutation((id: string) => approveDeletionRequest(id), "Deletion approved");
 export const useDenyDeletionRequest = () => useGovernanceMutation(({ id, reason }: { id: string; reason: string }) => denyDeletionRequest(id, reason), "Deletion denied");
 export const useCancelDeletionRequest = () => useGovernanceMutation((id: string) => cancelDeletionRequest(id), "Deletion request canceled");
@@ -106,7 +116,7 @@ export const useEscalateDeletionRequest = () =>
   );
 export const useDecideEscalation = () =>
   useGovernanceMutation(
-    ({ id, decision }: { id: string; decision: "RESOLVED" | "DISMISSED" | "APPROVED" | "DENIED" }) => decideEscalation(id, decision),
+    ({ id, decision, note }: { id: string; decision: "RESOLVED" | "DISMISSED" | "APPROVED" | "DENIED"; note?: string }) => decideEscalation(id, decision, note),
     "Escalation resolved",
   );
 export const useRevokePlatformResource = () =>
@@ -122,13 +132,35 @@ export const useOverrideResourceDelete = () =>
     ({ id, justification }: { id: string; justification: string }) => overrideResourceDelete(id, justification),
     "Resource soft-deleted",
   );
-export const useFetchEscalations = () => {
+export const useFetchEscalations = (status: EscalationStatus = "OPEN", enabled = true) => {
   return useQuery({
-    queryKey: ["escalations"],
-    queryFn: ({ signal }) => fetchEscalations(signal),
+    queryKey: ["escalations", status],
+    queryFn: ({ signal }) => fetchEscalations(status, signal),
+    enabled,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 };
+
+export const useFetchReports = (status: ReportStatus, enabled = true) => useQuery({
+  queryKey: ["reports", status],
+  queryFn: ({ signal }) => fetchReports(status, signal),
+  enabled,
+  staleTime: 30_000,
+});
+
+export const usePendingReportTotal = (enabled = true) => useQuery({
+  queryKey: ["reports", "PENDING", "total"],
+  queryFn: () => fetchReportTotal("PENDING"),
+  enabled,
+  staleTime: 30_000,
+});
+
+export const useOpenEscalationTotal = (enabled = true) => useQuery({
+  queryKey: ["escalations", "OPEN", "total"],
+  queryFn: () => fetchEscalationTotal("OPEN"),
+  enabled,
+  staleTime: 30_000,
+});
 
 export const useAuditLogs = (enabled = true) =>
   useQuery({

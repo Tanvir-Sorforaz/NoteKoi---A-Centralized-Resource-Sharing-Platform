@@ -89,6 +89,12 @@ export const appointCrSchema = z.object({
   reason: z.string().trim().max(300, "Reason is too long").optional(),
 });
 
+/** `POST /users/roles/:roleId/replace` — atomically replace a batch representative. */
+export const replaceRoleSchema = z.object({
+  userId: z.uuid("Select a valid student"),
+  reason: z.string().trim().max(300, "Reason is too long").optional(),
+});
+
 /** `POST /users/roles/sub-admin` — Platform Admin appoints a Sub Admin (S2-B6). */
 export const appointSubAdminSchema = z
   .object({
@@ -113,6 +119,7 @@ export const roleIdParamsSchema = z.object({
 });
 
 export type AppointCrInput = z.infer<typeof appointCrSchema>;
+export type ReplaceRoleInput = z.infer<typeof replaceRoleSchema>;
 export type BatchStudentsQueryInput = z.infer<typeof batchStudentsQuerySchema>;
 export type AppointSubAdminInput = z.infer<typeof appointSubAdminSchema>;
 export type AssignTeacherDepartmentsInput = z.infer<typeof teacherDepartmentsSchema>;

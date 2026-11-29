@@ -61,8 +61,15 @@ export const listEscalationsQuerySchema = z.object({
 
 export const decideEscalationSchema = z.object({
   decision: z.enum(["RESOLVED", "DISMISSED", "APPROVED", "DENIED"]),
+  note: z.string().trim().min(5, "Add a decision note of at least 5 characters").max(500).optional(),
 });
+
+export const escalationResourceActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("REMOVE"), note: z.string().trim().min(5).max(500) }),
+  z.object({ action: z.literal("VISIBILITY"), audience: z.enum(["PRIVATE", "COLLEGE", "PLATFORM"]), note: z.string().trim().min(5).max(500) }),
+]);
 
 export type CreateEscalationInput = z.infer<typeof createEscalationSchema>;
 export type ListEscalationsQuery = z.infer<typeof listEscalationsQuerySchema>;
 export type DecideEscalationInput = z.infer<typeof decideEscalationSchema>;
+export type EscalationResourceActionInput = z.infer<typeof escalationResourceActionSchema>;

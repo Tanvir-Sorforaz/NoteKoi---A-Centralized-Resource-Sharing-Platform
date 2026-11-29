@@ -60,6 +60,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const user = me.data;
   const profile = user?.profile;
+  const isPlatformAdmin = user?.roles.some((role) => role.role === "PLATFORM_ADMIN") ?? false;
+  const isSubAdmin = user?.roles.some((role) => role.role === "SUB_ADMIN") ?? false;
   const department = profile?.kind === "student" ? profile.department.name : profile?.kind === "teacher" ? profile.departments.map((item) => item.name).join(", ") : "";
   const session = profile?.kind === "student" ? profile.session.name : "";
   const sessionLabel = session.startsWith(`${department}, `)
@@ -68,6 +70,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? session.slice(department.length + 1)
       : session;
   const isCr = user?.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ?? false;
+  const profileCaption = isPlatformAdmin ? "Platform Admin" : [department, sessionLabel].filter(Boolean).join(", ");
+  const mobileTitle = isPlatformAdmin
+    ? pathname === "/dashboard" ? "Dashboard" : pathname.startsWith("/admin/colleges") ? "Colleges" : pathname.startsWith("/admin/departments") || pathname.startsWith("/admin/sessions") ? "Departments" : pathname.startsWith("/admin/courses") ? "Courses" : pathname.startsWith("/admin/sub-admins") ? "Sub Admins" : pathname.startsWith("/admin/audit-log") ? "Audit log" : "Dashboard"
+    : isSubAdmin ? pathname === "/dashboard" ? "Dashboard" : pathname === "/teachers" ? "Teachers" : pathname === "/cr-co-cr" ? "CR and Co-CR" : pathname === "/reports" ? "Reports" : pathname === "/platform-files" ? "Platform files" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : "NoteKoi"
+    : pathname === "/dashboard" ? "Dashboard" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : pathname === "/platform-files" ? "Platform files" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi";
   const onLogout = async () => {
     try {
       await logout.mutateAsync();
@@ -87,7 +94,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Link>
 
       <nav className="flex flex-1 flex-col gap-1" aria-label="Main navigation">
-        {user?.type === "TEACHER" ? <>
+        {isPlatformAdmin ? <>
+          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /><span>Dashboard</span></Link>
+          <Link href="/admin/colleges" className={cn("shell-nav-item", pathname.startsWith("/admin/colleges") && "active")}><Building2 /><span>Colleges</span></Link>
+          <Link href="/admin/departments" className={cn("shell-nav-item", (pathname.startsWith("/admin/departments") || pathname.startsWith("/admin/sessions")) && "active")}><LayoutGrid /><span>Departments</span></Link>
+          <Link href="/admin/courses" className={cn("shell-nav-item", pathname.startsWith("/admin/courses") && "active")}><BookOpen /><span>Courses</span></Link>
+          <Link href="/admin/sub-admins" className={cn("shell-nav-item", pathname.startsWith("/admin/sub-admins") && "active")}><UserRound /><span>Sub Admins</span></Link>
+          <Link href="/admin/audit-log" className={cn("shell-nav-item", pathname.startsWith("/admin/audit-log") && "active")}><ClipboardCheck /><span>Audit log</span></Link>
+        </> : isSubAdmin ? <>
+          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /><span>Dashboard</span></Link>
+          <Link href="/teachers" className={cn("shell-nav-item", pathname === "/teachers" && "active")}><UserRound /><span>Teachers</span></Link>
+          <Link href="/cr-co-cr" className={cn("shell-nav-item", pathname === "/cr-co-cr" && "active")}><ClipboardCheck /><span>CR and Co-CR</span></Link>
+          <Link href="/reports" className={cn("shell-nav-item", pathname === "/reports" && "active")}><ClipboardCheck /><span>Reports</span></Link>
+          <Link href="/platform-files" className={cn("shell-nav-item", pathname === "/platform-files" && "active")}><Globe2 /><span>Platform files</span></Link>
+          <div className="shell-nav-group">Teaching</div>
+          <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
+          <Link href="/published" className={cn("shell-nav-item", pathname === "/published" && "active")}><BookOpen /> <span>Published</span></Link>
+        </> : user?.type === "TEACHER" ? <>
           <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /> <span>Dashboard</span></Link>
           <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
           <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={cn("shell-nav-item", pathname.startsWith("/semesters") && "active")}><LayoutGrid /> <span>Semesters</span><ChevronDown className="ml-auto" /></Link>
@@ -132,7 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="profile-avatar">{initials(user.name)}</span>
             <span className="min-w-0 flex-1 text-left">
               <span className="block truncate text-[13px] font-bold">{user.name}</span>
-              <span className="block truncate text-[12px] text-muted-foreground">{[department, sessionLabel].filter(Boolean).join(", ")}</span>
+              <span className="block truncate text-[12px] text-muted-foreground">{profileCaption}</span>
             </span>
             <ChevronDown className="size-4 shrink-0" />
           </button>
@@ -159,7 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <button type="button" className="mobile-menu-button" aria-label="Open menu" onClick={() => setDrawerOpen(true)}><Menu /></button>
         <form className="relative min-w-0 flex-1" onSubmit={(event) => event.preventDefault()}>
           <Search className="global-search-icon" />
-          <input className="global-search" aria-label="Search" placeholder={pathname.startsWith("/colleges") ? "Search all colleges and departments" : "Search notes, courses, teachers"} />
+          <input className="global-search" aria-label="Search" placeholder={isPlatformAdmin && pathname.startsWith("/admin/colleges") ? "Search colleges" : isPlatformAdmin && pathname.startsWith("/admin/departments") ? "Search departments" : isPlatformAdmin && pathname.startsWith("/admin/courses") ? "Search courses" : pathname.startsWith("/colleges") ? "Search all colleges and departments" : "Search notes, courses, teachers"} />
         </form>
         <span className="topbar-spacer" />
         <button type="button" className="topbar-icon-button" aria-label="Toggle dark mode" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
@@ -192,13 +215,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </div>
-        <div className="mobile-page-title">{pathname === "/dashboard" ? "Dashboard" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : pathname === "/platform-files" ? "Platform files" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi"}</div>
+        <div className="mobile-page-title">{mobileTitle}</div>
       </header>
 
       <main className="app-main"><div className="app-content">{children}</div></main>
 
       <nav className="mobile-tabs" aria-label="Mobile navigation">
-        {user?.type === "TEACHER" ? <>
+        {isPlatformAdmin ? <>
+          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
+          <Link href="/admin/colleges" className={pathname.startsWith("/admin/colleges") || pathname.startsWith("/admin/departments") || pathname.startsWith("/admin/sessions") ? "active" : ""}><Building2 />Colleges</Link>
+          <Link href="/admin/courses" className={pathname.startsWith("/admin/courses") ? "active" : ""}><BookOpen />Courses</Link>
+          <Link href="/admin/sub-admins" className={pathname.startsWith("/admin/sub-admins") || pathname.startsWith("/admin/audit-log") ? "active" : ""}><UserRound />Admins</Link>
+        </> : isSubAdmin ? <>
+          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
+          <Link href="/teachers" className={pathname === "/teachers" ? "active" : ""}><UserRound />Teachers</Link>
+          <Link href="/cr-co-cr" className={pathname === "/cr-co-cr" ? "active" : ""}><ClipboardCheck />CRs</Link>
+          <Link href="/reports" className={pathname === "/reports" ? "active" : ""}><ClipboardCheck />Reports</Link>
+        </> : user?.type === "TEACHER" ? <>
           <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
           <Link href="/my-files" className={pathname === "/my-files" ? "active" : ""}><Upload />Files</Link>
           <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") ? "active" : ""}><LayoutGrid />Semesters</Link>

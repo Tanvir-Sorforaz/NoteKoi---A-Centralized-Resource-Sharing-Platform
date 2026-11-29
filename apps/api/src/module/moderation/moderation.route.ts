@@ -5,6 +5,7 @@ import * as controller from "./moderation.controller.js";
 import {
   createEscalationSchema,
   decideEscalationSchema,
+  escalationResourceActionSchema,
   escalationIdParamsSchema,
   listEscalationsQuerySchema,
   moderationQueueQuerySchema,
@@ -40,6 +41,12 @@ moderationRouter.post(
   checkAuth,
   validateRequest({ params: escalationIdParamsSchema, body: decideEscalationSchema }),
   controller.decideEscalation,
+);
+moderationRouter.post(
+  "/escalations/:id/resource-action",
+  checkAuth,
+  validateRequest({ params: escalationIdParamsSchema, body: escalationResourceActionSchema }),
+  controller.actOnEscalatedResource,
 );
 
 moderationRouter.get(

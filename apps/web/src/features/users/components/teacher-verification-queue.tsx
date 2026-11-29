@@ -1,171 +1,134 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Select } from "@/components/ui/select";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useCollegeDetail } from "@/features/academic/hooks";
+import { useMe } from "@/features/auth/hooks/use-auth";
 import { getErrorMessage } from "@/lib/api";
-import type { ProfileVerificationStatus } from "@/features/auth/types";
-import { formatDate, formatDateTime, verificationLabel, verificationVariant } from "../format";
-import { useApproveTeacher, useRejectTeacher, useTeacherVerifications } from "../hooks";
+import { useApproveTeacher, useAssignTeacherDepartments, useRejectTeacher, useTeacherVerifications } from "../hooks";
 import type { TeacherVerificationItem } from "../types";
 import { RejectForm } from "./reject-form";
-import { TeacherDepartmentsEditor } from "./teacher-departments-editor";
 
-const STATUS_OPTIONS: { value: ProfileVerificationStatus; label: string }[] = [
-  { value: "PENDING_VERIFICATION", label: "Pending" },
-  { value: "ACTIVE", label: "Verified" },
-  { value: "REJECTED", label: "Rejected" },
-];
+type TeacherTab = "waiting" | "verified";
 
-/** S2-F3 — Sub Admin queue for teachers of their own college. */
 export function TeacherVerificationQueue() {
-  const [status, setStatus] = useState<ProfileVerificationStatus>("PENDING_VERIFICATION");
-  const queue = useTeacherVerifications({ status });
+  const [tab, setTab] = useState<TeacherTab>("waiting");
+  const queue = useTeacherVerifications({ status: tab === "waiting" ? "PENDING_VERIFICATION" : "ACTIVE" });
+  const me = useMe();
+  const collegeName = me.data?.profile?.kind === "teacher" ? me.data.profile.college.name : "your college";
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Teachers of your college appear here. Use <span className="font-medium">Departments</span> to attach them to
-          the departments they teach.
-        </p>
-        <div className="w-full sm:w-48">
-          <Select
-            aria-label="Filter teachers by status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as ProfileVerificationStatus)}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </div>
+    <section className="portal-page">
+      <header className="portal-heading"><h1>Teachers</h1></header>
+      <div className="portal-tabs" role="tablist" aria-label="Teacher verification status">
+        <button type="button" role="tab" aria-selected={tab === "waiting"} className={tab === "waiting" ? "active" : ""} onClick={() => setTab("waiting")}>Waiting for verification</button>
+        <button type="button" role="tab" aria-selected={tab === "verified"} className={tab === "verified" ? "active" : ""} onClick={() => setTab("verified")}>Verified</button>
       </div>
-
-      {queue.isPending ? <LoadingState label="Loading the teacher queue…" /> : null}
-      {queue.isError ? (
-        <ErrorState
-          title="Could not load the teacher queue"
-          description={queue.error instanceof Error ? queue.error.message : undefined}
-          onRetry={() => void queue.refetch()}
-        />
+      <p className="portal-info">You verify teachers who register for {collegeName}.</p>
+      {queue.isPending ? <LoadingState label="Loading teachers…" /> : null}
+      {queue.isError ? <ErrorState title="Could not load teachers" description={getErrorMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
+      {queue.data?.length === 0 ? <EmptyState title={tab === "waiting" ? "No teachers are waiting." : "No verified teachers yet."} /> : null}
+      {queue.data && queue.data.length > 0 ? (
+        <div className="portal-table teacher-table">
+          <div className="portal-table-head"><span>TEACHER</span><span>DEPARTMENTS</span><span>{tab === "waiting" ? "EMAIL" : "STATUS"}</span><span>{tab === "waiting" ? "DECISION" : "ACTIONS"}</span></div>
+          {queue.data.map((item) => <TeacherRow key={item.profileId} item={item} waiting={tab === "waiting"} />)}
+        </div>
       ) : null}
-      {queue.data && queue.data.length === 0 ? (
-        <EmptyState
-          title={status === "PENDING_VERIFICATION" ? "No teacher is waiting" : "Nothing here"}
-          description={
-            status === "PENDING_VERIFICATION"
-              ? "Teacher registrations of your college will show up in this list."
-              : "Try another status filter."
-          }
-        />
-      ) : null}
-
-      <ul className="flex flex-col gap-3">
-        {queue.data?.map((item) => (
-          <li key={item.profileId}>
-            <TeacherRow item={item} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    </section>
   );
 }
 
-function TeacherRow({ item }: { item: TeacherVerificationItem }) {
+function TeacherRow({ item, waiting }: { item: TeacherVerificationItem; waiting: boolean }) {
   const approve = useApproveTeacher();
   const reject = useRejectTeacher();
-  const [isRejecting, setIsRejecting] = useState(false);
-  const [isAssigning, setIsAssigning] = useState(false);
-
-  const handleApprove = async () => {
-    try {
-      await approve.mutateAsync(item.profileId);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-  };
+  const assign = useAssignTeacherDepartments();
+  const [rejecting, setRejecting] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const emailVerified = Boolean(item.emailVerifiedAt);
 
   const handleReject = async (reason: string) => {
     try {
       await reject.mutateAsync({ profileId: item.profileId, reason });
-      setIsRejecting(false);
+      setRejecting(false);
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
   };
 
-  const isPending = item.verificationStatus === "PENDING_VERIFICATION";
-
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <p className="font-medium">{item.name}</p>
-            <p className="text-sm text-muted-foreground">{item.email}</p>
-            <p className="text-sm text-muted-foreground">
-              {item.college.name} ·{" "}
-              {item.departments.length > 0 ? item.departments.map((row) => row.name).join(", ") : "No department yet"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Registered {formatDate(item.registeredAt)} ·{" "}
-              {item.emailVerifiedAt ? `Email verified ${formatDateTime(item.emailVerifiedAt)}` : "Email not verified"}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <Badge variant={verificationVariant(item.verificationStatus)}>
-              {verificationLabel(item.verificationStatus)}
-            </Badge>
-            {!item.emailVerifiedAt ? <Badge variant="secondary">Email pending</Badge> : null}
-          </div>
-        </div>
+    <div className="portal-table-row teacher-row">
+      <div className="portal-person"><span className="portal-avatar teacher-avatar">{item.name.charAt(0).toUpperCase()}</span><span className="portal-person-copy"><strong>{item.name}</strong><span className="portal-role-chip teacher-role-chip">Teacher</span></span></div>
+      <div className="teacher-departments">{item.departments.length ? item.departments.map((department) => <span className="portal-chip" key={department.id}>{department.name}</span>) : <span className="portal-muted">No departments</span>}</div>
+      <div className="teacher-email-cell">{waiting ? <span className={`portal-chip ${emailVerified ? "portal-success" : "portal-warning"}`}>{emailVerified ? "Email verified" : "Email not verified"}</span> : <span className="portal-chip portal-success">Active</span>}</div>
+      <div className="teacher-row-actions">
+        {waiting ? <>
+          <Button size="sm" className="portal-approve" onClick={() => setDialogOpen(true)}>Approve</Button>
+          <Button size="sm" variant="outline" className="portal-reject" onClick={() => setRejecting((open) => !open)}>Reject</Button>
+        </> : <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="outline" className="teacher-more-button" aria-label={`Actions for ${item.name}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => setDialogOpen(true)}>Edit departments</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
+      </div>
+      {rejecting ? <div className="teacher-reject-strip"><p>Why is the registration rejected? The teacher will see this.</p><RejectForm title={`Reason for rejecting ${item.name}`} isPending={reject.isPending} onCancel={() => setRejecting(false)} onSubmit={handleReject} /></div> : null}
+      {dialogOpen ? <TeacherDepartmentsDialog item={item} approving={waiting} busy={approve.isPending || assign.isPending} onClose={() => setDialogOpen(false)} onSave={async (departmentIds) => {
+        try {
+          await assign.mutateAsync({ profileId: item.profileId, departmentIds });
+          if (waiting) await approve.mutateAsync(item.profileId);
+          setDialogOpen(false);
+        } catch (error) {
+          toast.error(getErrorMessage(error));
+          throw error;
+        }
+      }} /> : null}
+    </div>
+  );
+}
 
-        {item.rejectedReason ? (
-          <p className="text-sm text-destructive">Rejected reason: {item.rejectedReason}</p>
-        ) : null}
+function TeacherDepartmentsDialog({ item, approving, busy, onClose, onSave }: {
+  item: TeacherVerificationItem;
+  approving: boolean;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (departmentIds: string[]) => Promise<void>;
+}) {
+  const college = useCollegeDetail(item.college.id);
+  const [selected, setSelected] = useState(item.departments.map((department) => department.id));
+  const [error, setError] = useState("");
+  const eligible = college.data?.departments.filter((department) => department.isActive) ?? [];
+  const toggle = (id: string) => setSelected((value) => value.includes(id) ? value.filter((itemId) => itemId !== id) : [...value, id]);
 
-        {isRejecting ? (
-          <RejectForm
-            title={`Reject ${item.name}`}
-            isPending={reject.isPending}
-            onCancel={() => setIsRejecting(false)}
-            onSubmit={handleReject}
-          />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {isPending ? (
-              <>
-                <Button size="sm" onClick={handleApprove} disabled={approve.isPending}>
-                  {approve.isPending ? "Approving…" : "Approve"}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setIsRejecting(true)} disabled={reject.isPending}>
-                  Reject
-                </Button>
-              </>
-            ) : null}
-            <Button size="sm" variant="outline" onClick={() => setIsAssigning((value) => !value)}>
-              {isAssigning ? "Close departments" : "Departments"}
-            </Button>
-          </div>
-        )}
+  const save = async () => {
+    if (selected.length === 0) {
+      setError("Select at least one department.");
+      return;
+    }
+    setError("");
+    try {
+      await onSave(selected);
+    } catch {
+      setError("The changes could not be saved. Review the error message and try again.");
+    }
+  };
 
-        {isAssigning ? (
-          <TeacherDepartmentsEditor
-            profileId={item.profileId}
-            collegeId={item.college.id}
-            current={item.departments}
-            onDone={() => setIsAssigning(false)}
-          />
-        ) : null}
-      </CardContent>
-    </Card>
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="portal-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <section className="portal-dialog" role="dialog" aria-modal="true" aria-labelledby="teacher-departments-title">
+        <h2 id="teacher-departments-title">{approving ? `Verify ${item.name}` : `Edit ${item.name}'s departments`}</h2>
+        <p className="portal-info">Choose departments adopted by {item.college.name}.</p>
+        {college.isPending ? <LoadingState label="Loading departments…" /> : null}
+        {college.isError ? <p className="portal-error">{getErrorMessage(college.error)}</p> : null}
+        {college.data && eligible.length === 0 ? <p className="portal-muted">No active departments are available.</p> : null}
+        <div className="teacher-department-options">{eligible.map((department) => (
+          <label key={department.id}><input type="checkbox" checked={selected.includes(department.id)} onChange={() => toggle(department.id)} />{department.name}</label>
+        ))}</div>
+        {error ? <p className="portal-error" role="alert">{error}</p> : null}
+        <div className="portal-dialog-actions"><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button className="portal-approve" onClick={() => void save()} disabled={busy || college.isPending || !college.data || eligible.length === 0}>{busy ? "Saving…" : approving ? "Verify teacher" : "Save departments"}</Button></div>
+      </section>
+    </div>,
+    document.body,
   );
 }
 

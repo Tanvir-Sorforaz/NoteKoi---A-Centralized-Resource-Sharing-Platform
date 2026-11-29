@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { requireAuth } from "../../middleware/checkAuth.js";
 import { getValidated } from "../../middleware/validateRequest.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import * as collegeService from "./college.service.js";
@@ -21,41 +22,41 @@ export const getCollege: RequestHandler = async (_req, res) => {
 };
 
 /** POST /api/v1/colleges */
-export const createCollege: RequestHandler = async (_req, res) => {
+export const createCollege: RequestHandler = async (req, res) => {
   const { body } = getValidated<CreateCollegeInput>(res);
-  const college = await collegeService.createCollege(body);
+  const college = await collegeService.createCollege(requireAuth(req), body);
 
   sendResponse(res, { message: "College created", data: college, statusCode: 201 });
 };
 
 /** PATCH /api/v1/colleges/:id */
-export const updateCollege: RequestHandler = async (_req, res) => {
+export const updateCollege: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<UpdateCollegeInput, unknown, { id: string }>(res);
-  const college = await collegeService.updateCollege(params.id, body);
+  const college = await collegeService.updateCollege(requireAuth(req), params.id, body);
 
   sendResponse(res, { message: "College updated", data: college });
 };
 
 /** DELETE /api/v1/colleges/:id (soft delete) */
-export const deleteCollege: RequestHandler = async (_req, res) => {
+export const deleteCollege: RequestHandler = async (req, res) => {
   const { params } = getValidated<unknown, unknown, { id: string }>(res);
-  const college = await collegeService.deactivateCollege(params.id);
+  const college = await collegeService.deactivateCollege(requireAuth(req), params.id);
 
   sendResponse(res, { message: "College deactivated", data: college });
 };
 
 /** POST /api/v1/colleges/:id/departments */
-export const adoptDepartment: RequestHandler = async (_req, res) => {
+export const adoptDepartment: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<{ departmentId: string }, unknown, { id: string }>(res);
-  const department = await collegeService.adoptDepartment(params.id, body.departmentId);
+  const department = await collegeService.adoptDepartment(requireAuth(req), params.id, body.departmentId);
 
   sendResponse(res, { message: "Department adopted", data: department, statusCode: 201 });
 };
 
 /** DELETE /api/v1/colleges/:id/departments/:departmentId */
-export const dropDepartment: RequestHandler = async (_req, res) => {
+export const dropDepartment: RequestHandler = async (req, res) => {
   const { params } = getValidated<unknown, unknown, { id: string; departmentId: string }>(res);
-  const result = await collegeService.dropDepartment(params.id, params.departmentId);
+  const result = await collegeService.dropDepartment(requireAuth(req), params.id, params.departmentId);
 
   sendResponse(res, { message: "Department removed from the college", data: result });
 };
