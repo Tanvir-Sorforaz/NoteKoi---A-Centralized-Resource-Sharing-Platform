@@ -2,19 +2,28 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { approveResource, fetchModerationQueue, openResourceForReview, rejectResource } from "./api";
+import { approveResource, fetchModerationHistory, fetchModerationQueue, openResourceForReview, rejectResource } from "./api";
 import type { ModerationQueueState } from "./types";
 
 export const moderationKeys = {
   all: ["moderation"] as const,
   queue: (state: ModerationQueueState | "ALL", page: number) => ["moderation", "queue", state, page] as const,
+  history: (page: number) => ["moderation", "history", page] as const,
 };
 
-export const useModerationQueue = (state: ModerationQueueState | "ALL", page: number) =>
+export const useModerationQueue = (state: ModerationQueueState | "ALL", page: number, enabled = true, pageSize = 20) =>
   useQuery({
     queryKey: moderationKeys.queue(state, page),
-    queryFn: ({ signal }) => fetchModerationQueue({ state: state === "ALL" ? undefined : state, page, pageSize: 20 }, signal),
+    queryFn: ({ signal }) => fetchModerationQueue({ state: state === "ALL" ? undefined : state, page, pageSize }, signal),
+    enabled,
     placeholderData: (previous) => previous,
+  });
+
+export const useModerationHistory = (page = 1, enabled = true) =>
+  useQuery({
+    queryKey: moderationKeys.history(page),
+    queryFn: ({ signal }) => fetchModerationHistory(page, signal),
+    enabled,
   });
 
 const useModerationAction = <TVariables,>(

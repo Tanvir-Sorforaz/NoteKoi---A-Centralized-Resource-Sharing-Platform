@@ -121,7 +121,7 @@ export function CrGovernance() {
                   <p className="mt-3 text-sm text-muted-foreground">{request.reason}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button type="button" size="sm" onClick={() => void run(() => approveDeletion.mutateAsync(request.id))}>Approve</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => void run(() => denyDeletion.mutateAsync(request.id))}>Deny</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => { const reason = window.prompt("Why is the file kept?")?.trim(); if (reason) void run(() => denyDeletion.mutateAsync({ id: request.id, reason })); }}>Deny</Button>
                     <Button type="button" size="sm" variant="secondary" onClick={() => setEscalatingId((value) => value === `deletion-${request.id}` ? "" : `deletion-${request.id}`)}>Escalate</Button>
                   </div>
                   {escalatingId === `deletion-${request.id}` ? (

@@ -10,7 +10,7 @@ export const resourceUploadSchema = z.object({
   resourceType: z.enum(RESOURCE_TYPES),
   courseId: z.uuid("Choose a course"),
   semesterCourseId: z.uuid("Choose a semester course"),
-  categoryId: z.uuid("Choose a category"),
+  categoryId: z.union([z.uuid("Choose a category"), z.literal("")]),
   audience: z.enum(RESOURCE_AUDIENCES),
 });
 
@@ -21,6 +21,8 @@ export const resourceMetadataSchema = z.object({
   description: z.string().trim().max(2000),
   tags: z.string().trim().max(320),
   resourceType: z.enum(RESOURCE_TYPES),
+  semesterCourseId: z.uuid().nullable().optional(),
+  categoryId: z.uuid().nullable().optional(),
 });
 
 export type ResourceMetadataInput = z.infer<typeof resourceMetadataSchema>;

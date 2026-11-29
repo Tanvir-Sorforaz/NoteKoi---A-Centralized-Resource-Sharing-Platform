@@ -17,6 +17,11 @@ export interface DeletionRequestView {
     uploader: { id: string; name: string };
     course: { id: string; name: string };
     session: { id: string; name: string } | null;
+    semester: string | null;
+    category: string | null;
+    versionNo: number | null;
+    mimeType: string | null;
+    sizeBytes: number | null;
   };
 }
 

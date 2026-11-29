@@ -7,6 +7,7 @@ import type {
   CreateEscalationInput,
   DecideEscalationInput,
   ListEscalationsQuery,
+  ModerationHistoryQuery,
   ModerationQueueQuery,
   ModerationResourceIdParams,
   RejectResourceInput,
@@ -26,6 +27,18 @@ export const listQueue: RequestHandler = async (req, res) => {
       total: result.total,
       totalPages: result.totalPages,
     },
+  });
+};
+
+/** GET /api/v1/moderation/history — completed decisions in the caller's batch. */
+export const listHistory: RequestHandler = async (req, res) => {
+  const { query } = getValidated<never, ModerationHistoryQuery>(res);
+  const result = await moderationService.listModerationHistory(requireAuth(req), query);
+
+  sendResponse(res, {
+    message: "Moderation history loaded",
+    data: result.items,
+    meta: { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages },
   });
 };
 

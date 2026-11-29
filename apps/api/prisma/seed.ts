@@ -513,18 +513,7 @@ const resetDemoNamespace = async (): Promise<void> => {
 
   const demoUsers = await prisma.user.findMany({ where: { email: { endsWith: DEMO_EMAIL_DOMAIN } }, select: { id: true } });
   const demoUserIds = demoUsers.map((user) => user.id);
-  const demoSemesters = await prisma.semester.findMany({ where: { createdById: { in: demoUserIds } }, select: { id: true } });
-  const demoSemesterIds = demoSemesters.map((semester) => semester.id);
-  if (demoSemesterIds.length > 0) {
-    const demoSemesterCourses = await prisma.semesterCourse.findMany({ where: { semesterId: { in: demoSemesterIds } }, select: { id: true } });
-    const demoSemesterCourseIds = demoSemesterCourses.map((entry) => entry.id);
-    await prisma.$transaction(async (tx) => {
-      await tx.resource.updateMany({ where: { semesterCourseId: { in: demoSemesterCourseIds } }, data: { semesterCourseId: null, categoryId: null } });
-      await tx.category.deleteMany({ where: { semesterCourseId: { in: demoSemesterCourseIds } } });
-      await tx.semesterCourse.deleteMany({ where: { id: { in: demoSemesterCourseIds } } });
-      await tx.semester.deleteMany({ where: { id: { in: demoSemesterIds } } });
-    });
-  }
+  await prisma.category.deleteMany({ where: { createdById: { in: demoUserIds } } });
 
   const roles = await prisma.userRole.deleteMany({ where: { user: demoAccount } });
   const students = await prisma.studentProfile.deleteMany({ where: { user: demoAccount } });
@@ -989,37 +978,53 @@ const main = async (): Promise<void> => {
   await assignCr(users.crOld.id, cse.id, cse2021.id);
   await assignCr(users.crEee.id, eee.id, eee2022.id);
 
-  const semesterRows = await Promise.all([1, 2, 3, 4].map((number) =>
+  const semesterRows = await Promise.all(Array.from({ length: 8 }, (_, index) => index + 1).map((number) =>
     prisma.semester.upsert({
-      where: { unique_semester_scope_name: { collegeId: collegeA.id, departmentId: cse.id, sessionId: cse2022.id, name: `Semester ${number}` } },
+      where: { number },
       update: {},
-      create: { collegeId: collegeA.id, departmentId: cse.id, sessionId: cse2022.id, name: `Semester ${number}`, createdById: users.cr.id },
+      create: { number, name: `Semester ${number}` },
     }),
   ));
-  const semesterThree = semesterRows[2];
-  if (!semesterThree) throw new Error("Semester 3 seed row is missing");
+  const semesterByNumber = new Map(semesterRows.map((semester) => [semester.number, semester]));
   const teacherProfiles = await prisma.teacherProfile.findMany({
     where: { userId: { in: [users.teacher1.id, users.teacher2.id, users.teacherMulti.id, users.teacherDiscrete.id] } },
     select: { id: true, userId: true },
   });
   const teacherProfileId = new Map(teacherProfiles.map((profile) => [profile.userId, profile.id]));
-  const semesterCourseRows = await Promise.all([
-    { courseId: courses.dataStructures.id, teacherId: users.teacher1.id },
-    { courseId: courses.algorithms.id, teacherId: users.teacher2.id },
-    { courseId: courses.digitalLogic.id, teacherId: users.teacherMulti.id },
-    { courseId: courses.discreteMath.id, teacherId: users.teacherDiscrete.id },
-  ].map(({ courseId, teacherId }) => prisma.semesterCourse.upsert({
-    where: { unique_semester_course: { semesterId: semesterThree.id, courseId } },
-    update: { teacherProfileId: teacherProfileId.get(teacherId) ?? null },
-    create: { semesterId: semesterThree.id, courseId, teacherProfileId: teacherProfileId.get(teacherId) ?? null },
-  })));
+  const catalogSeed = [
+    { semesterNumber: 3, courseId: courses.dataStructures.id, teacherId: users.teacher1.id },
+    { semesterNumber: 3, courseId: courses.algorithms.id, teacherId: users.teacher2.id },
+    { semesterNumber: 3, courseId: courses.digitalLogic.id, teacherId: users.teacherMulti.id },
+    { semesterNumber: 3, courseId: courses.discreteMath.id, teacherId: users.teacherDiscrete.id },
+    { semesterNumber: 5, courseId: courses.operatingSystems.id, teacherId: users.teacherMulti.id },
+    { semesterNumber: 1, courseId: courses.circuitAnalysis.id, teacherId: users.teacherMulti.id },
+    { semesterNumber: 3, courseId: courses.digitalElectronics.id, teacherId: users.teacherMulti.id },
+  ];
+  const semesterCourseRows = await Promise.all(catalogSeed.map(async ({ semesterNumber, courseId, teacherId }) => {
+    const semester = semesterByNumber.get(semesterNumber);
+    if (!semester) throw new Error(`Semester ${semesterNumber} seed row is missing`);
+    const entry = await prisma.semesterCourse.upsert({
+      where: { unique_semester_course: { semesterId: semester.id, courseId } },
+      update: {},
+      create: { semesterId: semester.id, courseId },
+    });
+    const linkedTeacherId = teacherProfileId.get(teacherId);
+    if (linkedTeacherId) {
+      await prisma.semesterCourseTeacher.upsert({
+        where: { unique_semester_course_teacher: { semesterCourseId: entry.id, teacherProfileId: linkedTeacherId } },
+        update: {},
+        create: { semesterCourseId: entry.id, teacherProfileId: linkedTeacherId },
+      });
+    }
+    return entry;
+  }));
   const categoryIds = new Map<string, string>();
   for (const semesterCourse of semesterCourseRows) {
     for (const name of ["Student notes", "Question bank", "Assignments", "Books"]) {
       const category = await prisma.category.upsert({
-        where: { unique_category_course_name: { semesterCourseId: semesterCourse.id, name } },
+        where: { unique_category_course_college_name: { semesterCourseId: semesterCourse.id, collegeId: collegeA.id, name } },
         update: { createdById: users.cr.id },
-        create: { semesterCourseId: semesterCourse.id, name, createdById: users.cr.id },
+        create: { semesterCourseId: semesterCourse.id, collegeId: collegeA.id, name, createdById: users.cr.id },
         select: { id: true },
       });
       categoryIds.set(`${semesterCourse.courseId}:${name}`, category.id);

@@ -67,7 +67,6 @@ export const fetchResourceList = async (
   const response = await apiRequest<ResourceListItem[]>(`/resources${toQueryString(filters)}`, { signal });
   const metaNumber = (key: string, fallback: number): number =>
     typeof response.meta[key] === "number" ? (response.meta[key] as number) : fallback;
-
   return {
     items: response.data,
     page: metaNumber("page", filters.page),
@@ -77,6 +76,21 @@ export const fetchResourceList = async (
   };
 };
 
+export const fetchTeacherPlatformResources = async (
+  filters: ResourceListFilters,
+  signal?: AbortSignal,
+): Promise<ResourceListResult> => {
+  const response = await apiRequest<ResourceListItem[]>(`/resources/platform${toQueryString(filters)}`, { signal });
+  const metaNumber = (key: string, fallback: number): number =>
+    typeof response.meta[key] === "number" ? (response.meta[key] as number) : fallback;
+  return {
+    items: response.data,
+    page: metaNumber("page", filters.page),
+    pageSize: metaNumber("pageSize", filters.pageSize),
+    total: metaNumber("total", response.data.length),
+    totalPages: metaNumber("totalPages", response.data.length > 0 ? 1 : 0),
+  };
+};
 export const fetchResourceDetail = (id: string, signal?: AbortSignal): Promise<ResourceDetail> =>
   apiGet<ResourceDetail>(`/resources/${id}`, signal);
 
@@ -107,49 +121,30 @@ export const publishResource = async (
 
 export const changeResourceVisibility = async (
   id: string,
-  audience: "COLLEGE" | "PLATFORM",
-): Promise<ResourceDetail> => apiPatch<ResourceDetail>(`/resources/${id}/visibility`, { audience });
+  audience: "PRIVATE" | "COLLEGE" | "PERMITTED" | "PLATFORM",
+  sessionIds?: string[],
+): Promise<ResourceDetail> => apiPatch<ResourceDetail>(`/resources/${id}/visibility`, { audience, ...(sessionIds ? { sessionIds } : {}) });
 
 export const addResourceGrants = async (id: string, sessionIds: string[]): Promise<ResourceDetail> =>
   (await apiPost<ResourceDetail>(`/resources/${id}/grants`, { sessionIds })).data;
+
+export const shareResources = async (resourceIds: string[], sessionIds: string[]): Promise<ResourceDetail[]> =>
+  (await apiPost<ResourceDetail[]>("/resources/share", { resourceIds, sessionIds })).data;
+
+export const revokePlatformResource = async (id: string): Promise<ResourceDetail> =>
+  (await apiPost<ResourceDetail>(`/resources/${id}/revoke-platform`, {})).data;
+
+export const deleteTeacherResource = (id: string): Promise<ResourceDetail> =>
+  apiDelete<ResourceDetail>(`/resources/${id}`);
 
 export const revokeResourceGrant = (id: string, sessionId: string): Promise<ResourceDetail> =>
   apiDelete<ResourceDetail>(`/resources/${id}/grants/${sessionId}`);
 
 export const saveResourceSharing = async (input: SaveResourceSharingInput): Promise<void> => {
-  const existing = new Set(input.existingSessionIds);
   const selected = [...new Set(input.selectedSessionIds)];
-
-  if (input.currentAudience === "PLATFORM") {
-    throw new ApiError(400, "Platform-published resources cannot be changed in this view", "PUBLISH_NOT_AVAILABLE");
-  }
-
-  if (input.targetAudience === "PRIVATE") {
-    if (input.currentAudience === "PERMITTED") {
-      for (const sessionId of existing) await revokeResourceGrant(input.resourceId, sessionId);
-    }
-    return;
-  }
-
-  if (input.targetAudience === "PLATFORM") {
-    if (input.currentAudience === "PERMITTED") {
-      for (const sessionId of existing) await revokeResourceGrant(input.resourceId, sessionId);
-    }
-    await publishResource(input.resourceId, "PLATFORM");
-    return;
-  }
-
-  if (selected.length === 0) {
-    throw new ApiError(400, "Select at least one session for PERMITTED sharing", "SESSIONS_REQUIRED");
-  }
-
-  if (input.currentAudience === "PRIVATE") {
-    await publishResource(input.resourceId, "PERMITTED", selected);
-    return;
-  }
-
-  const additions = selected.filter((sessionId) => !existing.has(sessionId));
-  const removals = [...existing].filter((sessionId) => !selected.includes(sessionId));
-  if (additions.length > 0) await addResourceGrants(input.resourceId, additions);
-  for (const sessionId of removals) await revokeResourceGrant(input.resourceId, sessionId);
+  await changeResourceVisibility(
+    input.resourceId,
+    input.targetAudience,
+    input.targetAudience === "PERMITTED" ? selected : undefined,
+  );
 };

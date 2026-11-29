@@ -61,15 +61,15 @@ export function OtherCollegesBrowser() {
     enabled: Boolean(scope),
   });
   const courses = coursesQuery.data ?? [];
-  const selectedCourse = courses.find((course) => `${course.courseId}:${course.teacherProfileId ?? "none"}` === courseKey) ?? courses[0];
-  const selectedCourseKey = selectedCourse ? `${selectedCourse.courseId}:${selectedCourse.teacherProfileId ?? "none"}` : "";
+  const selectedCourse = courses.find((course) => course.id === courseKey) ?? courses[0];
+  const selectedCourseKey = selectedCourse?.id ?? "";
   const categories = browseCategories(selectedCourse);
   const filesQuery = useQuery({
-    queryKey: ["browse", "files", scope, selectedCourse?.courseId, selectedCourse?.teacherProfileId, category],
+    queryKey: ["browse", "files", scope, selectedCourse?.id, category],
     queryFn: ({ signal }) => fetchBrowseFiles({
       ...(scope as BrowseScope),
       courseId: selectedCourse?.courseId as string,
-      teacherProfileId: selectedCourse?.teacherProfileId ?? null,
+      teacherProfileId: null,
       categoryName: category,
     }, signal),
     enabled: Boolean(scope && selectedCourse),
@@ -77,10 +77,10 @@ export function OtherCollegesBrowser() {
   const lookupError = colleges.isError ? colleges.error : departments.isError ? departments.error : semesterQuery.isError ? semesterQuery.error : null;
 
   useEffect(() => {
-    if (courses.length && !courses.some((course) => `${course.courseId}:${course.teacherProfileId ?? "none"}` === courseKey)) {
+    if (courses.length && !courses.some((course) => course.id === courseKey)) {
       const first = courses[0];
       if (!first) return;
-      setCourseKey(`${first.courseId}:${first.teacherProfileId ?? "none"}`);
+      setCourseKey(first.id);
       setCategory("Sir's slides");
     }
   }, [courses, courseKey]);
@@ -152,10 +152,9 @@ export function OtherCollegesBrowser() {
     {!applied ? <div className="browse-empty">Choose a college, department and semester to see files.</div> : null}
     {applied && coursesQuery.isPending ? <div className="browse-skeleton" aria-label="Loading courses and files" /> : null}
     {applied && coursesQuery.isError ? <div className="browse-error" role="alert">{getErrorMessage(coursesQuery.error)}</div> : null}
-    {applied && coursesQuery.data ? <>
+      {applied && coursesQuery.data ? <>
       {courses.length ? <div className="course-tabs" role="tablist" aria-label="Courses in this semester">{courses.map((course) => {
-        const key = `${course.courseId}:${course.teacherProfileId ?? "none"}`;
-        return <button type="button" className={`course-tab ${key === selectedCourseKey ? "active" : ""}`} role="tab" aria-selected={key === selectedCourseKey} key={key} onClick={() => { setCourseKey(key); setCategory("Sir's slides"); }}><span className="course-tab-copy"><strong>{course.name}</strong><small>{course.teacherName ?? "Teacher not assigned"}</small></span></button>;
+        return <button type="button" className={`course-tab ${course.id === selectedCourseKey ? "active" : ""}`} role="tab" aria-selected={course.id === selectedCourseKey} key={course.id} onClick={() => { setCourseKey(course.id); setCategory("Sir's slides"); }}><span className="course-tab-copy"><strong>{course.name}</strong><small>{course.teacherNames.length ? course.teacherNames.join(", ") : "No teacher yet"}</small></span></button>;
       })}</div> : null}
       {selectedCourse ? <div className="category-row"><span className="category-label">CATEGORIES</span>{categories.map((name) => <button type="button" key={name} className={`browse-category-pill ${category === name ? "active" : ""}`} onClick={() => setCategory(name)}>{name}</button>)}</div> : null}
       <section className="semester-card browse-card">
@@ -175,7 +174,7 @@ export function OtherCollegesBrowser() {
           <div className="mobile-resource-list">{visibleFiles.map((item) => renderRow(item, true))}</div>
           {visibleFiles.length === 0 ? <div className="semester-empty">No files found.</div> : null}
         </> : null}
-        {courses.length === 0 && !coursesQuery.isPending ? <div className="semester-empty">No files found.</div> : null}
+        {courses.length === 0 && !coursesQuery.isPending ? <div className="semester-empty">No courses in this semester yet.</div> : null}
       </section>
     </> : null}
   </div>;

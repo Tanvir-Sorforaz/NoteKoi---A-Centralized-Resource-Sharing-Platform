@@ -29,6 +29,7 @@ export interface DeletionQueueItem {
   reason: string;
   status: "PENDING" | "APPROVED" | "DENIED";
   createdAt: string;
+  decidedAt: string | null;
   requester: { id: string; name: string; email: string };
   resource: {
     id: string;
@@ -38,6 +39,11 @@ export interface DeletionQueueItem {
     uploader: { id: string; name: string };
     course: { id: string; name: string };
     session: { id: string; name: string } | null;
+    semester: string | null;
+    category: string | null;
+    versionNo: number | null;
+    mimeType: string | null;
+    sizeBytes: number | null;
   };
 }
 

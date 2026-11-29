@@ -22,6 +22,15 @@ export interface StudentVerificationItem {
   registeredAt: string;
 }
 
+export interface BatchStudentItem {
+  profileId: string;
+  name: string;
+  regNo?: string;
+  department: EntityRef;
+  session: EntityRef;
+  role: "STUDENT" | "CR" | "CO_CR";
+}
+
 /** S2-B5 — one pending teacher registration as the Sub Admin queue sees it. */
 export interface TeacherVerificationItem {
   profileId: string;

@@ -8,15 +8,16 @@ export interface BrowseScope {
 }
 
 export interface BrowseCourse {
+  id: string;
   courseId: string;
   name: string;
-  teacherProfileId: string | null;
-  teacherName: string | null;
+  teacherNames: string[];
+  teachers: { id: string; name: string }[];
   categories: string[];
 }
 
 const query = <T>(path: string, values: object, signal?: AbortSignal) =>
-  apiGet<T>(`${path}?${toQueryString(values)}`, signal);
+  apiGet<T>(`${path}${toQueryString(values)}`, signal);
 
 export const fetchBrowseSemesters = (scope: Omit<BrowseScope, "semester">, signal?: AbortSignal) =>
   query<string[]>("/resources/browse/semesters", scope, signal);

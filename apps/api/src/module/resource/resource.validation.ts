@@ -83,6 +83,8 @@ export const editResourceMetadataSchema = z
       return tagsInput.parse(value);
     }, z.array(z.string().trim().min(1).max(32)).max(10).optional()),
     resourceType: z.enum(RESOURCE_TYPES).optional(),
+    semesterCourseId: z.union([z.uuid(), z.null()]).optional(),
+    categoryId: z.union([z.uuid(), z.null()]).optional(),
   })
   .strict()
   .refine((value) => Object.values(value).some((entry) => entry !== undefined), {
@@ -115,8 +117,16 @@ export const publishResourceSchema = z
   });
 
 export const changeResourceVisibilitySchema = z.object({
-  audience: z.enum(["COLLEGE", "PLATFORM"]),
-}).strict();
+  audience: z.enum(["PRIVATE", "COLLEGE", "PERMITTED", "PLATFORM"]),
+  sessionIds: uuidList,
+}).strict().superRefine((value, ctx) => {
+  if (value.audience === "PERMITTED" && (!value.sessionIds || value.sessionIds.length === 0)) {
+    ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "Pick at least one batch to share a PERMITTED resource with" });
+  }
+  if (value.audience !== "PERMITTED" && value.sessionIds?.length) {
+    ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "Only PERMITTED resources can have batch grants" });
+  }
+});
 
 export type ChangeResourceVisibilityInput = z.infer<typeof changeResourceVisibilitySchema>;
 
@@ -136,6 +146,13 @@ export const resourceGrantParamsSchema = z.object({
 });
 
 export type AddResourceGrantsInput = z.infer<typeof addResourceGrantsSchema>;
+
+export const shareResourcesSchema = z.object({
+  resourceIds: z.array(z.uuid()).min(1).max(100).refine((ids) => new Set(ids).size === ids.length),
+  sessionIds: z.array(z.uuid()).min(1).max(100).refine((ids) => new Set(ids).size === ids.length),
+}).strict();
+
+export type ShareResourcesInput = z.infer<typeof shareResourcesSchema>;
 
 /** S3-B4 — `GET /resources` query. Search is course + keyword + type (A.1/A.4). */
 export const listResourcesQuerySchema = z.object({

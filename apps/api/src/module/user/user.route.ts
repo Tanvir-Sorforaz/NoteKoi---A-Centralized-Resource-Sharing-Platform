@@ -6,6 +6,7 @@ import * as controller from "./user.controller.js";
 import {
   appointCrSchema,
   appointSubAdminSchema,
+  batchStudentsQuerySchema,
   peopleListQuerySchema,
   profileIdParamsSchema,
   rejectVerificationSchema,
@@ -37,6 +38,12 @@ userRouter.patch(
   "/me/student-profile",
   validateRequest({ body: updateStudentProfileSchema }),
   controller.updateStudentProfile,
+);
+
+userRouter.get(
+  "/batch",
+  validateRequest({ query: batchStudentsQuerySchema }),
+  controller.listBatchStudents,
 );
 
 // Student verification queue (CR queue).

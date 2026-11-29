@@ -10,6 +10,7 @@ import {
   approveTeacher,
   assignTeacherDepartments,
   fetchRoles,
+  fetchBatchStudents,
   fetchStudents,
   fetchStudentVerifications,
   fetchTeachers,
@@ -21,6 +22,7 @@ import {
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentItem,
   PeopleListParams,
   RoleAssignment,
   RoleListParams,
@@ -35,6 +37,7 @@ import type {
 } from "./types";
 
 export const userKeys = {
+  batchStudents: (params: { q?: string; limit?: number }) => ["users", "batch", params] as const,
   verificationStudents: (params: VerificationListParams) => ["users", "verification", "students", params] as const,
   verificationTeachers: (params: VerificationListParams) => ["users", "verification", "teachers", params] as const,
   students: (params: PeopleListParams) => ["users", "students", params] as const,
@@ -64,10 +67,19 @@ const useUserMutation = <TData, TVariables>(
 };
 
 // ── Verification queues ─────────────────────────────────────────────────────
-export const useStudentVerifications = (params: VerificationListParams = {}) =>
+export const useBatchStudents = (params: { q?: string; limit?: number } = {}, enabled = true) =>
+  useQuery<BatchStudentItem[]>({
+    queryKey: userKeys.batchStudents(params),
+    queryFn: ({ signal }) => fetchBatchStudents(params, signal),
+    enabled,
+    staleTime: 15_000,
+  });
+
+export const useStudentVerifications = (params: VerificationListParams = {}, enabled = true) =>
   useQuery<StudentVerificationItem[]>({
     queryKey: userKeys.verificationStudents(params),
     queryFn: ({ signal }) => fetchStudentVerifications(params, signal),
+    enabled,
     staleTime: 15_000,
   });
 

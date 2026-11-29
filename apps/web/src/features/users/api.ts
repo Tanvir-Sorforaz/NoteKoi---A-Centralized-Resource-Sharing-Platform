@@ -2,6 +2,7 @@ import { apiGet, apiPatch, apiPost, apiPut, toQueryString } from "@/lib/api";
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentItem,
   PeopleListParams,
   RoleAssignment,
   RoleListParams,
@@ -21,6 +22,11 @@ import type {
  */
 
 // ── Verification queues ─────────────────────────────────────────────────────
+export const fetchBatchStudents = (
+  params: { q?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<BatchStudentItem[]> => apiGet<BatchStudentItem[]>(`/users/batch${toQueryString(params)}`, signal);
+
 export const fetchStudentVerifications = (
   params: VerificationListParams = {},
   signal?: AbortSignal,

@@ -16,5 +16,5 @@ export function SemesterIndex() {
 
   if (semesters.isPending || semesters.data?.length) return <LoadingState label="Loading semesters…" />;
   if (semesters.isError) return <ErrorState title="Could not load semesters" description={semesters.error instanceof Error ? semesters.error.message : undefined} onRetry={() => void semesters.refetch()} />;
-  return <EmptyState title="No semesters yet" description="Your class representative has not created a semester for this batch." />;
+  return <EmptyState title="No semesters available" />;
 }

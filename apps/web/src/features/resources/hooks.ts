@@ -6,8 +6,10 @@ import {
   fetchMyResources,
   deleteResourceAsCr,
   fetchResourceList,
+  fetchTeacherPlatformResources,
   fetchResourceDetail,
   saveResourceSharing,
+  shareResources,
   changeResourceVisibility,
   updateResourceMetadata,
   uploadResource,
@@ -66,6 +68,14 @@ export const useResourceList = (filters: ResourceListFilters, enabled = true) =>
     placeholderData: (previous) => previous,
   });
 
+export const useTeacherPlatformResources = (filters: ResourceListFilters, enabled = true) =>
+  useQuery<ResourceListResult>({
+    queryKey: ["resources", "teacher-platform", filters],
+    queryFn: ({ signal }) => fetchTeacherPlatformResources(filters, signal),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+
 export const useUpdateResourceMetadata = () => {
   const queryClient = useQueryClient();
 
@@ -118,10 +128,21 @@ export const useDeleteResourceAsCr = () => {
 
 export const useChangeResourceVisibility = () => {
   const queryClient = useQueryClient();
-  return useMutation<ResourceDetail, unknown, { id: string; audience: "COLLEGE" | "PLATFORM" }>({
-    mutationFn: ({ id, audience }) => changeResourceVisibility(id, audience),
+  return useMutation<ResourceDetail, unknown, { id: string; audience: "PRIVATE" | "COLLEGE" | "PERMITTED" | "PLATFORM"; sessionIds?: string[] }>({
+    mutationFn: ({ id, audience, sessionIds }) => changeResourceVisibility(id, audience, sessionIds),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: resourceKeys.all });
+    },
+  });
+};
+
+export const useShareResources = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ resourceIds, sessionIds }: { resourceIds: string[]; sessionIds: string[] }) => shareResources(resourceIds, sessionIds),
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({ queryKey: resourceKeys.all });
+      toast.success(`Shared ${variables.resourceIds.length} files with ${variables.sessionIds.length} batches`);
     },
   });
 };

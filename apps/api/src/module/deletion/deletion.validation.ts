@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const resourceIdParamsSchema = z.object({ id: z.uuid("Select a valid resource") });
 export const deletionRequestIdParamsSchema = z.object({ id: z.uuid("Select a valid deletion request") });
+export const deletionDecisionSchema = z.object({
+  reason: z.string().trim().min(5, "Give a reason of at least 5 characters").max(500, "Reason is too long"),
+});
 
 export const deleteResourceSchema = z.object({
   reason: z.string().trim().min(10, "Explain the deletion request in at least 10 characters").max(500).optional(),

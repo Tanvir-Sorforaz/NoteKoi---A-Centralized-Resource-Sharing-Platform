@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   approveDeletionRequest,
+  cancelDeletionRequest,
   denyDeletionRequest,
   dismissReport,
   escalateDeletionRequest,
   escalateReport,
   fetchPendingDeletionRequests,
+  fetchDeletionRequests,
   fetchPendingReports,
   fileResourceReport,
   promoteResource,
@@ -44,6 +46,7 @@ export const useRequestResourceDeletion = () => {
     mutationFn: ({ resourceId, reason }) => requestResourceDeletion(resourceId, reason),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["resources"] });
+      void queryClient.invalidateQueries({ queryKey: ["deletionRequests"] });
       toast.success(
         result.action === "REQUESTED"
           ? "Deletion request submitted"
@@ -65,10 +68,11 @@ export const useFetchPendingReports = () => {
   });
 };
 
-export const useFetchPendingDeletionRequests = () => {
+export const useFetchPendingDeletionRequests = (status: "PENDING" | "APPROVED" | "DENIED" = "PENDING", enabled = true) => {
   return useQuery({
-    queryKey: ["pendingDeletionRequests"],
-    queryFn: ({ signal }) => fetchPendingDeletionRequests(signal),
+    queryKey: ["deletionRequests", status],
+    queryFn: ({ signal }) => status === "PENDING" ? fetchPendingDeletionRequests(signal) : fetchDeletionRequests(status, signal),
+    enabled,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 };
@@ -80,6 +84,8 @@ const useGovernanceMutation = <TVariables>(mutationFn: (variables: TVariables) =
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: governanceKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["resources"] });
+      void queryClient.invalidateQueries({ queryKey: ["deletionRequests"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       toast.success(message);
     },
   });
@@ -88,7 +94,8 @@ const useGovernanceMutation = <TVariables>(mutationFn: (variables: TVariables) =
 export const useResolveReport = () => useGovernanceMutation((id: string) => resolveReport(id), "Report resolved");
 export const useDismissReport = () => useGovernanceMutation((id: string) => dismissReport(id), "Report dismissed");
 export const useApproveDeletionRequest = () => useGovernanceMutation((id: string) => approveDeletionRequest(id), "Deletion approved");
-export const useDenyDeletionRequest = () => useGovernanceMutation((id: string) => denyDeletionRequest(id), "Deletion denied");
+export const useDenyDeletionRequest = () => useGovernanceMutation(({ id, reason }: { id: string; reason: string }) => denyDeletionRequest(id, reason), "Deletion denied");
+export const useCancelDeletionRequest = () => useGovernanceMutation((id: string) => cancelDeletionRequest(id), "Deletion request canceled");
 export const usePromoteResource = () => useGovernanceMutation((id: string) => promoteResource(id), "Resource promoted to PLATFORM");
 export const useEscalateReport = () =>
   useGovernanceMutation(({ reportId, reason }: { reportId: string; reason: string }) => escalateReport(reportId, reason), "Report escalated");

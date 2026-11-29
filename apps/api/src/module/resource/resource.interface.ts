@@ -70,9 +70,16 @@ export interface ResourceListItem {
   uploaderType: UploaderType;
   collegeId: string;
   sessionId: string | null;
+  semesterId?: string | null;
+  semester?: string | null;
+  semesterCourseId?: string | null;
+  categoryId?: string | null;
+  category?: string | null;
+  pendingDeletionRequestId?: string | null;
   createdAt: string;
   updatedAt: string;
   uploader: { id: string; name: string };
+  college?: { id: string; name: string };
   department: { id: string; name: string };
   course: { id: string; name: string };
   /** The live version; `null` only for a half-written row. */

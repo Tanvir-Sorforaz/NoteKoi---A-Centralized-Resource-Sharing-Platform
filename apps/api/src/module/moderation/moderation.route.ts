@@ -8,6 +8,7 @@ import {
   escalationIdParamsSchema,
   listEscalationsQuerySchema,
   moderationQueueQuerySchema,
+  moderationHistoryQuerySchema,
   moderationResourceIdParamsSchema,
   rejectResourceSchema,
 } from "./moderation.validation.js";
@@ -46,6 +47,12 @@ moderationRouter.get(
   checkAuth,
   validateRequest({ query: moderationQueueQuerySchema }),
   controller.listQueue,
+);
+moderationRouter.get(
+  "/history",
+  checkAuth,
+  validateRequest({ query: moderationHistoryQuerySchema }),
+  controller.listHistory,
 );
 
 moderationRouter.post(

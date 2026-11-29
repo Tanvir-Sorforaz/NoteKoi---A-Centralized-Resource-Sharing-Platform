@@ -33,6 +33,11 @@ export const verificationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+export const batchStudentsQuerySchema = z.object({
+  q: z.string().trim().max(120, "Search text is too long").optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+}).strict();
+
 /** `POST .../students/:profileId/reject` and `.../teachers/:profileId/reject`. */
 export const rejectVerificationSchema = z.object({
   reason: z.string().trim().min(5, "Give the reason (at least 5 characters)").max(500, "Reason is too long"),
@@ -108,6 +113,7 @@ export const roleIdParamsSchema = z.object({
 });
 
 export type AppointCrInput = z.infer<typeof appointCrSchema>;
+export type BatchStudentsQueryInput = z.infer<typeof batchStudentsQuerySchema>;
 export type AppointSubAdminInput = z.infer<typeof appointSubAdminSchema>;
 export type AssignTeacherDepartmentsInput = z.infer<typeof teacherDepartmentsSchema>;
 export type PeopleListQueryInput = z.infer<typeof peopleListQuerySchema>;

@@ -17,6 +17,8 @@ export interface ModerationQueueItem {
   uploader: { id: string; name: string; email: string };
   course: { id: string; name: string };
   session: { id: string; name: string } | null;
+  semester: string | null;
+  category: string | null;
 }
 
 export interface ModerationQueueResult {
@@ -25,6 +27,15 @@ export interface ModerationQueueResult {
   pageSize: number;
   total: number;
   totalPages: number;
+}
+
+export interface ModerationHistoryItem extends ModerationQueueItem {
+  decision: "APPROVED" | "REJECTED";
+  decidedAt: string;
+}
+
+export interface ModerationHistoryResult extends Omit<ModerationQueueResult, "items"> {
+  items: ModerationHistoryItem[];
 }
 
 /** What a decision returns: the new states, so the UI can update in place. */

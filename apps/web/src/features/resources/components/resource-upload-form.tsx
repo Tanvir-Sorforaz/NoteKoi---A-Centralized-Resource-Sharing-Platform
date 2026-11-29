@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useMe } from "@/features/auth/hooks/use-auth";
 import { useSemester, useSemesters } from "@/features/academic/semester-hooks";
+import { useTeacherCourses } from "@/features/academic/hooks";
 import { getErrorMessage } from "@/lib/api";
 import { resourceUploadSchema, type ResourceUploadInput } from "../schemas";
 import { useUploadResource } from "../hooks";
@@ -29,6 +30,7 @@ export function ResourceUploadForm() {
   const isTeacher = profile?.kind === "teacher";
   const canUpload = Boolean(profile && profile.verificationStatus === "ACTIVE" && (isStudent || isTeacher));
   const semesters = useSemesters(canUpload);
+  const teacherCourses = useTeacherCourses(Boolean(canUpload && isTeacher));
   const [selectedSemesterId, setSelectedSemesterId] = useState("");
   const upload = useUploadResource();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -54,6 +56,10 @@ export function ResourceUploadForm() {
   const selectedSemester = useSemester(selectedSemesterId);
   const selectedSemesterCourseId = form.watch("semesterCourseId");
   const selectedSemesterCourse = selectedSemester.data?.courses.find((item) => item.id === selectedSemesterCourseId);
+  const selectedTeacherCourse = teacherCourses.data?.find((item) => item.id === selectedSemesterCourseId);
+  const courseOptions = isTeacher
+    ? (teacherCourses.data ?? []).filter((item) => item.semesterId === selectedSemesterId).map((item) => ({ id: item.id, courseId: item.courseId, name: item.courseName }))
+    : (selectedSemester.data?.courses ?? []).map((item) => ({ id: item.id, courseId: item.courseId, name: item.name }));
 
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("semesterId");
@@ -69,11 +75,18 @@ export function ResourceUploadForm() {
     const params = new URLSearchParams(window.location.search);
     const requestedCourseId = params.get("semesterCourseId");
     const requestedCategoryId = params.get("categoryId");
-    if (requestedCourseId && selectedSemester.data?.courses.some((course) => course.id === requestedCourseId)) {
+    const availableRequestedCourse = isTeacher
+      ? teacherCourses.data?.some((course) => course.id === requestedCourseId)
+      : selectedSemester.data?.courses.some((course) => course.id === requestedCourseId);
+    if (requestedCourseId && availableRequestedCourse) {
       form.setValue("semesterCourseId", requestedCourseId);
       if (requestedCategoryId) form.setValue("categoryId", requestedCategoryId);
     }
-  }, [form, selectedSemester.data]);
+  }, [form, isTeacher, selectedSemester.data, teacherCourses.data]);
+
+  useEffect(() => {
+    form.setValue("courseId", isTeacher ? selectedTeacherCourse?.courseId ?? "" : selectedSemesterCourse?.courseId ?? "");
+  }, [form, isTeacher, selectedSemesterCourse, selectedTeacherCourse]);
 
   useEffect(() => {
     if (isTeacher) form.setValue("audience", "PRIVATE");
@@ -84,6 +97,10 @@ export function ResourceUploadForm() {
     if (!activeProfile) return;
     if (!file) {
       toast.error("Choose a file to upload");
+      return;
+    }
+    if (!isTeacher && !input.categoryId) {
+      form.setError("categoryId", { type: "manual", message: "Choose a category" });
       return;
     }
 
@@ -168,18 +185,18 @@ export function ResourceUploadForm() {
                   {semesters.data.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
                 </Select>
               </FormField>
-              <FormField id="resource-course" label="Course" error={form.formState.errors.semesterCourseId?.message}>
-                <Select id="resource-course" {...form.register("semesterCourseId", { onChange: () => { form.setValue("categoryId", ""); } })} disabled={!selectedSemesterId || selectedSemester.isPending}>
+                      <FormField id="resource-course" label="Course" error={form.formState.errors.semesterCourseId?.message}>
+                        <Select id="resource-course" {...form.register("semesterCourseId", { onChange: () => { form.setValue("categoryId", ""); } })} disabled={!selectedSemesterId || selectedSemester.isPending || (isTeacher && teacherCourses.isPending)}>
                   <option value="">Choose a course</option>
-                  {selectedSemester.data?.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
+                          {courseOptions.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
                 </Select>
               </FormField>
-              <FormField id="resource-category" label="Category" error={form.formState.errors.categoryId?.message}>
+                      {!isTeacher ? <FormField id="resource-category" label="Category" error={form.formState.errors.categoryId?.message}>
                 <Select id="resource-category" {...form.register("categoryId")} disabled={!selectedSemesterCourseId}>
                   <option value="">Choose a category</option>
-                  {selectedSemesterCourse?.categories.filter((category) => !category.isSystem).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  {selectedSemesterCourse?.categories.filter((category) => !category.isSystem && category.id !== null).map((category) => <option key={category.id} value={category.id!}>{category.name}</option>)}
                 </Select>
-              </FormField>
+                      </FormField> : null}
               <FormField id="resource-type" label="Resource type" error={form.formState.errors.resourceType?.message}>
                 <Select id="resource-type" {...form.register("resourceType")}>
                   <option value="NOTES">Notes</option>

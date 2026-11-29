@@ -20,6 +20,10 @@ vi.mock("../src/lib/mailer.js", () => ({
     mailBox.sent.push(input);
   },
 }));
+vi.mock("../src/lib/redis.js", async () => {
+  const { createRedisMock } = await import("./helpers/redis-mock.js");
+  return createRedisMock();
+});
 
 const lastCodeFor = (to: string): string => {
   const mail = [...mailBox.sent].reverse().find((entry) => entry.to === to);
@@ -142,6 +146,11 @@ const uploadFixture = async (
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) return;
 
+  await prisma.resource.updateMany({
+    where: { audience: "PLATFORM", state: "APPROVED" },
+    data: { state: "DELETED", deletedAt: new Date() },
+  });
+
   const collegeA = await prisma.college.create({ data: { name: `Read College A ${runId}` } });
   const collegeB = await prisma.college.create({ data: { name: `Read College B ${runId}` } });
   const deptA = await prisma.department.create({ data: { name: `Read CSE ${runId}` } });
@@ -225,13 +234,14 @@ beforeAll(async () => {
     collegeId: f.a.collegeId,
     departmentIds: [f.a.departmentId],
   });
+  const browseSession = await prisma.session.create({ data: { departmentId: f.a.departmentId, name: `Browse Batch ${runId}` } });
   const browseStudent = await signUp({
     role: "STUDENT",
     name: "Browse Reader",
     email: emailOf("browse-student"),
     collegeId: f.a.collegeId,
     departmentId: f.a.departmentId,
-    sessionId: f.a.sessionId,
+    sessionId: browseSession.id,
     regNo: `BR-${runId}`,
   });
   const browseTeacher = await signUp({
@@ -272,44 +282,56 @@ beforeAll(async () => {
   browseStudentCookie = browseStudent.cookie;
   browseTeacherCookie = browseTeacher.cookie;
 
-  const semesterName = `Semester 5 ${runId}`;
+  const semesterName = "Semester 5";
+  const semester = await prisma.semester.findUniqueOrThrow({ where: { number: 5 }, select: { id: true } });
   const teacherProfile = await prisma.teacherProfile.findUniqueOrThrow({ where: { userId: browseTeacher.userId }, select: { id: true } });
-  const semesters = await Promise.all([f.a.sessionId, f.a.otherSessionId].map((sessionId) => prisma.semester.create({
-    data: { collegeId: f.a.collegeId, departmentId: f.a.departmentId, sessionId, name: semesterName, createdById: cr.userId },
-  })));
-  const placements = await Promise.all(semesters.map((entry) => prisma.semesterCourse.create({
-    data: { semesterId: entry.id, courseId: f.a.courseId, teacherProfileId: teacherProfile.id },
-  })));
-  const categories = await Promise.all(placements.map((entry) => prisma.category.create({
-    data: { semesterCourseId: entry.id, name: "Lecture slides", createdById: browseTeacher.userId },
-  })));
+  const placement = await prisma.semesterCourse.upsert({
+    where: { unique_semester_course: { semesterId: semester.id, courseId: f.a.courseId } },
+    update: {},
+    create: { semesterId: semester.id, courseId: f.a.courseId },
+  });
+  await prisma.semesterCourseTeacher.upsert({
+    where: { unique_semester_course_teacher: { semesterCourseId: placement.id, teacherProfileId: teacherProfile.id } },
+    update: {},
+    create: { semesterCourseId: placement.id, teacherProfileId: teacherProfile.id },
+  });
+  await prisma.category.create({
+    data: { semesterCourseId: placement.id, collegeId: f.a.collegeId, name: "Lecture slides", createdById: cr.userId },
+  });
   await prisma.studentProfile.update({ where: { userId: browseStudent.userId }, data: { includeOtherColleges: true } });
   const publicFileA = await uploadFixture(browseTeacherCookie, `Browse public A ${runId}`, "browse-public-a", {
-    audience: "PLATFORM", semesterCourseId: placements[0]!.id, categoryId: categories[0]!.id,
+    audience: "PLATFORM", semesterCourseId: placement.id,
   });
   const publicFileB = await uploadFixture(browseTeacherCookie, `Browse public B ${runId}`, "browse-public-b", {
-    audience: "PLATFORM", semesterCourseId: placements[1]!.id, categoryId: categories[1]!.id,
+    audience: "PLATFORM", semesterCourseId: placement.id,
   });
-  await prisma.resource.updateMany({ where: { id: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
-  await prisma.resourceVersion.updateMany({ where: { resourceId: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
   const permittedFile = await uploadFixture(browseTeacherCookie, `Browse permitted ${runId}`, "browse-permitted", {
-    audience: "PERMITTED", sessionIds: f.a.sessionId, semesterCourseId: placements[0]!.id,
+    audience: "PERMITTED", sessionIds: browseSession.id, semesterCourseId: placement.id,
+  });
+  const wrongBatchFile = await uploadFixture(browseTeacherCookie, `Browse wrong batch ${runId}`, "browse-wrong-batch", {
+    audience: "PERMITTED", sessionIds: f.a.sessionId, semesterCourseId: placement.id,
   });
   const privateFile = await uploadFixture(browseTeacherCookie, `Browse private ${runId}`, "browse-private", {
-    audience: "PRIVATE", semesterCourseId: placements[0]!.id,
+    audience: "PRIVATE", semesterCourseId: placement.id,
   });
   const pendingFile = await uploadFixture(browseTeacherCookie, `Browse pending ${runId}`, "browse-pending", {
-    audience: "PLATFORM", semesterCourseId: placements[0]!.id,
+    audience: "PLATFORM", semesterCourseId: placement.id,
   });
   await prisma.resource.update({ where: { id: pendingFile.id }, data: { state: "PENDING" } });
   await prisma.resourceVersion.updateMany({ where: { resourceId: pendingFile.id }, data: { state: "PENDING" } });
+  await prisma.resource.updateMany({ where: { id: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
+  await prisma.resourceVersion.updateMany({ where: { resourceId: { in: [publicFileA.id, publicFileB.id] } }, data: { state: "PENDING" } });
   browseFixture = {
     semesterName,
     courseId: f.a.courseId,
     teacherProfileId: teacherProfile.id,
-    visibleIds: [publicFileA.id, publicFileB.id],
-    hiddenIds: [permittedFile.id, privateFile.id, pendingFile.id],
+    visibleIds: [publicFileA.id, publicFileB.id, permittedFile.id],
+    hiddenIds: [wrongBatchFile.id, privateFile.id, pendingFile.id],
   };
+  await prisma.resource.updateMany({ where: { id: { in: browseFixture.visibleIds } }, data: { state: "PENDING" } });
+  await prisma.resourceVersion.updateMany({ where: { resourceId: { in: browseFixture.visibleIds } }, data: { state: "PENDING" } });
+  await prisma.resource.update({ where: { id: wrongBatchFile.id }, data: { state: "PENDING" } });
+  await prisma.resourceVersion.updateMany({ where: { resourceId: wrongBatchFile.id }, data: { state: "PENDING" } });
 
   f.platform = await uploadFixture(cr.cookie, `Platform announcement ${runId}`, "platform", {
     audience: "PLATFORM",
@@ -360,10 +382,12 @@ describeWithDatabase("resources: browse and search (S3-B4)", () => {
     });
     expect(courses.status).toBe(200);
     expect(courses.body.data).toHaveLength(1);
-    expect(courses.body.data[0]).toMatchObject({ courseId: browseFixture.courseId, teacherProfileId: browseFixture.teacherProfileId, categories: ["Lecture slides"] });
+    expect(courses.body.data[0]).toMatchObject({ courseId: browseFixture.courseId, teachers: [{ id: browseFixture.teacherProfileId, name: "Browse Teacher" }], categories: ["Lecture slides"] });
 
     await prisma.resource.updateMany({ where: { id: { in: browseFixture.visibleIds } }, data: { state: "APPROVED" } });
     await prisma.resourceVersion.updateMany({ where: { resourceId: { in: browseFixture.visibleIds } }, data: { state: "APPROVED" } });
+    await prisma.resource.update({ where: { id: browseFixture.hiddenIds[0] }, data: { state: "APPROVED" } });
+    await prisma.resourceVersion.updateMany({ where: { resourceId: browseFixture.hiddenIds[0] }, data: { state: "APPROVED" } });
     const files = await api().get("/api/v1/resources/browse/files").set("Cookie", browseStudentCookie).query({
       collegeId: f.a.collegeId,
       departmentId: f.a.departmentId,
@@ -375,6 +399,8 @@ describeWithDatabase("resources: browse and search (S3-B4)", () => {
     expect(files.status).toBe(200);
     await prisma.resource.updateMany({ where: { id: { in: browseFixture.visibleIds } }, data: { state: "PENDING" } });
     await prisma.resourceVersion.updateMany({ where: { resourceId: { in: browseFixture.visibleIds } }, data: { state: "PENDING" } });
+    await prisma.resource.update({ where: { id: browseFixture.hiddenIds[0] }, data: { state: "PENDING" } });
+    await prisma.resourceVersion.updateMany({ where: { resourceId: browseFixture.hiddenIds[0] }, data: { state: "PENDING" } });
     expect(ids(files.body)).toEqual(expect.arrayContaining(browseFixture.visibleIds));
     expect(ids(files.body)).toHaveLength(browseFixture.visibleIds.length);
     for (const hiddenId of browseFixture.hiddenIds) expect(ids(files.body)).not.toContain(hiddenId);

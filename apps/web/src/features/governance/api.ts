@@ -19,11 +19,16 @@ export const dismissReport = (id: string): Promise<unknown> =>
 export const fetchPendingDeletionRequests = (signal?: AbortSignal): Promise<DeletionQueueItem[]> =>
   apiGet<DeletionQueueItem[]>(`/deletions/requests${toQueryString({ status: "PENDING", pageSize: 50 })}`, signal);
 
+export const fetchDeletionRequests = (status: "PENDING" | "APPROVED" | "DENIED", signal?: AbortSignal): Promise<DeletionQueueItem[]> =>
+  apiGet<DeletionQueueItem[]>(`/deletions/requests${toQueryString({ status, pageSize: 50 })}`, signal);
+
 export const approveDeletionRequest = (id: string): Promise<unknown> =>
   apiPost<unknown>(`/deletions/requests/${id}/approve`, {}).then((response) => response.data);
 
-export const denyDeletionRequest = (id: string): Promise<unknown> =>
-  apiPost<unknown>(`/deletions/requests/${id}/deny`, {}).then((response) => response.data);
+export const denyDeletionRequest = (id: string, reason: string): Promise<unknown> =>
+  apiPost<unknown>(`/deletions/requests/${id}/deny`, { reason }).then((response) => response.data);
+
+export const cancelDeletionRequest = (id: string): Promise<unknown> => apiDelete<unknown>(`/deletions/requests/${id}`);
 
 export const promoteResource = (id: string): Promise<unknown> =>
   apiPost<unknown>(`/resources/${id}/promote`, {}).then((response) => response.data);

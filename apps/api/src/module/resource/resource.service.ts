@@ -35,6 +35,7 @@ import type {
   BrowseSemestersQuery,
   ChangeResourceVisibilityInput,
   PublishResourceInput,
+  ShareResourcesInput,
   UploadResourceInput,
 } from "./resource.validation.js";
 
@@ -211,22 +212,22 @@ const resolveUploadContext = async (
       select: {
         id: true,
         courseId: true,
-        teacherProfileId: true,
-        semester: { select: { collegeId: true, departmentId: true, sessionId: true } },
+        teacherLinks: {
+          where: profile?.kind === "teacher" ? { teacherProfileId: profile.id } : undefined,
+          select: { id: true },
+        },
       },
     });
-    if (
-      !placement || placement.courseId !== course.id || placement.semester.collegeId !== collegeId ||
-      placement.semester.departmentId !== course.departmentId ||
-      (policy.isStudent && placement.semester.sessionId !== policy.sessionId) ||
-      (profile?.kind === "teacher" && placement.teacherProfileId !== profile.id)
-    ) {
+    if (!placement || placement.courseId !== course.id || (profile?.kind === "teacher" && placement.teacherLinks.length === 0)) {
       throw AppError.badRequest("Choose a semester course that matches this resource", "INVALID_SEMESTER_COURSE");
     }
     semesterCourseId = placement.id;
     if (input.categoryId) {
+      if (profile?.kind === "teacher") {
+        throw AppError.badRequest("Teacher uploads appear in Sir's slides", "TEACHER_CATEGORY_FORBIDDEN");
+      }
       const category = await prisma.category.findFirst({
-        where: { id: input.categoryId, semesterCourseId: placement.id, isSystem: false },
+        where: { id: input.categoryId, semesterCourseId: placement.id, collegeId, isSystem: false },
         select: { id: true },
       });
       if (!category) throw AppError.badRequest("Choose a category in this semester course", "INVALID_CATEGORY");
@@ -500,6 +501,30 @@ export const uploadResource = async (
 const resourceNotFound = (): AppError => AppError.notFound("Resource not found", "RESOURCE_NOT_FOUND");
 
 export const deleteResourceAsCr = async (auth: AuthUser, id: string): Promise<ResourceDetail> => {
+  if (auth.profile?.kind === "teacher") {
+    requirePublisher(auth);
+    const owned = await prisma.resource.findFirst({
+      where: { id, uploaderId: auth.userId, uploaderType: "TEACHER", state: { not: "DELETED" }, deletedAt: null },
+      select: { id: true, title: true, audience: true },
+    });
+    if (!owned) throw resourceNotFound();
+    return prisma.$transaction(async (tx) => {
+      const deleted = await tx.resource.update({
+        where: { id },
+        data: { state: "DELETED", deletedAt: new Date(), deletedById: auth.userId, semesterCourseId: null, categoryId: null },
+        select: detailSelect,
+      });
+      await writeAuditLog(tx, {
+        actorId: auth.userId,
+        action: "TEACHER_RESOURCE_DELETED",
+        targetType: "RESOURCE",
+        targetId: id,
+        metadata: { audience: owned.audience, title: owned.title },
+      });
+      return toResourceDetail(deleted);
+    });
+  }
+
   if (auth.profile?.kind !== "student" || auth.profile.verificationStatus !== "ACTIVE" || !isClassRepresentative(auth.roles)) {
     throw AppError.forbidden("Only an active CR or Co-CR can delete shared files", "FORBIDDEN_ROLE");
   }
@@ -537,20 +562,71 @@ export const editResourceMetadata = async (
 ): Promise<ResourceDetail> => {
   const owned = await prisma.resource.findFirst({
     where: { id, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
-    select: { id: true },
+    select: {
+      id: true,
+      collegeId: true,
+      departmentId: true,
+      courseId: true,
+      sessionId: true,
+      uploaderType: true,
+      semesterCourseId: true,
+      categoryId: true,
+      currentVersionId: true,
+    },
   });
 
   if (!owned) throw resourceNotFound();
 
-  const updated = await prisma.resource.update({
-    where: { id },
-    data: {
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.description !== undefined ? { description: input.description || null } : {}),
-      ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
-      ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
-    },
-    select: detailSelect,
+  const nextSemesterCourseId = input.semesterCourseId === undefined ? owned.semesterCourseId : input.semesterCourseId;
+  const nextCategoryId = input.categoryId === undefined ? owned.categoryId : input.categoryId;
+  const placementChanged = nextSemesterCourseId !== owned.semesterCourseId || nextCategoryId !== owned.categoryId;
+  let nextCourseId = owned.courseId;
+
+  if (nextSemesterCourseId) {
+    const placement = await prisma.semesterCourse.findFirst({
+      where: {
+        id: nextSemesterCourseId,
+        course: { departmentId: owned.departmentId },
+        ...(auth.profile?.kind === "teacher" ? { teacherLinks: { some: { teacherProfileId: auth.profile.id } } } : {}),
+      },
+      select: { id: true, courseId: true },
+    });
+    if (!placement) throw AppError.badRequest("Choose a course in your own department", "INVALID_SEMESTER_COURSE");
+    nextCourseId = placement.courseId;
+
+    if (nextCategoryId) {
+      if (owned.uploaderType === "TEACHER") {
+        throw AppError.badRequest("Teacher uploads appear in Sir's slides", "TEACHER_CATEGORY_FORBIDDEN");
+      }
+      const category = await prisma.category.findFirst({
+        where: { id: nextCategoryId, semesterCourseId: placement.id, collegeId: owned.collegeId, isSystem: false },
+        select: { id: true },
+      });
+      if (!category) throw AppError.badRequest("Choose a category from the selected course", "INVALID_CATEGORY");
+    }
+  } else if (nextCategoryId) {
+    throw AppError.badRequest("Choose a course before selecting a category", "INVALID_CATEGORY");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (placementChanged && owned.currentVersionId) {
+      await tx.resourceVersion.updateMany({
+        where: { id: owned.currentVersionId, resourceId: id, state: { in: ["APPROVED", "REJECTED", "IN_REVIEW", "PENDING"] } },
+        data: { state: "PENDING", rejectionReason: null },
+      });
+    }
+
+    return tx.resource.update({
+      where: { id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined ? { description: input.description || null } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
+        ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
+        ...(placementChanged ? { semesterCourseId: nextSemesterCourseId, categoryId: nextCategoryId, courseId: nextCourseId, state: "PENDING" as const } : {}),
+      },
+      select: detailSelect,
+    });
   });
 
   return toResourceDetail(updated);
@@ -800,58 +876,7 @@ export const publishResource = async (
   id: string,
   input: PublishResourceInput,
 ): Promise<ResourceDetail> => {
-  const profile = requirePublisher(auth);
-
-  const resource = await prisma.resource.findFirst({
-    where: { id, uploaderId: auth.userId, deletedAt: null },
-    select: {
-      id: true,
-      title: true,
-      state: true,
-      audience: true,
-      departmentId: true,
-      collegeId: true,
-      currentVersion: { select: { state: true } },
-    },
-  });
-
-  if (!resource) throw resourceNotFound();
-  if (resource.audience !== "PRIVATE") {
-    throw AppError.conflict("Only a PRIVATE resource can be published", "RESOURCE_NOT_PRIVATE");
-  }
-  if (resource.state !== "APPROVED" || resource.currentVersion?.state !== "APPROVED") {
-    throw AppError.conflict("Only an approved resource can be published", "RESOURCE_NOT_APPROVED");
-  }
-
-  const sessionIds = [...new Set(input.sessionIds ?? [])];
-  if (input.audience === "PERMITTED") await validateGrantSessions(resource.departmentId, sessionIds);
-
-  return prisma.$transaction(async (tx) => {
-    const moved = await tx.resource.updateMany({
-      where: { id, uploaderId: auth.userId, audience: "PRIVATE", state: "APPROVED", deletedAt: null },
-      data: { audience: input.audience },
-    });
-    if (moved.count === 0) {
-      throw AppError.conflict("This resource was already published", "RESOURCE_ALREADY_PUBLISHED");
-    }
-
-    if (input.audience === "PERMITTED") {
-      await tx.resourceBatchGrant.createMany({
-        data: sessionIds.map((sessionId) => ({
-          resourceId: id,
-          sessionId,
-          collegeId: resource.collegeId,
-          departmentId: resource.departmentId,
-          grantedById: auth.userId,
-        })),
-      });
-
-      await notifySharedSessions(tx, { id, title: resource.title }, sessionIds, auth.userId);
-    }
-
-    const updated = await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect });
-    return toResourceDetail(updated);
-  });
+  return changeResourceVisibility(auth, id, { audience: input.audience, sessionIds: input.sessionIds });
 };
 
 /** S4-B4 — add batches to a teacher-owned PERMITTED resource. */
@@ -864,58 +889,101 @@ export const addResourceGrants = async (
 
   const resource = await prisma.resource.findFirst({
     where: { id, uploaderId: auth.userId, deletedAt: null },
-    select: {
-      id: true,
-      title: true,
-      audience: true,
-      state: true,
-      collegeId: true,
-      departmentId: true,
-      currentVersion: { select: { state: true } },
-    },
+    select: { id: true, audience: true, batchGrants: { select: { sessionId: true } } },
   });
 
   if (!resource) throw resourceNotFound();
   if (resource.audience !== "PERMITTED") {
     throw AppError.conflict("Batches can only be added to a PERMITTED resource", "RESOURCE_NOT_PERMITTED");
   }
-  if (resource.state !== "APPROVED" || resource.currentVersion?.state !== "APPROVED") {
-    throw AppError.conflict("Only an approved resource can be shared", "RESOURCE_NOT_APPROVED");
-  }
+  return changeResourceVisibility(auth, id, {
+    audience: "PERMITTED",
+    sessionIds: [...new Set([...resource.batchGrants.map((grant) => grant.sessionId), ...(input.sessionIds ?? [])])],
+  });
+};
 
-  const sessionIds = [...new Set(input.sessionIds ?? [])];
-  await validateGrantSessions(resource.departmentId, sessionIds);
+export const shareResources = async (auth: AuthUser, input: ShareResourcesInput): Promise<ResourceDetail[]> => {
+  const profile = requirePublisher(auth);
+  const resourceIds = [...new Set(input.resourceIds)];
+  const sessionIds = [...new Set(input.sessionIds)];
 
   return prisma.$transaction(async (tx) => {
-    const stillPermitted = await tx.resource.findFirst({
-      where: { id, uploaderId: auth.userId, audience: "PERMITTED", state: "APPROVED", deletedAt: null },
+    const resources = await tx.resource.findMany({
+      where: { id: { in: resourceIds }, uploaderId: auth.userId, deletedAt: null },
+      select: {
+        id: true,
+        title: true,
+        audience: true,
+        state: true,
+        collegeId: true,
+        departmentId: true,
+        currentVersion: { select: { state: true } },
+        batchGrants: { select: { sessionId: true } },
+      },
+    });
+    if (resources.length !== resourceIds.length) {
+      throw AppError.forbidden("Every selected file must belong to you", "RESOURCE_SCOPE_FORBIDDEN");
+    }
+
+    const departmentIds = new Set(resources.map((resource) => resource.departmentId));
+    if (departmentIds.size !== 1 || resources.some((resource) =>
+      resource.collegeId !== profile.collegeId || !profile.departmentIds.includes(resource.departmentId))) {
+      throw AppError.forbidden("Files must be in your college and a department you teach", "RESOURCE_SCOPE_FORBIDDEN");
+    }
+    if (resources.some((resource) => resource.state !== "APPROVED" || resource.currentVersion?.state !== "APPROVED" || resource.audience === "PLATFORM")) {
+      throw AppError.badRequest("Only approved private or batch-shared files can be shared", "RESOURCE_NOT_APPROVED");
+    }
+
+    const departmentId = resources[0]!.departmentId;
+    const sessions = await tx.session.findMany({
+      where: {
+        id: { in: sessionIds },
+        departmentId,
+        isActive: true,
+        department: { is: { colleges: { some: { collegeId: profile.collegeId } } } },
+      },
       select: { id: true },
     });
-    if (!stillPermitted) {
-      throw AppError.conflict("This resource is no longer shared with batches", "RESOURCE_NOT_PERMITTED");
+    if (sessions.length !== sessionIds.length) {
+      throw AppError.badRequest("Every batch must be active, in the file department, and in your college", "INVALID_SESSIONS");
     }
 
-    const existing = await tx.resourceBatchGrant.findMany({
-      where: { resourceId: id, sessionId: { in: sessionIds } },
-      select: { sessionId: true },
-    });
-    const existingIds = new Set(existing.map((grant) => grant.sessionId));
-    const newSessionIds = sessionIds.filter((sessionId) => !existingIds.has(sessionId));
-
-    if (newSessionIds.length > 0) {
-      await tx.resourceBatchGrant.createMany({
-        data: newSessionIds.map((sessionId) => ({
-          resourceId: id,
-          sessionId,
-          collegeId: resource.collegeId,
-          departmentId: resource.departmentId,
-          grantedById: auth.userId,
-        })),
-      });
-      await notifySharedSessions(tx, { id, title: resource.title }, newSessionIds, auth.userId);
+    for (const resource of resources) {
+      const newSessionIds = sessionIds.filter((sessionId) => !resource.batchGrants.some((grant) => grant.sessionId === sessionId));
+      const audienceChanged = resource.audience === "PRIVATE";
+      if (resource.audience === "PRIVATE") {
+        await tx.resource.update({ where: { id: resource.id }, data: { audience: "PERMITTED" } });
+      }
+      if (newSessionIds.length) {
+        await tx.resourceBatchGrant.createMany({
+          data: newSessionIds.map((sessionId) => ({
+            resourceId: resource.id,
+            sessionId,
+            collegeId: resource.collegeId,
+            departmentId: resource.departmentId,
+            grantedById: auth.userId,
+          })),
+        });
+        await notifySharedSessions(tx, { id: resource.id, title: resource.title }, newSessionIds, auth.userId);
+      }
+      if (audienceChanged || newSessionIds.length > 0) {
+        await writeAuditLog(tx, {
+          actorId: auth.userId,
+          action: "RESOURCE_VISIBILITY_CHANGED",
+          targetType: "RESOURCE",
+          targetId: resource.id,
+          metadata: {
+            previousAudience: resource.audience,
+            nextAudience: "PERMITTED",
+            previousBatchIds: resource.batchGrants.map((grant) => grant.sessionId).sort().join(","),
+            nextBatchIds: [...resource.batchGrants.map((grant) => grant.sessionId), ...newSessionIds].sort().join(","),
+          },
+        });
+      }
     }
 
-    return toResourceDetail(await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect }));
+    const updated = await tx.resource.findMany({ where: { id: { in: resourceIds }, uploaderId: auth.userId }, select: detailSelect });
+    return updated.map(toResourceDetail);
   });
 };
 
@@ -929,41 +997,38 @@ export const revokeResourceGrant = async (
 
   const resource = await prisma.resource.findFirst({
     where: { id, uploaderId: auth.userId, deletedAt: null },
-    select: { id: true, audience: true },
+    select: { id: true, audience: true, batchGrants: { select: { sessionId: true } } },
   });
   if (!resource) throw resourceNotFound();
   if (resource.audience !== "PERMITTED") {
     throw AppError.conflict("Batches can only be revoked from a PERMITTED resource", "RESOURCE_NOT_PERMITTED");
   }
-
-  return prisma.$transaction(async (tx) => {
-    const removed = await tx.resourceBatchGrant.deleteMany({ where: { resourceId: id, sessionId } });
-    if (removed.count === 0) {
-      throw AppError.notFound("The resource is not shared with this batch", "RESOURCE_GRANT_NOT_FOUND");
-    }
-
-    const remaining = await tx.resourceBatchGrant.count({ where: { resourceId: id } });
-    if (remaining === 0) {
-      await tx.resource.update({ where: { id }, data: { audience: "PRIVATE" } });
-    }
-
-    return toResourceDetail(await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect }));
+  const existingSessionIds = resource.batchGrants.map((grant) => grant.sessionId);
+  if (!existingSessionIds.includes(sessionId)) throw AppError.notFound("The resource is not shared with this batch", "RESOURCE_GRANT_NOT_FOUND");
+  const sessionIds = existingSessionIds.filter((grantSessionId) => grantSessionId !== sessionId);
+  return changeResourceVisibility(auth, id, {
+    audience: sessionIds.length > 0 ? "PERMITTED" : "PRIVATE",
+    sessionIds: sessionIds.length > 0 ? sessionIds : undefined,
   });
 };
 
-/** S5-B3 — CR / Sub Admin / Platform Admin audience promotion. */
+/** Change an approved resource's audience; teacher files are owner-managed. */
 export const changeResourceVisibility = async (
   auth: AuthUser,
   id: string,
   input: ChangeResourceVisibilityInput,
 ): Promise<ResourceDetail> => {
+  const isAdmin = isPlatformAdmin(auth.roles);
+  const subAdminColleges = auth.roles
+    .filter((role) => role.role === "SUB_ADMIN" && role.collegeId)
+    .map((role) => role.collegeId as string);
   const crRoles = auth.roles.filter((role) => role.role === "CR" || role.role === "CO_CR");
-  if (crRoles.length === 0) throw AppError.forbidden("Only a CR or Co-CR can change resource visibility", "FORBIDDEN_ROLE");
 
   const resource = await prisma.resource.findFirst({
     where: { id, deletedAt: null },
     select: {
       id: true,
+      title: true,
       uploaderId: true,
       uploaderType: true,
       collegeId: true,
@@ -972,25 +1037,54 @@ export const changeResourceVisibility = async (
       audience: true,
       state: true,
       currentVersion: { select: { state: true } },
+      batchGrants: { select: { sessionId: true } },
     },
   });
   if (!resource) throw resourceNotFound();
 
-  const inOwnBatch = crRoles.some((role) =>
-    role.collegeId === resource.collegeId &&
-    role.departmentId === resource.departmentId &&
-    role.sessionId === resource.sessionId,
-  );
-  if (!inOwnBatch) throw AppError.forbidden("This file is outside your college, department or session", "CR_SCOPE_REQUIRED");
-  if (resource.uploaderType === "TEACHER") throw AppError.forbidden("CRs cannot change teacher file visibility", "CR_TEACHER_FILE_FORBIDDEN");
+  const teacherOwner = resource.uploaderType === "TEACHER" && resource.uploaderId === auth.userId && auth.profile?.kind === "teacher";
+  const scopedAdmin = isAdmin || subAdminColleges.includes(resource.collegeId);
+  if (resource.uploaderType === "TEACHER") {
+    if (!teacherOwner && !scopedAdmin) throw AppError.forbidden("Only the file owner or an in-scope admin can change its visibility", "FORBIDDEN_ROLE");
+    if (teacherOwner) requirePublisher(auth);
+    if (input.audience === "COLLEGE") throw AppError.badRequest("Teacher files cannot use the COLLEGE audience", "INVALID_AUDIENCE");
+  } else {
+    const inOwnBatch = crRoles.some((role) =>
+      role.collegeId === resource.collegeId &&
+      role.departmentId === resource.departmentId &&
+      role.sessionId === resource.sessionId,
+    );
+    if (!scopedAdmin && !inOwnBatch) throw AppError.forbidden("Only an in-scope admin can change this file's visibility", "FORBIDDEN_ROLE");
+    if (inOwnBatch && !scopedAdmin && (input.audience === "PRIVATE" || input.audience === "PERMITTED")) {
+      throw AppError.forbidden("CRs may only change college or platform visibility", "FORBIDDEN_ROLE");
+    }
+    if (input.audience === "PERMITTED") throw AppError.badRequest("Only teacher files can be shared with batches", "INVALID_AUDIENCE");
+  }
+
   if (resource.state !== "APPROVED" || resource.currentVersion?.state !== "APPROVED") {
     throw AppError.conflict("Only approved files can have their visibility changed", "RESOURCE_NOT_APPROVED");
   }
-  if (resource.audience !== "COLLEGE" && resource.audience !== "PLATFORM") {
-    throw AppError.conflict("Only My college and Platform files can be changed", "RESOURCE_VISIBILITY_NOT_CHANGEABLE");
+
+  const sessionIds = [...new Set(input.sessionIds ?? [])];
+  if (input.audience === "PERMITTED") {
+    const sessions = await prisma.session.findMany({
+      where: {
+        id: { in: sessionIds },
+        departmentId: resource.departmentId,
+        isActive: true,
+        department: { is: { colleges: { some: { collegeId: resource.collegeId } } } },
+      },
+      select: { id: true },
+    });
+    if (sessions.length !== sessionIds.length) {
+      throw AppError.badRequest("Every batch must be active, in the file department, and in its college", "INVALID_SESSIONS");
+    }
   }
-  if (resource.audience === input.audience) {
-    throw AppError.conflict(`This file is already set to ${input.audience}`, "RESOURCE_VISIBILITY_UNCHANGED");
+
+  const previousSessionIds = resource.batchGrants.map((grant) => grant.sessionId).sort();
+  const nextSessionIds = [...sessionIds].sort();
+  if (resource.audience === input.audience && previousSessionIds.length === nextSessionIds.length && previousSessionIds.every((sessionId, index) => sessionId === nextSessionIds[index])) {
+    throw AppError.conflict(`This file is already set to ${input.audience} with these batches`, "RESOURCE_VISIBILITY_UNCHANGED");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -1004,12 +1098,32 @@ export const changeResourceVisibility = async (
     });
     if (changed.count === 0) throw AppError.conflict("This file's visibility changed before your update", "RESOURCE_VISIBILITY_CHANGED");
 
+    await tx.resourceBatchGrant.deleteMany({ where: { resourceId: id } });
+    if (input.audience === "PERMITTED") {
+      await tx.resourceBatchGrant.createMany({
+        data: sessionIds.map((sessionId) => ({
+          resourceId: id,
+          sessionId,
+          collegeId: resource.collegeId,
+          departmentId: resource.departmentId,
+          grantedById: auth.userId,
+        })),
+      });
+      const prior = new Set(previousSessionIds);
+      await notifySharedSessions(tx, { id: resource.id, title: resource.title }, sessionIds.filter((sessionId) => !prior.has(sessionId)), auth.userId);
+    }
+
     await writeAuditLog(tx, {
       actorId: auth.userId,
       action: "RESOURCE_VISIBILITY_CHANGED",
       targetType: "RESOURCE",
       targetId: id,
-      metadata: { previousAudience: resource.audience, nextAudience: input.audience },
+      metadata: {
+        previousAudience: resource.audience,
+        nextAudience: input.audience,
+        previousBatchIds: previousSessionIds.join(","),
+        nextBatchIds: nextSessionIds.join(","),
+      },
     });
 
     return toResourceDetail(await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect }));
@@ -1031,6 +1145,7 @@ export const promoteResource = async (auth: AuthUser, id: string): Promise<Resou
     where: { id, deletedAt: null },
     select: {
       id: true,
+      title: true,
       uploaderId: true,
       uploaderType: true,
       collegeId: true,
@@ -1039,6 +1154,7 @@ export const promoteResource = async (auth: AuthUser, id: string): Promise<Resou
       audience: true,
       state: true,
       currentVersion: { select: { state: true } },
+      batchGrants: { select: { sessionId: true } },
     },
   });
   if (!resource) throw resourceNotFound();
@@ -1081,46 +1197,37 @@ export const promoteResource = async (auth: AuthUser, id: string): Promise<Resou
       await tx.resourceBatchGrant.deleteMany({ where: { resourceId: id } });
     }
 
+    await writeAuditLog(tx, {
+      actorId: auth.userId,
+      action: "RESOURCE_VISIBILITY_CHANGED",
+      targetType: "RESOURCE",
+      targetId: id,
+      metadata: {
+        previousAudience: resource.audience,
+        nextAudience: "PLATFORM",
+        previousBatchIds: resource.batchGrants.map((grant) => grant.sessionId).sort().join(","),
+        nextBatchIds: "",
+      },
+    });
+
     return toResourceDetail(await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect }));
   });
 };
 
-/** S5-B3 — Sub Admin / Platform Admin revocation of a PLATFORM resource. */
+/** Compatibility endpoint for returning a PLATFORM resource to its owner audience. */
 export const revokePlatformResource = async (auth: AuthUser, id: string): Promise<ResourceDetail> => {
-  const isAdmin = isPlatformAdmin(auth.roles);
-  const subAdminColleges = auth.roles
-    .filter((role) => role.role === "SUB_ADMIN" && role.collegeId)
-    .map((role) => role.collegeId as string);
-
-  if (!isAdmin && subAdminColleges.length === 0) {
-    throw AppError.forbidden("Only a Sub Admin or Platform Admin can revoke PLATFORM", "FORBIDDEN_ROLE");
-  }
-
   const resource = await prisma.resource.findFirst({
     where: { id, deletedAt: null },
-    select: { id: true, collegeId: true, uploaderType: true, audience: true, state: true },
+    select: { id: true, uploaderId: true, uploaderType: true, collegeId: true, audience: true },
   });
   if (!resource) throw resourceNotFound();
-  if (!isAdmin && !subAdminColleges.includes(resource.collegeId)) throw resourceNotFound();
+  const isScopedAdmin = isPlatformAdmin(auth.roles) || auth.roles.some((role) => role.role === "SUB_ADMIN" && role.collegeId === resource.collegeId);
+  const isOwner = resource.uploaderType === "TEACHER" && resource.uploaderId === auth.userId && auth.profile?.kind === "teacher";
+  if (!isScopedAdmin && !isOwner) throw resourceNotFound();
   if (resource.audience !== "PLATFORM") {
     throw AppError.conflict("This resource is not published to PLATFORM", "RESOURCE_NOT_PLATFORM");
   }
-  if (resource.state !== "APPROVED") {
-    throw AppError.conflict("Only an approved resource can be changed", "RESOURCE_NOT_APPROVED");
-  }
-
-  const audience = resource.uploaderType === "STUDENT" ? "COLLEGE" : "PRIVATE";
-
-  return prisma.$transaction(async (tx) => {
-    const changed = await tx.resource.updateMany({
-      where: { id, audience: "PLATFORM", state: "APPROVED", deletedAt: null },
-      data: { audience, promotedById: null, promotedAt: null },
-    });
-    if (changed.count === 0) throw AppError.conflict("This resource was already changed", "RESOURCE_ALREADY_CHANGED");
-    await tx.resourceBatchGrant.deleteMany({ where: { resourceId: id } });
-
-    return toResourceDetail(await tx.resource.findUniqueOrThrow({ where: { id }, select: detailSelect }));
-  });
+  return changeResourceVisibility(auth, id, { audience: resource.uploaderType === "STUDENT" ? "COLLEGE" : "PRIVATE" });
 };
 
 
@@ -1147,6 +1254,7 @@ const listSelect = {
   createdAt: true,
   updatedAt: true,
   uploader: { select: { id: true, name: true } },
+  college: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   course: { select: { id: true, name: true } },
   currentVersion: {
@@ -1175,6 +1283,7 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
   uploader: row.uploader,
+  college: row.college,
   department: row.department,
   course: row.course,
   versionNo: row.currentVersion?.versionNo ?? null,
@@ -1184,64 +1293,69 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   sizeBytes: row.currentVersion?.physicalFile ? Number(row.currentVersion.physicalFile.sizeBytes) : null,
 });
 
-export const listBrowseSemesters = (query: BrowseSemestersQuery) =>
-  prisma.semester.findMany({
-    where: { collegeId: query.collegeId, departmentId: query.departmentId },
-    distinct: ["name"],
-    orderBy: { name: "asc" },
-    select: { name: true },
-  }).then((rows) => rows.map((row) => row.name));
+export const listBrowseSemesters = (_query: BrowseSemestersQuery) =>
+  prisma.semester.findMany({ orderBy: { number: "asc" }, select: { name: true } }).then((rows) => rows.map((row) => row.name));
 
 export const listBrowseCourses = async (query: BrowseCoursesQuery) => {
+  const semester = await prisma.semester.findFirst({ where: { name: query.semester }, select: { id: true } });
+  if (!semester) return [];
   const placements = await prisma.semesterCourse.findMany({
     where: {
-      semester: { collegeId: query.collegeId, departmentId: query.departmentId, name: query.semester },
-      course: { isActive: true },
+      semesterId: semester.id,
+      course: { departmentId: query.departmentId, isActive: true },
     },
-    orderBy: [{ course: { name: "asc" } }, { teacherProfile: { user: { name: "asc" } } }],
+    orderBy: { course: { name: "asc" } },
     select: {
+      id: true,
       courseId: true,
-      name: true,
-      teacherProfileId: true,
       course: { select: { name: true } },
-      teacherProfile: { select: { user: { select: { name: true } } } },
-      categories: { select: { name: true } },
+      teacherLinks: {
+        where: { teacherProfile: { collegeId: query.collegeId } },
+        select: { teacherProfile: { select: { id: true, user: { select: { name: true } } } } },
+      },
+      categories: { where: { collegeId: query.collegeId }, select: { name: true } },
     },
   });
-  const grouped = new Map<string, { courseId: string; name: string; teacherProfileId: string | null; teacherName: string | null; categories: Set<string> }>();
-  for (const placement of placements) {
-    const key = `${placement.courseId}:${placement.teacherProfileId ?? "none"}`;
-    const course = grouped.get(key) ?? {
-      courseId: placement.courseId,
-      name: placement.name ?? placement.course.name,
-      teacherProfileId: placement.teacherProfileId,
-      teacherName: placement.teacherProfile?.user.name ?? null,
-      categories: new Set<string>(),
-    };
-    for (const category of placement.categories) {
-      if (category.name.toLowerCase() !== "sir's slides") course.categories.add(category.name);
-    }
-    grouped.set(key, course);
-  }
-  return [...grouped.values()].map((course) => ({ ...course, categories: [...course.categories].sort((a, b) => a.localeCompare(b)) }));
+  return placements.map((entry) => ({
+    id: entry.id,
+    courseId: entry.courseId,
+    name: entry.course.name,
+    teacherNames: entry.teacherLinks.map((link) => link.teacherProfile.user.name).sort((a, b) => a.localeCompare(b)),
+    teachers: entry.teacherLinks.map((link) => ({ id: link.teacherProfile.id, name: link.teacherProfile.user.name })),
+    categories: entry.categories.map((category) => category.name).filter((name) => name.toLowerCase() !== "sir's slides").sort((a, b) => a.localeCompare(b)),
+  }));
 };
 
 export const listBrowseFiles = async (viewer: Viewer, query: BrowseFilesQuery): Promise<ResourceListItem[]> => {
-  const filters: Prisma.ResourceWhereInput[] = [
-    buildVisibilityWhere(viewer),
-    { uploaderType: "TEACHER", audience: { in: viewer.includeOtherColleges ? ["PLATFORM", "COLLEGE"] : ["PLATFORM"] } },
-    { collegeId: query.collegeId, departmentId: query.departmentId },
-    {
-      semesterCourse: {
-        is: {
-          courseId: query.courseId,
-          teacherProfileId: query.teacherProfileId === "none" ? null : query.teacherProfileId,
-          semester: { is: { collegeId: query.collegeId, departmentId: query.departmentId, name: query.semester } },
-        },
+  const semester = await prisma.semester.findFirst({ where: { name: query.semester }, select: { id: true } });
+  if (!semester) return [];
+  const entry = await prisma.semesterCourse.findFirst({
+    where: { semesterId: semester.id, courseId: query.courseId, course: { departmentId: query.departmentId } },
+    select: {
+      id: true,
+      teacherLinks: {
+        where: { teacherProfile: { collegeId: query.collegeId } },
+        select: { teacherProfile: { select: { userId: true } } },
       },
     },
+  });
+  if (!entry) return [];
+  const filters: Prisma.ResourceWhereInput[] = [
+    buildVisibilityWhere(viewer),
+    { collegeId: query.collegeId, departmentId: query.departmentId, semesterCourseId: entry.id },
   ];
-  if (query.categoryName !== "Sir's slides") filters.push({ category: { is: { name: query.categoryName } } });
+  if (query.categoryName === "Sir's slides") {
+    filters.push({
+      uploaderType: "TEACHER",
+      audience: { in: ["PERMITTED", "PLATFORM"] },
+      uploaderId: { in: entry.teacherLinks.map((link) => link.teacherProfile.userId) },
+    });
+  } else {
+    filters.push({
+      uploaderType: "STUDENT",
+      category: { is: { name: query.categoryName, collegeId: query.collegeId } },
+    });
+  }
   const rows = await prisma.resource.findMany({
     where: { AND: filters },
     orderBy: { createdAt: "desc" },
@@ -1277,6 +1391,11 @@ const buildListFilters = (query: ListResourcesQuery): Prisma.ResourceWhereInput[
 
 const ownListSelect = {
   ...listSelect,
+  semesterCourseId: true,
+  categoryId: true,
+  semesterCourse: { select: { semesterId: true, semester: { select: { id: true, name: true } } } },
+  category: { select: { name: true } },
+  deletionRequests: { where: { status: "PENDING" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { id: true } },
   versions: {
     orderBy: { versionNo: "desc" },
     take: 1,
@@ -1286,6 +1405,12 @@ const ownListSelect = {
 
 const toOwnListItem = (row: Prisma.ResourceGetPayload<{ select: typeof ownListSelect }>): ResourceListItem => ({
   ...toListItem(row),
+  semesterId: row.semesterCourse?.semester.id ?? null,
+  semester: row.semesterCourse?.semester.name ?? null,
+  semesterCourseId: row.semesterCourseId,
+  categoryId: row.categoryId,
+  category: row.category?.name ?? null,
+  pendingDeletionRequestId: row.deletionRequests[0]?.id ?? null,
   latestVersionState: row.versions[0]?.state ?? row.currentVersion?.state ?? null,
   rejectionReason: row.versions[0]?.rejectionReason ?? null,
 });
@@ -1327,6 +1452,21 @@ export const listResources = async (
   query: ListResourcesQuery,
 ): Promise<ResourceListResult> =>
   paginate({ AND: [buildVisibilityWhere(viewer), ...buildListFilters(query)] }, query);
+
+export const listTeacherPlatformResources = async (
+  auth: AuthUser,
+  query: ListResourcesQuery,
+): Promise<ResourceListResult> => {
+  if (auth.profile?.kind !== "teacher") {
+    throw AppError.forbidden("Only teachers can browse platform teacher files", "FORBIDDEN_ROLE");
+  }
+  return paginate({
+    AND: [
+      { audience: "PLATFORM", uploaderType: "TEACHER", state: "APPROVED", currentVersion: { state: "APPROVED" } },
+      ...buildListFilters(query),
+    ],
+  }, query);
+};
 
 /** `GET /api/v1/resources/mine` — the uploader's own rows, any state (S3-F2). */
 export const listOwnResources = async (
