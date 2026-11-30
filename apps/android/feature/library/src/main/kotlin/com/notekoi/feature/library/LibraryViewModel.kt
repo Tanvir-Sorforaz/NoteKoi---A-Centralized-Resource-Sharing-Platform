@@ -72,28 +72,35 @@ class LibraryViewModel @Inject constructor(
     private val keywordQuery = MutableStateFlow("")
 
     init {
-        val user = (sessionManager.state.value as? SessionState.Authenticated)?.user
-        val isCr = user?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
-        val isSubAdmin = user?.roles?.any { it.role == UserRoleType.SUB_ADMIN } == true
-        val isPlatformAdmin = user?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
+        sessionManager.state
+            .onEach { sessionState ->
+                val user = (sessionState as? SessionState.Authenticated)?.user
+                val isCr = user?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
+                val isSubAdmin = user?.roles?.any { it.role == UserRoleType.SUB_ADMIN } == true
+                val isPlatformAdmin = user?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
 
-        val roleMode = when {
-            user == null -> LibraryRoleMode.GUEST
-            user.type == UserType.TEACHER -> LibraryRoleMode.TEACHER
-            isSubAdmin || isPlatformAdmin -> LibraryRoleMode.ADMIN
-            else -> LibraryRoleMode.STUDENT
-        }
+                val roleMode = when {
+                    user == null -> LibraryRoleMode.GUEST
+                    user.type == UserType.TEACHER -> LibraryRoleMode.TEACHER
+                    isSubAdmin || isPlatformAdmin -> LibraryRoleMode.ADMIN
+                    else -> LibraryRoleMode.STUDENT
+                }
 
-        _uiState.update {
-            it.copy(
-                roleMode = roleMode,
-                isCr = isCr,
-                isPlatformAdmin = isPlatformAdmin,
-                includeOtherColleges = user?.profile?.includeOtherColleges ?: false,
-            )
-        }
+                val previousRoleMode = _uiState.value.roleMode
+                _uiState.update {
+                    it.copy(
+                        roleMode = roleMode,
+                        isCr = isCr,
+                        isPlatformAdmin = isPlatformAdmin,
+                        includeOtherColleges = user?.profile?.includeOtherColleges ?: false,
+                    )
+                }
 
-        loadInitialData(roleMode)
+                if (previousRoleMode != roleMode || (roleMode == LibraryRoleMode.GUEST && _uiState.value.items.isEmpty())) {
+                    loadInitialData(roleMode)
+                }
+            }
+            .launchIn(viewModelScope)
 
         keywordQuery
             .debounce(300)
@@ -184,6 +191,7 @@ class LibraryViewModel @Inject constructor(
 
     fun setFilterType(type: ResourceType?) {
         _uiState.update { it.copy(selectedType = if (it.selectedType == type) null else type) }
+        loadResources()
     }
 
     fun setFilterSort(sort: String) {

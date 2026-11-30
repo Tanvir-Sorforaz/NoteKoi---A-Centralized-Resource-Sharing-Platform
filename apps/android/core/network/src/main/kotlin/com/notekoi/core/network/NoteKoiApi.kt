@@ -236,8 +236,12 @@ data class RenameSemesterRequest(val name: String)
 data class AuditLogItem(
     val id: String,
     val action: String,
-    val entityType: String,
-    val entityId: String,
+    val entityType: String = "SYSTEM",
+    val entityId: String = "",
+    val targetType: String? = null,
+    val targetId: String? = null,
+    val actorId: String? = null,
+    val justification: String? = null,
     val createdAt: String,
 )
 

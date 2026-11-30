@@ -2,8 +2,10 @@ package com.notekoi.feature.review
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -63,7 +66,7 @@ data class ReviewUiState(
 
 @HiltViewModel
 class ReviewViewModel @Inject constructor(
-    private val api: NoteKoiApi,
+    val api: NoteKoiApi,
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
@@ -194,7 +197,9 @@ fun ReviewScreen(
         onApproveDeletion = viewModel::approveDeletion,
         onDenyDeletion = viewModel::denyDeletion,
         onDecideEscalation = viewModel::decideEscalation,
+        onAppointCr = viewModel::appointCr,
         onRevokeRole = viewModel::revokeRole,
+        api = viewModel.api,
     )
 }
 
@@ -219,7 +224,9 @@ fun ReviewContent(
     onApproveDeletion: (String) -> Unit,
     onDenyDeletion: (String) -> Unit,
     onDecideEscalation: (String, String, String?) -> Unit,
+    onAppointCr: (String, String, String, String, String) -> Unit,
     onRevokeRole: (String, String) -> Unit,
+    api: NoteKoiApi? = null,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var rejectTarget by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
@@ -366,9 +373,11 @@ fun ReviewContent(
                 )
                 1 -> SubAdminRolesSubTab(
                     roles = state.activeRoles,
+                    onAppointCr = onAppointCr,
                     onRevoke = { role ->
                         rejectTarget = Triple("Role", role.name) { r -> onRevokeRole(role.id, r) }
                     },
+                    api = api,
                 )
                 2 -> SubAdminResolutionSubTab(
                     reports = state.reports,
@@ -494,7 +503,7 @@ private fun CrQueueSubTab(
                                             Spacer(Modifier.width(4.dp))
                                             Text(
                                                 text = if (inReview) "In review" else "Pending",
-                                                style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                                 color = if (inReview) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                             )
                                         }
@@ -504,41 +513,51 @@ private fun CrQueueSubTab(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { onOpenResource(item.id) },
-                                        shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Text("Preview")
-                                    }
-                                    if (item.state == ResourceState.PENDING) {
                                         OutlinedButton(
-                                            onClick = { onClaimReview(item.id) },
+                                            onClick = { onOpenResource(item.id) },
                                             shape = RoundedCornerShape(999.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
-                                            Text("Claim")
+                                            Text("Preview")
+                                        }
+                                        if (item.state == ResourceState.PENDING) {
+                                            OutlinedButton(
+                                                onClick = { onClaimReview(item.id) },
+                                                shape = RoundedCornerShape(999.dp),
+                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                            ) {
+                                                Text("Claim")
+                                            }
                                         }
                                     }
-                                    OutlinedButton(
-                                        onClick = { onReject(item) },
-                                        shape = RoundedCornerShape(999.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Text("Reject")
-                                    }
-                                    Button(
-                                        onClick = { onApprove(item.id) },
-                                        shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Approve")
+                                        OutlinedButton(
+                                            onClick = { onReject(item) },
+                                            shape = RoundedCornerShape(999.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text("Reject")
+                                        }
+                                        Button(
+                                            onClick = { onApprove(item.id) },
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text("Approve")
+                                        }
                                     }
                                 }
                             }
@@ -800,7 +819,7 @@ private fun CrStudentsSubTab(
                                     ) {
                                         Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(12.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Verified", style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("Verified", style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onPrimaryContainer)
                                     }
                                 }
                             }
@@ -1011,7 +1030,7 @@ private fun SubAdminTeachersSubTab(
                         ) {
                             Text(
                                 text = "Requested:",
-                                style = NoteKoiMonoStyle.copy(fontSize = 11.sp),
+                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             teacher.departments.forEach { d ->
@@ -1021,7 +1040,7 @@ private fun SubAdminTeachersSubTab(
                                 ) {
                                     Text(
                                         text = d.name,
-                                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
@@ -1048,83 +1067,301 @@ private fun SubAdminTeachersSubTab(
 @Composable
 private fun SubAdminRolesSubTab(
     roles: List<RoleAssignmentItem>,
+    onAppointCr: (userId: String, collegeId: String, departmentId: String, sessionId: String, role: String) -> Unit,
     onRevoke: (RoleAssignmentItem) -> Unit,
+    api: NoteKoiApi? = null,
 ) {
-    if (roles.isEmpty()) {
-        NoteKoiEmptyState(
-            title = "No active appointed roles",
-            description = "Appointed CR and Co-CR roles will appear here.",
-            icon = Icons.Outlined.Security,
+    var showAppointSheet by remember { mutableStateOf(false) }
+
+    if (showAppointSheet) {
+        AppointCrBottomSheet(
+            onDismiss = { showAppointSheet = false },
+            onAppointCr = onAppointCr,
+            api = api,
         )
-        return
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(roles, key = { it.id }) { role ->
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                modifier = Modifier.fillMaxWidth(),
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Appointed Roles (${roles.size})",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+            Button(
+                onClick = { showAppointSheet = true },
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = role.name,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Text(
-                                text = "${role.department?.name ?: "Dept"} • ${role.session?.name ?: "Session"}",
-                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        val isCr = role.role == UserRoleType.CR
-                        Surface(
-                            color = if (isCr) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                text = if (isCr) "CR" else "Co-CR",
-                                style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                color = if (isCr) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Appoint CR / Co-CR")
+            }
+        }
 
-                    Row(
+        if (roles.isEmpty()) {
+            NoteKoiEmptyState(
+                title = "No active appointed roles",
+                description = "Appointed CR and Co-CR roles will appear here.",
+                icon = Icons.Outlined.Security,
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 80.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(roles, key = { it.id }) { role ->
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Assigned ${role.assignedAt.take(10)}",
-                            style = NoteKoiMonoStyle.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(
-                            onClick = { onRevoke(role) },
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text("Revoke")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = role.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "${role.department?.name ?: "Dept"} • ${role.session?.name ?: "Session"}",
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                val isCr = role.role == UserRoleType.CR
+                                Surface(
+                                    color = if (isCr) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text(
+                                        text = if (isCr) "CR" else "Co-CR",
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                        color = if (isCr) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Assigned ${role.assignedAt.take(10)}",
+                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = { onRevoke(role) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Revoke")
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppointCrBottomSheet(
+    onDismiss: () -> Unit,
+    onAppointCr: (userId: String, collegeId: String, departmentId: String, sessionId: String, role: String) -> Unit,
+    api: NoteKoiApi? = null,
+) {
+    var userId by remember { mutableStateOf("") }
+    var selectedCollegeId by remember { mutableStateOf("") }
+    var selectedDepartmentId by remember { mutableStateOf("") }
+    var selectedSessionId by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("CR") }
+
+    var colleges by remember { mutableStateOf<List<EntityRef>>(emptyList()) }
+    var departments by remember { mutableStateOf<List<EntityRef>>(emptyList()) }
+    var sessions by remember { mutableStateOf<List<EntityRef>>(emptyList()) }
+    var batchStudents by remember { mutableStateOf<List<BatchStudentItem>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        if (api != null) {
+            colleges = runCatching { api.listColleges().data }.getOrDefault(emptyList())
+            batchStudents = runCatching { api.listBatchStudents().data }.getOrDefault(emptyList())
+        }
+    }
+
+    LaunchedEffect(selectedCollegeId) {
+        if (api != null && selectedCollegeId.isNotBlank()) {
+            departments = runCatching { api.listCollegeDepartments(selectedCollegeId).data }.getOrDefault(emptyList())
+            selectedDepartmentId = ""
+            selectedSessionId = ""
+            sessions = emptyList()
+        }
+    }
+
+    LaunchedEffect(selectedDepartmentId) {
+        if (api != null && selectedDepartmentId.isNotBlank()) {
+            sessions = runCatching { api.listDepartmentSessions(selectedDepartmentId).data }.getOrDefault(emptyList())
+            selectedSessionId = ""
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(bottom = 32.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Appoint CR / Co-CR",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "Select student and institutional scope to appoint a new CR or Co-CR.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (batchStudents.isNotEmpty()) {
+                Text("Select Student", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(batchStudents) { st ->
+                        val sel = userId == st.profileId
+                        FilterChip(
+                            selected = sel,
+                            onClick = { userId = st.profileId },
+                            label = { Text("${st.name}${st.regNo?.let { " ($it)" } ?: ""}") },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = userId,
+                    onValueChange = { userId = it },
+                    label = { Text("Student User ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Text("Role Type", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedRole == "CR",
+                    onClick = { selectedRole = "CR" },
+                    label = { Text("CR (Primary)") },
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                )
+                FilterChip(
+                    selected = selectedRole == "CO_CR",
+                    onClick = { selectedRole = "CO_CR" },
+                    label = { Text("Co-CR") },
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                )
+            }
+
+            if (colleges.isNotEmpty()) {
+                Text("Select College", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(colleges) { col ->
+                        FilterChip(
+                            selected = selectedCollegeId == col.id,
+                            onClick = { selectedCollegeId = col.id },
+                            label = { Text(col.name) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = selectedCollegeId,
+                    onValueChange = { selectedCollegeId = it },
+                    label = { Text("College ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (departments.isNotEmpty()) {
+                Text("Select Department", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(departments) { dep ->
+                        FilterChip(
+                            selected = selectedDepartmentId == dep.id,
+                            onClick = { selectedDepartmentId = dep.id },
+                            label = { Text(dep.name) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+            } else if (selectedCollegeId.isNotBlank()) {
+                OutlinedTextField(
+                    value = selectedDepartmentId,
+                    onValueChange = { selectedDepartmentId = it },
+                    label = { Text("Department ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (sessions.isNotEmpty()) {
+                Text("Select Session", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(sessions) { ses ->
+                        FilterChip(
+                            selected = selectedSessionId == ses.id,
+                            onClick = { selectedSessionId = ses.id },
+                            label = { Text(ses.name) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+            } else if (selectedDepartmentId.isNotBlank()) {
+                OutlinedTextField(
+                    value = selectedSessionId,
+                    onValueChange = { selectedSessionId = it },
+                    label = { Text("Session ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Button(
+                onClick = {
+                    onAppointCr(userId, selectedCollegeId, selectedDepartmentId, selectedSessionId, selectedRole)
+                    onDismiss()
+                },
+                enabled = userId.isNotBlank() && selectedCollegeId.isNotBlank() && selectedDepartmentId.isNotBlank() && selectedSessionId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+            ) {
+                Text("Appoint Role")
             }
         }
     }
@@ -1153,6 +1390,7 @@ private fun SubAdminResolutionSubTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1234,7 +1472,10 @@ private fun SubAdminResolutionSubTab(
                         context = "Status: ${esc.status}",
                         reason = esc.reason,
                         onOpen = { onOpenResource(esc.resourceId) },
-                        onApprove = { onDecideEscalation(esc.id, "UPHELD", null) },
+                        onApprove = {
+                            val decision = if (esc.reportId != null) "RESOLVED" else if (esc.deletionRequestId != null) "APPROVED" else "RESOLVED"
+                            onDecideEscalation(esc.id, decision, null)
+                        },
                         onDismiss = { onDecideEscalation(esc.id, "DISMISSED", null) },
                         approveLabel = "Uphold",
                     )
@@ -1278,7 +1519,7 @@ private fun ResolutionCard(
                 ) {
                     Text(
                         text = typeLabel,
-                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         color = typeColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -1699,6 +1940,7 @@ fun ReviewCrQueueLightPreview() {
             onApproveDeletion = {},
             onDenyDeletion = {},
             onDecideEscalation = { _, _, _ -> },
+            onAppointCr = { _, _, _, _, _ -> },
             onRevokeRole = { _, _ -> },
         )
     }
@@ -1747,6 +1989,7 @@ fun ReviewCrStudentsDarkPreview() {
             onApproveDeletion = {},
             onDenyDeletion = {},
             onDecideEscalation = { _, _, _ -> },
+            onAppointCr = { _, _, _, _, _ -> },
             onRevokeRole = { _, _ -> },
         )
     }
@@ -1803,6 +2046,7 @@ fun ReviewSubAdminLightPreview() {
             onApproveDeletion = {},
             onDenyDeletion = {},
             onDecideEscalation = { _, _, _ -> },
+            onAppointCr = { _, _, _, _, _ -> },
             onRevokeRole = { _, _ -> },
         )
     }

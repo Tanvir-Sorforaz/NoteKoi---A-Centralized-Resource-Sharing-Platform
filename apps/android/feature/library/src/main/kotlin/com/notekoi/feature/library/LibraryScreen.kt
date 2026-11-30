@@ -100,6 +100,7 @@ fun LibraryScreen(
                     onSelectSemester = viewModel::selectSemester,
                     onSelectTeacherTab = viewModel::setTeacherSubTab,
                     onSelectCourse = viewModel::selectCourse,
+                    onSelectResourceType = viewModel::setFilterType,
                     onOpenFilterSheet = { viewModel.setFilterSheetVisible(true) },
                     onOpenTeacherCourseLinker = { viewModel.setTeacherCourseLinkerVisible(true) },
                     onProfileClick = onProfileClick,
@@ -157,6 +158,7 @@ fun LibraryContent(
     onSelectSemester: (Int) -> Unit,
     onSelectTeacherTab: (TeacherLibrarySubTab) -> Unit,
     onSelectCourse: (SemesterCourseItem) -> Unit,
+    onSelectResourceType: (ResourceType?) -> Unit = {},
     onOpenFilterSheet: () -> Unit,
     onOpenTeacherCourseLinker: () -> Unit,
     onProfileClick: () -> Unit,
@@ -264,6 +266,50 @@ fun LibraryContent(
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             ) {
                 Icon(Icons.Outlined.Tune, contentDescription = "Filter options")
+            }
+        }
+
+        // Guest ResourceType Filter Chips
+        if (isGuest) {
+            val resourceTypes = listOf(
+                null to "All",
+                ResourceType.NOTES to "Notes",
+                ResourceType.SLIDES to "Slides",
+                ResourceType.ASSIGNMENT to "Assignment",
+                ResourceType.QUESTION_BANK to "Question Bank",
+                ResourceType.BOOK to "Book",
+            )
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                resourceTypes.forEach { (type, label) ->
+                    val active = state.selectedType == type
+                    FilterChip(
+                        selected = active,
+                        onClick = { onSelectResourceType(type) },
+                        label = {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        },
+                        leadingIcon = if (active) {
+                            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        } else null,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    )
+                }
             }
         }
 
