@@ -10,6 +10,7 @@ import type {
   BatchStudentsQueryInput,
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
+  ResubmitProfileInput,
   RoleListQueryInput,
   UpdateMeInput,
   UpdateStudentProfileInput,
@@ -216,6 +217,133 @@ export const updateStudentProfile = async (
   });
 
   return buildMe(auth.userId);
+};
+
+/** `PATCH /users/me/resubmit` — resets a `REJECTED` Student or Teacher profile to `PENDING_VERIFICATION`. */
+export const resubmitProfile = async (
+  auth: AuthUser,
+  input: ResubmitProfileInput,
+): Promise<MeResponse> => {
+  const user = await prisma.user.findUnique({
+    where: { id: auth.userId },
+    select: {
+      type: true,
+      studentProfile: {
+        select: {
+          id: true,
+          collegeId: true,
+          departmentId: true,
+          sessionId: true,
+          regNo: true,
+          verificationStatus: true,
+        },
+      },
+      teacherProfile: {
+        select: {
+          id: true,
+          collegeId: true,
+          verificationStatus: true,
+          teacherDepartments: { select: { departmentId: true } },
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    throw AppError.notFound("Account not found", "ACCOUNT_NOT_FOUND");
+  }
+
+  if (user.type === "STUDENT" && user.studentProfile) {
+    const profile = user.studentProfile;
+    if (profile.verificationStatus !== "REJECTED") {
+      throw AppError.conflict("Only rejected profiles can be resubmitted", "PROFILE_NOT_REJECTED");
+    }
+
+    const next = {
+      collegeId: input.collegeId ?? profile.collegeId,
+      departmentId: input.departmentId ?? profile.departmentId,
+      sessionId: input.sessionId ?? profile.sessionId,
+      regNo: input.regNo ?? profile.regNo,
+    };
+
+    await ensureStudentTarget(next, profile.id);
+
+    await prisma.studentProfile.update({
+      where: { id: profile.id },
+      data: {
+        ...next,
+        verificationStatus: "PENDING_VERIFICATION",
+        verifiedAt: null,
+        verifiedById: null,
+        rejectedReason: null,
+        rejectedById: null,
+      },
+    });
+
+    return buildMe(auth.userId);
+  }
+
+  if (user.type === "TEACHER" && user.teacherProfile) {
+    const profile = user.teacherProfile;
+    if (profile.verificationStatus !== "REJECTED") {
+      throw AppError.conflict("Only rejected profiles can be resubmitted", "PROFILE_NOT_REJECTED");
+    }
+
+    const nextCollegeId = input.collegeId ?? profile.collegeId;
+    const nextDepartmentIds =
+      input.departmentIds ?? profile.teacherDepartments.map((row) => row.departmentId);
+
+    const college = await prisma.college.findFirst({
+      where: { id: nextCollegeId, isActive: true },
+      select: { id: true },
+    });
+
+    if (!college) {
+      throw AppError.badRequest("Select an active college", "INVALID_COLLEGE");
+    }
+
+    if (nextDepartmentIds.length === 0) {
+      throw AppError.badRequest("Select at least one department", "INVALID_DEPARTMENT");
+    }
+
+    for (const departmentId of nextDepartmentIds) {
+      const link = await prisma.collegeDepartment.findUnique({
+        where: { unique_college_department: { collegeId: nextCollegeId, departmentId } },
+        select: { department: { select: { isActive: true } } },
+      });
+
+      if (!link || !link.department.isActive) {
+        throw AppError.badRequest("The selected department is not offered by this college", "INVALID_DEPARTMENT");
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.teacherProfile.update({
+        where: { id: profile.id },
+        data: {
+          collegeId: nextCollegeId,
+          verificationStatus: "PENDING_VERIFICATION",
+          verifiedAt: null,
+          verifiedById: null,
+          rejectedReason: null,
+        },
+      });
+
+      if (input.departmentIds) {
+        await tx.teacherDepartment.deleteMany({ where: { teacherProfileId: profile.id } });
+        await tx.teacherDepartment.createMany({
+          data: input.departmentIds.map((departmentId) => ({
+            teacherProfileId: profile.id,
+            departmentId,
+          })),
+        });
+      }
+    });
+
+    return buildMe(auth.userId);
+  }
+
+  throw AppError.notFound("Your account has no verifiable profile", "PROFILE_NOT_FOUND");
 };
 
 /**

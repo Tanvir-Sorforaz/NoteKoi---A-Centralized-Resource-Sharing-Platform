@@ -12,6 +12,16 @@ export const resourceIdParamsSchema = z.object({
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
+const booleanInput = z.preprocess((value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return value;
+}, z.boolean());
+
 /** Multipart repeats the field (`sessionIds=a&sessionIds=b`), JSON clients send an array. */
 const uuidList = z.preprocess((value) => {
   if (value === undefined || value === null || value === "") return undefined;
@@ -52,6 +62,8 @@ export const uploadResourceSchema = z
     tags: tagsInput,
     resourceType: z.enum(RESOURCE_TYPES, "Select a resource type"),
     audience: z.enum(AUDIENCES, "Select an audience").optional(),
+    isProtected: booleanInput.optional(),
+    folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
     courseId: z.uuid("Select a valid course"),
     semesterCourseId: z.preprocess(emptyToUndefined, z.uuid("Select a valid semester course").optional()),
     categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
@@ -83,6 +95,8 @@ export const editResourceMetadataSchema = z
       return tagsInput.parse(value);
     }, z.array(z.string().trim().min(1).max(32)).max(10).optional()),
     resourceType: z.enum(RESOURCE_TYPES).optional(),
+    isProtected: z.boolean().optional(),
+    folderId: z.union([z.uuid("Select a valid folder"), z.null()]).optional(),
     semesterCourseId: z.union([z.uuid(), z.null()]).optional(),
     categoryId: z.union([z.uuid(), z.null()]).optional(),
   })
@@ -197,6 +211,13 @@ export const listOwnResourcesQuerySchema = listResourcesQuerySchema.extend({
     emptyToUndefined,
     z.enum(["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "DELETED"]).optional(),
   ),
+  folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
 });
 
+export const downloadResourceQuerySchema = z.object({
+  versionNo: z.coerce.number().int().min(1).optional(),
+  intent: z.enum(["preview", "offline"]).optional(),
+});
+
+export type DownloadResourceQuery = z.infer<typeof downloadResourceQuerySchema>;
 export type ListOwnResourcesQuery = z.infer<typeof listOwnResourcesQuerySchema>;

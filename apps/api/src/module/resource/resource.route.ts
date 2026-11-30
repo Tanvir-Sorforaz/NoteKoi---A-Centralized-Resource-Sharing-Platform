@@ -11,6 +11,7 @@ import {
   browseFilesQuerySchema,
   browseSemestersQuerySchema,
   changeResourceVisibilitySchema,
+  downloadResourceQuerySchema,
   listOwnResourcesQuerySchema,
   listResourcesQuerySchema,
   editResourceMetadataSchema,
@@ -164,9 +165,16 @@ resourceRouter.get(
 );
 
 resourceRouter.get(
+  "/:id/stats",
+  checkAuth,
+  validateRequest({ params: resourceIdParamsSchema }),
+  controller.getResourceStats,
+);
+
+resourceRouter.get(
   "/:id/download",
   optionalAuth,
-  validateRequest({ params: resourceIdParamsSchema }),
+  validateRequest({ params: resourceIdParamsSchema, query: downloadResourceQuerySchema }),
   controller.downloadResource,
 );
 

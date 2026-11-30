@@ -1,0 +1,894 @@
+package com.notekoi.app;
+
+import android.app.Activity;
+import android.app.Service;
+import android.content.Context;
+import android.view.View;
+import androidx.fragment.app.Fragment;
+import androidx.hilt.work.HiltWorkerFactory;
+import androidx.hilt.work.WorkerAssistedFactory;
+import androidx.hilt.work.WorkerFactoryModule_ProvideFactoryFactory;
+import androidx.lifecycle.SavedStateHandle;
+import androidx.lifecycle.ViewModel;
+import androidx.work.ListenableWorker;
+import androidx.work.WorkerParameters;
+import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import com.notekoi.core.auth.SessionManager;
+import com.notekoi.core.auth.TokenStore;
+import com.notekoi.core.database.DatabaseModule_ProvideDatabaseFactory;
+import com.notekoi.core.database.DatabaseModule_ProvideDownloadedFileDaoFactory;
+import com.notekoi.core.database.DatabaseModule_ProvideReadingProgressDaoFactory;
+import com.notekoi.core.database.DownloadedFileDao;
+import com.notekoi.core.database.NoteKoiDatabase;
+import com.notekoi.core.database.ProtectedFileVault;
+import com.notekoi.core.database.ReadingProgressDao;
+import com.notekoi.core.network.AuthInterceptor;
+import com.notekoi.core.network.NetworkModule_ProvideBaseUrlFactory;
+import com.notekoi.core.network.NetworkModule_ProvideJsonFactory;
+import com.notekoi.core.network.NetworkModule_ProvideNoteKoiApiFactory;
+import com.notekoi.core.network.NetworkModule_ProvideOkHttpClientFactory;
+import com.notekoi.core.network.NetworkModule_ProvideRefreshClientFactory;
+import com.notekoi.core.network.NetworkModule_ProvideRetrofitFactory;
+import com.notekoi.core.network.NoteKoiApi;
+import com.notekoi.core.network.ProtectedClientInterceptor;
+import com.notekoi.core.network.TokenRefreshAuthenticator;
+import com.notekoi.feature.admin.AdminViewModel;
+import com.notekoi.feature.admin.AdminViewModel_HiltModules;
+import com.notekoi.feature.auth.AuthViewModel;
+import com.notekoi.feature.auth.AuthViewModel_HiltModules;
+import com.notekoi.feature.home.HomeViewModel;
+import com.notekoi.feature.home.HomeViewModel_HiltModules;
+import com.notekoi.feature.inbox.InboxViewModel;
+import com.notekoi.feature.inbox.InboxViewModel_HiltModules;
+import com.notekoi.feature.library.LibraryViewModel;
+import com.notekoi.feature.library.LibraryViewModel_HiltModules;
+import com.notekoi.feature.myspace.MySpaceViewModel;
+import com.notekoi.feature.myspace.MySpaceViewModel_HiltModules;
+import com.notekoi.feature.resource.ResourceDetailViewModel;
+import com.notekoi.feature.resource.ResourceDetailViewModel_HiltModules;
+import com.notekoi.feature.review.ReviewViewModel;
+import com.notekoi.feature.review.ReviewViewModel_HiltModules;
+import com.notekoi.feature.upload.UploadViewModel;
+import com.notekoi.feature.upload.UploadViewModel_HiltModules;
+import com.notekoi.feature.upload.UploadWorker;
+import com.notekoi.feature.upload.UploadWorker_AssistedFactory;
+import dagger.hilt.android.ActivityRetainedLifecycle;
+import dagger.hilt.android.ViewModelLifecycle;
+import dagger.hilt.android.internal.builders.ActivityComponentBuilder;
+import dagger.hilt.android.internal.builders.ActivityRetainedComponentBuilder;
+import dagger.hilt.android.internal.builders.FragmentComponentBuilder;
+import dagger.hilt.android.internal.builders.ServiceComponentBuilder;
+import dagger.hilt.android.internal.builders.ViewComponentBuilder;
+import dagger.hilt.android.internal.builders.ViewModelComponentBuilder;
+import dagger.hilt.android.internal.builders.ViewWithFragmentComponentBuilder;
+import dagger.hilt.android.internal.lifecycle.DefaultViewModelFactories;
+import dagger.hilt.android.internal.lifecycle.DefaultViewModelFactories_InternalFactoryFactory_Factory;
+import dagger.hilt.android.internal.managers.ActivityRetainedComponentManager_LifecycleModule_ProvideActivityRetainedLifecycleFactory;
+import dagger.hilt.android.internal.managers.SavedStateHandleHolder;
+import dagger.hilt.android.internal.modules.ApplicationContextModule;
+import dagger.hilt.android.internal.modules.ApplicationContextModule_ProvideContextFactory;
+import dagger.internal.DaggerGenerated;
+import dagger.internal.DoubleCheck;
+import dagger.internal.IdentifierNameString;
+import dagger.internal.KeepFieldType;
+import dagger.internal.LazyClassKeyMap;
+import dagger.internal.MapBuilder;
+import dagger.internal.Preconditions;
+import dagger.internal.Provider;
+import dagger.internal.SingleCheck;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import javax.annotation.processing.Generated;
+import kotlinx.serialization.json.Json;
+import okhttp3.OkHttpClient;
+import retrofit2.Retrofit;
+
+@DaggerGenerated
+@Generated(
+    value = "dagger.internal.codegen.ComponentProcessor",
+    comments = "https://dagger.dev"
+)
+@SuppressWarnings({
+    "unchecked",
+    "rawtypes",
+    "KotlinInternal",
+    "KotlinInternalInJava",
+    "cast",
+    "deprecation"
+})
+public final class DaggerNoteKoiApplication_HiltComponents_SingletonC {
+  private DaggerNoteKoiApplication_HiltComponents_SingletonC() {
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static final class Builder {
+    private ApplicationContextModule applicationContextModule;
+
+    private Builder() {
+    }
+
+    public Builder applicationContextModule(ApplicationContextModule applicationContextModule) {
+      this.applicationContextModule = Preconditions.checkNotNull(applicationContextModule);
+      return this;
+    }
+
+    public NoteKoiApplication_HiltComponents.SingletonC build() {
+      Preconditions.checkBuilderRequirement(applicationContextModule, ApplicationContextModule.class);
+      return new SingletonCImpl(applicationContextModule);
+    }
+  }
+
+  private static final class ActivityRetainedCBuilder implements NoteKoiApplication_HiltComponents.ActivityRetainedC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private SavedStateHandleHolder savedStateHandleHolder;
+
+    private ActivityRetainedCBuilder(SingletonCImpl singletonCImpl) {
+      this.singletonCImpl = singletonCImpl;
+    }
+
+    @Override
+    public ActivityRetainedCBuilder savedStateHandleHolder(
+        SavedStateHandleHolder savedStateHandleHolder) {
+      this.savedStateHandleHolder = Preconditions.checkNotNull(savedStateHandleHolder);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ActivityRetainedC build() {
+      Preconditions.checkBuilderRequirement(savedStateHandleHolder, SavedStateHandleHolder.class);
+      return new ActivityRetainedCImpl(singletonCImpl, savedStateHandleHolder);
+    }
+  }
+
+  private static final class ActivityCBuilder implements NoteKoiApplication_HiltComponents.ActivityC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private Activity activity;
+
+    private ActivityCBuilder(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+    }
+
+    @Override
+    public ActivityCBuilder activity(Activity activity) {
+      this.activity = Preconditions.checkNotNull(activity);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ActivityC build() {
+      Preconditions.checkBuilderRequirement(activity, Activity.class);
+      return new ActivityCImpl(singletonCImpl, activityRetainedCImpl, activity);
+    }
+  }
+
+  private static final class FragmentCBuilder implements NoteKoiApplication_HiltComponents.FragmentC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private Fragment fragment;
+
+    private FragmentCBuilder(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, ActivityCImpl activityCImpl) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+    }
+
+    @Override
+    public FragmentCBuilder fragment(Fragment fragment) {
+      this.fragment = Preconditions.checkNotNull(fragment);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.FragmentC build() {
+      Preconditions.checkBuilderRequirement(fragment, Fragment.class);
+      return new FragmentCImpl(singletonCImpl, activityRetainedCImpl, activityCImpl, fragment);
+    }
+  }
+
+  private static final class ViewWithFragmentCBuilder implements NoteKoiApplication_HiltComponents.ViewWithFragmentC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private final FragmentCImpl fragmentCImpl;
+
+    private View view;
+
+    private ViewWithFragmentCBuilder(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, ActivityCImpl activityCImpl,
+        FragmentCImpl fragmentCImpl) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+      this.fragmentCImpl = fragmentCImpl;
+    }
+
+    @Override
+    public ViewWithFragmentCBuilder view(View view) {
+      this.view = Preconditions.checkNotNull(view);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ViewWithFragmentC build() {
+      Preconditions.checkBuilderRequirement(view, View.class);
+      return new ViewWithFragmentCImpl(singletonCImpl, activityRetainedCImpl, activityCImpl, fragmentCImpl, view);
+    }
+  }
+
+  private static final class ViewCBuilder implements NoteKoiApplication_HiltComponents.ViewC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private View view;
+
+    private ViewCBuilder(SingletonCImpl singletonCImpl, ActivityRetainedCImpl activityRetainedCImpl,
+        ActivityCImpl activityCImpl) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+    }
+
+    @Override
+    public ViewCBuilder view(View view) {
+      this.view = Preconditions.checkNotNull(view);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ViewC build() {
+      Preconditions.checkBuilderRequirement(view, View.class);
+      return new ViewCImpl(singletonCImpl, activityRetainedCImpl, activityCImpl, view);
+    }
+  }
+
+  private static final class ViewModelCBuilder implements NoteKoiApplication_HiltComponents.ViewModelC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private SavedStateHandle savedStateHandle;
+
+    private ViewModelLifecycle viewModelLifecycle;
+
+    private ViewModelCBuilder(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+    }
+
+    @Override
+    public ViewModelCBuilder savedStateHandle(SavedStateHandle handle) {
+      this.savedStateHandle = Preconditions.checkNotNull(handle);
+      return this;
+    }
+
+    @Override
+    public ViewModelCBuilder viewModelLifecycle(ViewModelLifecycle viewModelLifecycle) {
+      this.viewModelLifecycle = Preconditions.checkNotNull(viewModelLifecycle);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ViewModelC build() {
+      Preconditions.checkBuilderRequirement(savedStateHandle, SavedStateHandle.class);
+      Preconditions.checkBuilderRequirement(viewModelLifecycle, ViewModelLifecycle.class);
+      return new ViewModelCImpl(singletonCImpl, activityRetainedCImpl, savedStateHandle, viewModelLifecycle);
+    }
+  }
+
+  private static final class ServiceCBuilder implements NoteKoiApplication_HiltComponents.ServiceC.Builder {
+    private final SingletonCImpl singletonCImpl;
+
+    private Service service;
+
+    private ServiceCBuilder(SingletonCImpl singletonCImpl) {
+      this.singletonCImpl = singletonCImpl;
+    }
+
+    @Override
+    public ServiceCBuilder service(Service service) {
+      this.service = Preconditions.checkNotNull(service);
+      return this;
+    }
+
+    @Override
+    public NoteKoiApplication_HiltComponents.ServiceC build() {
+      Preconditions.checkBuilderRequirement(service, Service.class);
+      return new ServiceCImpl(singletonCImpl, service);
+    }
+  }
+
+  private static final class ViewWithFragmentCImpl extends NoteKoiApplication_HiltComponents.ViewWithFragmentC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private final FragmentCImpl fragmentCImpl;
+
+    private final ViewWithFragmentCImpl viewWithFragmentCImpl = this;
+
+    private ViewWithFragmentCImpl(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, ActivityCImpl activityCImpl,
+        FragmentCImpl fragmentCImpl, View viewParam) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+      this.fragmentCImpl = fragmentCImpl;
+
+
+    }
+  }
+
+  private static final class FragmentCImpl extends NoteKoiApplication_HiltComponents.FragmentC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private final FragmentCImpl fragmentCImpl = this;
+
+    private FragmentCImpl(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, ActivityCImpl activityCImpl,
+        Fragment fragmentParam) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+
+
+    }
+
+    @Override
+    public DefaultViewModelFactories.InternalFactoryFactory getHiltInternalFactoryFactory() {
+      return activityCImpl.getHiltInternalFactoryFactory();
+    }
+
+    @Override
+    public ViewWithFragmentComponentBuilder viewWithFragmentComponentBuilder() {
+      return new ViewWithFragmentCBuilder(singletonCImpl, activityRetainedCImpl, activityCImpl, fragmentCImpl);
+    }
+  }
+
+  private static final class ViewCImpl extends NoteKoiApplication_HiltComponents.ViewC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl;
+
+    private final ViewCImpl viewCImpl = this;
+
+    private ViewCImpl(SingletonCImpl singletonCImpl, ActivityRetainedCImpl activityRetainedCImpl,
+        ActivityCImpl activityCImpl, View viewParam) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+      this.activityCImpl = activityCImpl;
+
+
+    }
+  }
+
+  private static final class ActivityCImpl extends NoteKoiApplication_HiltComponents.ActivityC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ActivityCImpl activityCImpl = this;
+
+    private ActivityCImpl(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, Activity activityParam) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+
+
+    }
+
+    @Override
+    public void injectMainActivity(MainActivity arg0) {
+      injectMainActivity2(arg0);
+    }
+
+    @Override
+    public DefaultViewModelFactories.InternalFactoryFactory getHiltInternalFactoryFactory() {
+      return DefaultViewModelFactories_InternalFactoryFactory_Factory.newInstance(getViewModelKeys(), new ViewModelCBuilder(singletonCImpl, activityRetainedCImpl));
+    }
+
+    @Override
+    public Map<Class<?>, Boolean> getViewModelKeys() {
+      return LazyClassKeyMap.<Boolean>of(MapBuilder.<String, Boolean>newMapBuilder(9).put(LazyClassKeyProvider.com_notekoi_feature_admin_AdminViewModel, AdminViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_auth_AuthViewModel, AuthViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_home_HomeViewModel, HomeViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_inbox_InboxViewModel, InboxViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_library_LibraryViewModel, LibraryViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_myspace_MySpaceViewModel, MySpaceViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_resource_ResourceDetailViewModel, ResourceDetailViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_review_ReviewViewModel, ReviewViewModel_HiltModules.KeyModule.provide()).put(LazyClassKeyProvider.com_notekoi_feature_upload_UploadViewModel, UploadViewModel_HiltModules.KeyModule.provide()).build());
+    }
+
+    @Override
+    public ViewModelComponentBuilder getViewModelComponentBuilder() {
+      return new ViewModelCBuilder(singletonCImpl, activityRetainedCImpl);
+    }
+
+    @Override
+    public FragmentComponentBuilder fragmentComponentBuilder() {
+      return new FragmentCBuilder(singletonCImpl, activityRetainedCImpl, activityCImpl);
+    }
+
+    @Override
+    public ViewComponentBuilder viewComponentBuilder() {
+      return new ViewCBuilder(singletonCImpl, activityRetainedCImpl, activityCImpl);
+    }
+
+    @CanIgnoreReturnValue
+    private MainActivity injectMainActivity2(MainActivity instance) {
+      MainActivity_MembersInjector.injectSessionManager(instance, singletonCImpl.sessionManagerProvider.get());
+      MainActivity_MembersInjector.injectApi(instance, singletonCImpl.provideNoteKoiApiProvider.get());
+      MainActivity_MembersInjector.injectDownloadedFileDao(instance, singletonCImpl.downloadedFileDao());
+      return instance;
+    }
+
+    @IdentifierNameString
+    private static final class LazyClassKeyProvider {
+      static String com_notekoi_feature_library_LibraryViewModel = "com.notekoi.feature.library.LibraryViewModel";
+
+      static String com_notekoi_feature_inbox_InboxViewModel = "com.notekoi.feature.inbox.InboxViewModel";
+
+      static String com_notekoi_feature_upload_UploadViewModel = "com.notekoi.feature.upload.UploadViewModel";
+
+      static String com_notekoi_feature_home_HomeViewModel = "com.notekoi.feature.home.HomeViewModel";
+
+      static String com_notekoi_feature_review_ReviewViewModel = "com.notekoi.feature.review.ReviewViewModel";
+
+      static String com_notekoi_feature_admin_AdminViewModel = "com.notekoi.feature.admin.AdminViewModel";
+
+      static String com_notekoi_feature_resource_ResourceDetailViewModel = "com.notekoi.feature.resource.ResourceDetailViewModel";
+
+      static String com_notekoi_feature_auth_AuthViewModel = "com.notekoi.feature.auth.AuthViewModel";
+
+      static String com_notekoi_feature_myspace_MySpaceViewModel = "com.notekoi.feature.myspace.MySpaceViewModel";
+
+      @KeepFieldType
+      LibraryViewModel com_notekoi_feature_library_LibraryViewModel2;
+
+      @KeepFieldType
+      InboxViewModel com_notekoi_feature_inbox_InboxViewModel2;
+
+      @KeepFieldType
+      UploadViewModel com_notekoi_feature_upload_UploadViewModel2;
+
+      @KeepFieldType
+      HomeViewModel com_notekoi_feature_home_HomeViewModel2;
+
+      @KeepFieldType
+      ReviewViewModel com_notekoi_feature_review_ReviewViewModel2;
+
+      @KeepFieldType
+      AdminViewModel com_notekoi_feature_admin_AdminViewModel2;
+
+      @KeepFieldType
+      ResourceDetailViewModel com_notekoi_feature_resource_ResourceDetailViewModel2;
+
+      @KeepFieldType
+      AuthViewModel com_notekoi_feature_auth_AuthViewModel2;
+
+      @KeepFieldType
+      MySpaceViewModel com_notekoi_feature_myspace_MySpaceViewModel2;
+    }
+  }
+
+  private static final class ViewModelCImpl extends NoteKoiApplication_HiltComponents.ViewModelC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl;
+
+    private final ViewModelCImpl viewModelCImpl = this;
+
+    private Provider<AdminViewModel> adminViewModelProvider;
+
+    private Provider<AuthViewModel> authViewModelProvider;
+
+    private Provider<HomeViewModel> homeViewModelProvider;
+
+    private Provider<InboxViewModel> inboxViewModelProvider;
+
+    private Provider<LibraryViewModel> libraryViewModelProvider;
+
+    private Provider<MySpaceViewModel> mySpaceViewModelProvider;
+
+    private Provider<ResourceDetailViewModel> resourceDetailViewModelProvider;
+
+    private Provider<ReviewViewModel> reviewViewModelProvider;
+
+    private Provider<UploadViewModel> uploadViewModelProvider;
+
+    private ViewModelCImpl(SingletonCImpl singletonCImpl,
+        ActivityRetainedCImpl activityRetainedCImpl, SavedStateHandle savedStateHandleParam,
+        ViewModelLifecycle viewModelLifecycleParam) {
+      this.singletonCImpl = singletonCImpl;
+      this.activityRetainedCImpl = activityRetainedCImpl;
+
+      initialize(savedStateHandleParam, viewModelLifecycleParam);
+
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initialize(final SavedStateHandle savedStateHandleParam,
+        final ViewModelLifecycle viewModelLifecycleParam) {
+      this.adminViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 0);
+      this.authViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 1);
+      this.homeViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 2);
+      this.inboxViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 3);
+      this.libraryViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 4);
+      this.mySpaceViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 5);
+      this.resourceDetailViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 6);
+      this.reviewViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 7);
+      this.uploadViewModelProvider = new SwitchingProvider<>(singletonCImpl, activityRetainedCImpl, viewModelCImpl, 8);
+    }
+
+    @Override
+    public Map<Class<?>, javax.inject.Provider<ViewModel>> getHiltViewModelMap() {
+      return LazyClassKeyMap.<javax.inject.Provider<ViewModel>>of(MapBuilder.<String, javax.inject.Provider<ViewModel>>newMapBuilder(9).put(LazyClassKeyProvider.com_notekoi_feature_admin_AdminViewModel, ((Provider) adminViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_auth_AuthViewModel, ((Provider) authViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_home_HomeViewModel, ((Provider) homeViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_inbox_InboxViewModel, ((Provider) inboxViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_library_LibraryViewModel, ((Provider) libraryViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_myspace_MySpaceViewModel, ((Provider) mySpaceViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_resource_ResourceDetailViewModel, ((Provider) resourceDetailViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_review_ReviewViewModel, ((Provider) reviewViewModelProvider)).put(LazyClassKeyProvider.com_notekoi_feature_upload_UploadViewModel, ((Provider) uploadViewModelProvider)).build());
+    }
+
+    @Override
+    public Map<Class<?>, Object> getHiltViewModelAssistedMap() {
+      return Collections.<Class<?>, Object>emptyMap();
+    }
+
+    @IdentifierNameString
+    private static final class LazyClassKeyProvider {
+      static String com_notekoi_feature_myspace_MySpaceViewModel = "com.notekoi.feature.myspace.MySpaceViewModel";
+
+      static String com_notekoi_feature_review_ReviewViewModel = "com.notekoi.feature.review.ReviewViewModel";
+
+      static String com_notekoi_feature_resource_ResourceDetailViewModel = "com.notekoi.feature.resource.ResourceDetailViewModel";
+
+      static String com_notekoi_feature_auth_AuthViewModel = "com.notekoi.feature.auth.AuthViewModel";
+
+      static String com_notekoi_feature_home_HomeViewModel = "com.notekoi.feature.home.HomeViewModel";
+
+      static String com_notekoi_feature_library_LibraryViewModel = "com.notekoi.feature.library.LibraryViewModel";
+
+      static String com_notekoi_feature_admin_AdminViewModel = "com.notekoi.feature.admin.AdminViewModel";
+
+      static String com_notekoi_feature_inbox_InboxViewModel = "com.notekoi.feature.inbox.InboxViewModel";
+
+      static String com_notekoi_feature_upload_UploadViewModel = "com.notekoi.feature.upload.UploadViewModel";
+
+      @KeepFieldType
+      MySpaceViewModel com_notekoi_feature_myspace_MySpaceViewModel2;
+
+      @KeepFieldType
+      ReviewViewModel com_notekoi_feature_review_ReviewViewModel2;
+
+      @KeepFieldType
+      ResourceDetailViewModel com_notekoi_feature_resource_ResourceDetailViewModel2;
+
+      @KeepFieldType
+      AuthViewModel com_notekoi_feature_auth_AuthViewModel2;
+
+      @KeepFieldType
+      HomeViewModel com_notekoi_feature_home_HomeViewModel2;
+
+      @KeepFieldType
+      LibraryViewModel com_notekoi_feature_library_LibraryViewModel2;
+
+      @KeepFieldType
+      AdminViewModel com_notekoi_feature_admin_AdminViewModel2;
+
+      @KeepFieldType
+      InboxViewModel com_notekoi_feature_inbox_InboxViewModel2;
+
+      @KeepFieldType
+      UploadViewModel com_notekoi_feature_upload_UploadViewModel2;
+    }
+
+    private static final class SwitchingProvider<T> implements Provider<T> {
+      private final SingletonCImpl singletonCImpl;
+
+      private final ActivityRetainedCImpl activityRetainedCImpl;
+
+      private final ViewModelCImpl viewModelCImpl;
+
+      private final int id;
+
+      SwitchingProvider(SingletonCImpl singletonCImpl, ActivityRetainedCImpl activityRetainedCImpl,
+          ViewModelCImpl viewModelCImpl, int id) {
+        this.singletonCImpl = singletonCImpl;
+        this.activityRetainedCImpl = activityRetainedCImpl;
+        this.viewModelCImpl = viewModelCImpl;
+        this.id = id;
+      }
+
+      @SuppressWarnings("unchecked")
+      @Override
+      public T get() {
+        switch (id) {
+          case 0: // com.notekoi.feature.admin.AdminViewModel 
+          return (T) new AdminViewModel(singletonCImpl.provideNoteKoiApiProvider.get());
+
+          case 1: // com.notekoi.feature.auth.AuthViewModel 
+          return (T) new AuthViewModel(singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.sessionManagerProvider.get());
+
+          case 2: // com.notekoi.feature.home.HomeViewModel 
+          return (T) new HomeViewModel(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule), singletonCImpl.sessionManagerProvider.get(), singletonCImpl.readingProgressDao());
+
+          case 3: // com.notekoi.feature.inbox.InboxViewModel 
+          return (T) new InboxViewModel(singletonCImpl.provideNoteKoiApiProvider.get());
+
+          case 4: // com.notekoi.feature.library.LibraryViewModel 
+          return (T) new LibraryViewModel(singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.sessionManagerProvider.get());
+
+          case 5: // com.notekoi.feature.myspace.MySpaceViewModel 
+          return (T) new MySpaceViewModel(singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.downloadedFileDao(), singletonCImpl.sessionManagerProvider.get());
+
+          case 6: // com.notekoi.feature.resource.ResourceDetailViewModel 
+          return (T) new ResourceDetailViewModel(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule), singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.sessionManagerProvider.get(), singletonCImpl.downloadedFileDao(), singletonCImpl.readingProgressDao(), singletonCImpl.protectedFileVaultProvider.get());
+
+          case 7: // com.notekoi.feature.review.ReviewViewModel 
+          return (T) new ReviewViewModel(singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.sessionManagerProvider.get());
+
+          case 8: // com.notekoi.feature.upload.UploadViewModel 
+          return (T) new UploadViewModel(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule), singletonCImpl.provideNoteKoiApiProvider.get(), singletonCImpl.sessionManagerProvider.get());
+
+          default: throw new AssertionError(id);
+        }
+      }
+    }
+  }
+
+  private static final class ActivityRetainedCImpl extends NoteKoiApplication_HiltComponents.ActivityRetainedC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ActivityRetainedCImpl activityRetainedCImpl = this;
+
+    private Provider<ActivityRetainedLifecycle> provideActivityRetainedLifecycleProvider;
+
+    private ActivityRetainedCImpl(SingletonCImpl singletonCImpl,
+        SavedStateHandleHolder savedStateHandleHolderParam) {
+      this.singletonCImpl = singletonCImpl;
+
+      initialize(savedStateHandleHolderParam);
+
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initialize(final SavedStateHandleHolder savedStateHandleHolderParam) {
+      this.provideActivityRetainedLifecycleProvider = DoubleCheck.provider(new SwitchingProvider<ActivityRetainedLifecycle>(singletonCImpl, activityRetainedCImpl, 0));
+    }
+
+    @Override
+    public ActivityComponentBuilder activityComponentBuilder() {
+      return new ActivityCBuilder(singletonCImpl, activityRetainedCImpl);
+    }
+
+    @Override
+    public ActivityRetainedLifecycle getActivityRetainedLifecycle() {
+      return provideActivityRetainedLifecycleProvider.get();
+    }
+
+    private static final class SwitchingProvider<T> implements Provider<T> {
+      private final SingletonCImpl singletonCImpl;
+
+      private final ActivityRetainedCImpl activityRetainedCImpl;
+
+      private final int id;
+
+      SwitchingProvider(SingletonCImpl singletonCImpl, ActivityRetainedCImpl activityRetainedCImpl,
+          int id) {
+        this.singletonCImpl = singletonCImpl;
+        this.activityRetainedCImpl = activityRetainedCImpl;
+        this.id = id;
+      }
+
+      @SuppressWarnings("unchecked")
+      @Override
+      public T get() {
+        switch (id) {
+          case 0: // dagger.hilt.android.ActivityRetainedLifecycle 
+          return (T) ActivityRetainedComponentManager_LifecycleModule_ProvideActivityRetainedLifecycleFactory.provideActivityRetainedLifecycle();
+
+          default: throw new AssertionError(id);
+        }
+      }
+    }
+  }
+
+  private static final class ServiceCImpl extends NoteKoiApplication_HiltComponents.ServiceC {
+    private final SingletonCImpl singletonCImpl;
+
+    private final ServiceCImpl serviceCImpl = this;
+
+    private ServiceCImpl(SingletonCImpl singletonCImpl, Service serviceParam) {
+      this.singletonCImpl = singletonCImpl;
+
+
+    }
+  }
+
+  private static final class SingletonCImpl extends NoteKoiApplication_HiltComponents.SingletonC {
+    private final ApplicationContextModule applicationContextModule;
+
+    private final SingletonCImpl singletonCImpl = this;
+
+    private Provider<String> provideBaseUrlProvider;
+
+    private Provider<TokenStore> tokenStoreProvider;
+
+    private Provider<AuthInterceptor> authInterceptorProvider;
+
+    private Provider<ProtectedClientInterceptor> protectedClientInterceptorProvider;
+
+    private Provider<SessionManager> sessionManagerProvider;
+
+    private Provider<OkHttpClient> provideRefreshClientProvider;
+
+    private Provider<TokenRefreshAuthenticator> tokenRefreshAuthenticatorProvider;
+
+    private Provider<OkHttpClient> provideOkHttpClientProvider;
+
+    private Provider<Json> provideJsonProvider;
+
+    private Provider<Retrofit> provideRetrofitProvider;
+
+    private Provider<NoteKoiApi> provideNoteKoiApiProvider;
+
+    private Provider<UploadWorker_AssistedFactory> uploadWorker_AssistedFactoryProvider;
+
+    private Provider<NoteKoiDatabase> provideDatabaseProvider;
+
+    private Provider<ProtectedFileVault> protectedFileVaultProvider;
+
+    private SingletonCImpl(ApplicationContextModule applicationContextModuleParam) {
+      this.applicationContextModule = applicationContextModuleParam;
+      initialize(applicationContextModuleParam);
+
+    }
+
+    private Map<String, javax.inject.Provider<WorkerAssistedFactory<? extends ListenableWorker>>> mapOfStringAndProviderOfWorkerAssistedFactoryOf(
+        ) {
+      return Collections.<String, javax.inject.Provider<WorkerAssistedFactory<? extends ListenableWorker>>>singletonMap("com.notekoi.feature.upload.UploadWorker", ((Provider) uploadWorker_AssistedFactoryProvider));
+    }
+
+    private HiltWorkerFactory hiltWorkerFactory() {
+      return WorkerFactoryModule_ProvideFactoryFactory.provideFactory(mapOfStringAndProviderOfWorkerAssistedFactoryOf());
+    }
+
+    private DownloadedFileDao downloadedFileDao() {
+      return DatabaseModule_ProvideDownloadedFileDaoFactory.provideDownloadedFileDao(provideDatabaseProvider.get());
+    }
+
+    private ReadingProgressDao readingProgressDao() {
+      return DatabaseModule_ProvideReadingProgressDaoFactory.provideReadingProgressDao(provideDatabaseProvider.get());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initialize(final ApplicationContextModule applicationContextModuleParam) {
+      this.provideBaseUrlProvider = DoubleCheck.provider(new SwitchingProvider<String>(singletonCImpl, 3));
+      this.tokenStoreProvider = DoubleCheck.provider(new SwitchingProvider<TokenStore>(singletonCImpl, 6));
+      this.authInterceptorProvider = DoubleCheck.provider(new SwitchingProvider<AuthInterceptor>(singletonCImpl, 5));
+      this.protectedClientInterceptorProvider = DoubleCheck.provider(new SwitchingProvider<ProtectedClientInterceptor>(singletonCImpl, 7));
+      this.sessionManagerProvider = DoubleCheck.provider(new SwitchingProvider<SessionManager>(singletonCImpl, 9));
+      this.provideRefreshClientProvider = DoubleCheck.provider(new SwitchingProvider<OkHttpClient>(singletonCImpl, 10));
+      this.tokenRefreshAuthenticatorProvider = DoubleCheck.provider(new SwitchingProvider<TokenRefreshAuthenticator>(singletonCImpl, 8));
+      this.provideOkHttpClientProvider = DoubleCheck.provider(new SwitchingProvider<OkHttpClient>(singletonCImpl, 4));
+      this.provideJsonProvider = DoubleCheck.provider(new SwitchingProvider<Json>(singletonCImpl, 11));
+      this.provideRetrofitProvider = DoubleCheck.provider(new SwitchingProvider<Retrofit>(singletonCImpl, 2));
+      this.provideNoteKoiApiProvider = DoubleCheck.provider(new SwitchingProvider<NoteKoiApi>(singletonCImpl, 1));
+      this.uploadWorker_AssistedFactoryProvider = SingleCheck.provider(new SwitchingProvider<UploadWorker_AssistedFactory>(singletonCImpl, 0));
+      this.provideDatabaseProvider = DoubleCheck.provider(new SwitchingProvider<NoteKoiDatabase>(singletonCImpl, 13));
+      this.protectedFileVaultProvider = DoubleCheck.provider(new SwitchingProvider<ProtectedFileVault>(singletonCImpl, 12));
+    }
+
+    @Override
+    public void injectNoteKoiApplication(NoteKoiApplication arg0) {
+      injectNoteKoiApplication2(arg0);
+    }
+
+    @Override
+    public Set<Boolean> getDisableFragmentGetContextFix() {
+      return Collections.<Boolean>emptySet();
+    }
+
+    @Override
+    public ActivityRetainedComponentBuilder retainedComponentBuilder() {
+      return new ActivityRetainedCBuilder(singletonCImpl);
+    }
+
+    @Override
+    public ServiceComponentBuilder serviceComponentBuilder() {
+      return new ServiceCBuilder(singletonCImpl);
+    }
+
+    @CanIgnoreReturnValue
+    private NoteKoiApplication injectNoteKoiApplication2(NoteKoiApplication instance) {
+      NoteKoiApplication_MembersInjector.injectWorkerFactory(instance, hiltWorkerFactory());
+      NoteKoiApplication_MembersInjector.injectSessionManager(instance, sessionManagerProvider.get());
+      NoteKoiApplication_MembersInjector.injectProtectedFileVault(instance, protectedFileVaultProvider.get());
+      return instance;
+    }
+
+    private static final class SwitchingProvider<T> implements Provider<T> {
+      private final SingletonCImpl singletonCImpl;
+
+      private final int id;
+
+      SwitchingProvider(SingletonCImpl singletonCImpl, int id) {
+        this.singletonCImpl = singletonCImpl;
+        this.id = id;
+      }
+
+      @SuppressWarnings("unchecked")
+      @Override
+      public T get() {
+        switch (id) {
+          case 0: // com.notekoi.feature.upload.UploadWorker_AssistedFactory 
+          return (T) new UploadWorker_AssistedFactory() {
+            @Override
+            public UploadWorker create(Context appContext, WorkerParameters workerParams) {
+              return new UploadWorker(appContext, workerParams, singletonCImpl.provideNoteKoiApiProvider.get());
+            }
+          };
+
+          case 1: // com.notekoi.core.network.NoteKoiApi 
+          return (T) NetworkModule_ProvideNoteKoiApiFactory.provideNoteKoiApi(singletonCImpl.provideRetrofitProvider.get());
+
+          case 2: // retrofit2.Retrofit 
+          return (T) NetworkModule_ProvideRetrofitFactory.provideRetrofit(singletonCImpl.provideBaseUrlProvider.get(), singletonCImpl.provideOkHttpClientProvider.get(), singletonCImpl.provideJsonProvider.get());
+
+          case 3: // @javax.inject.Named("baseUrl") java.lang.String 
+          return (T) NetworkModule_ProvideBaseUrlFactory.provideBaseUrl();
+
+          case 4: // okhttp3.OkHttpClient 
+          return (T) NetworkModule_ProvideOkHttpClientFactory.provideOkHttpClient(singletonCImpl.authInterceptorProvider.get(), singletonCImpl.protectedClientInterceptorProvider.get(), singletonCImpl.tokenRefreshAuthenticatorProvider.get());
+
+          case 5: // com.notekoi.core.network.AuthInterceptor 
+          return (T) new AuthInterceptor(singletonCImpl.tokenStoreProvider.get());
+
+          case 6: // com.notekoi.core.auth.TokenStore 
+          return (T) new TokenStore(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
+
+          case 7: // com.notekoi.core.network.ProtectedClientInterceptor 
+          return (T) new ProtectedClientInterceptor();
+
+          case 8: // com.notekoi.core.network.TokenRefreshAuthenticator 
+          return (T) new TokenRefreshAuthenticator(singletonCImpl.tokenStoreProvider.get(), singletonCImpl.sessionManagerProvider.get(), singletonCImpl.provideBaseUrlProvider.get(), singletonCImpl.provideRefreshClientProvider.get());
+
+          case 9: // com.notekoi.core.auth.SessionManager 
+          return (T) new SessionManager(singletonCImpl.tokenStoreProvider.get());
+
+          case 10: // @javax.inject.Named("refreshClient") okhttp3.OkHttpClient 
+          return (T) NetworkModule_ProvideRefreshClientFactory.provideRefreshClient();
+
+          case 11: // kotlinx.serialization.json.Json 
+          return (T) NetworkModule_ProvideJsonFactory.provideJson();
+
+          case 12: // com.notekoi.core.database.ProtectedFileVault 
+          return (T) new ProtectedFileVault(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule), singletonCImpl.downloadedFileDao(), singletonCImpl.readingProgressDao());
+
+          case 13: // com.notekoi.core.database.NoteKoiDatabase 
+          return (T) DatabaseModule_ProvideDatabaseFactory.provideDatabase(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
+
+          default: throw new AssertionError(id);
+        }
+      }
+    }
+  }
+}

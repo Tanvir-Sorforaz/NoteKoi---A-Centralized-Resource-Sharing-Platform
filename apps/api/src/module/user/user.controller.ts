@@ -10,6 +10,7 @@ import type {
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
   RejectVerificationInput,
+  ResubmitProfileInput,
   RevokeRoleInput,
   RoleListQueryInput,
   UpdateMeInput,
@@ -42,6 +43,14 @@ export const updateStudentProfile: RequestHandler = async (req, res) => {
   const me = await userService.updateStudentProfile(requireAuth(req), body);
 
   sendResponse(res, { message: "Student profile updated", data: me });
+};
+
+/** PATCH /api/v1/users/me/resubmit */
+export const resubmitProfile: RequestHandler = async (req, res) => {
+  const { body } = getValidated<ResubmitProfileInput>(res);
+  const me = await userService.resubmitProfile(requireAuth(req), body);
+
+  sendResponse(res, { message: "Profile resubmitted for verification", data: me });
 };
 
 /** GET /api/v1/users/verification/students */

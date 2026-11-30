@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="com.notekoi.app.NoteKoiAppShellTest" tests="1" failures="0" errors="0" skipped="0" time="145.613" timestamp="2026-11-29T16:55:16" hostname="localhost">
+  <properties>
+    <property name="device" value="Redmi Note 8 - 11" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="crSession_showsReviewTabAndUploadFabWhenOnline" classname="com.notekoi.app.NoteKoiAppShellTest" time="-1.795971171007E9" />
+</testsuite>

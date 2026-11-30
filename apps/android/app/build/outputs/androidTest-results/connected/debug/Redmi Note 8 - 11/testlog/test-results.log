@@ -1,0 +1,11 @@
+INSTRUMENTATION_STATUS: class=com.notekoi.app.NoteKoiAppShellTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=5
+INSTRUMENTATION_STATUS: stream=
+com.notekoi.app.NoteKoiAppShellTest:
+INSTRUMENTATION_STATUS: test=crSession_showsReviewTabAndUploadFabWhenOnline
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+

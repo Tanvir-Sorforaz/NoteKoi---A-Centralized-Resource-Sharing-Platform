@@ -10,6 +10,7 @@ import {
   peopleListQuerySchema,
   profileIdParamsSchema,
   rejectVerificationSchema,
+  resubmitProfileSchema,
   revokeRoleSchema,
   roleIdParamsSchema,
   roleListQuerySchema,
@@ -38,6 +39,11 @@ userRouter.patch(
   "/me/student-profile",
   validateRequest({ body: updateStudentProfileSchema }),
   controller.updateStudentProfile,
+);
+userRouter.patch(
+  "/me/resubmit",
+  validateRequest({ body: resubmitProfileSchema }),
+  controller.resubmitProfile,
 );
 
 userRouter.get(

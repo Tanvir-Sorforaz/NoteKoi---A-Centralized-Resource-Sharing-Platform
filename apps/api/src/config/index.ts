@@ -47,6 +47,7 @@ const envSchema = z.object({
 
   MAX_UPLOAD_MB: z.coerce.number().int().positive().max(200).default(50),
   UPLOAD_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(300),
+  ANDROID_CLIENT_SECRET: optionalText("ANDROID_CLIENT_SECRET"),
 
   // Seed script only (S1-B14). Never used by the running API.
   SEED_PASSWORD: z.preprocess(
@@ -162,6 +163,9 @@ export const config = {
     uploadTokenTtlSeconds: env.UPLOAD_TOKEN_TTL_SECONDS,
   },
   maxUploadBytes: env.MAX_UPLOAD_MB * 1024 * 1024,
+  androidClientSecret:
+    env.ANDROID_CLIENT_SECRET ??
+    (env.NODE_ENV === "production" ? undefined : "notekoi-android-dev-secret"),
 
   /** Dev seed script only (S1-B14). */
   seedPassword: env.SEED_PASSWORD,

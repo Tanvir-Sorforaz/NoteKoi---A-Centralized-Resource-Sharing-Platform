@@ -15,6 +15,7 @@ model Resource {
   tags                String?
   resourceType        String
   audience            AudienceType
+  isProtected         Boolean       @default(false)
   state               ResourceState @default(PENDING)
   currentVersionId    String?       @unique @db.Uuid
   promotedById        String?       @db.Uuid
@@ -45,6 +46,7 @@ model Resource {
   deletionRequests      DeletionRequest[]
   moderationEscalations ModerationEscalation[]
   comments              Comment[]
+  statEvents            ResourceStatEvent[]
 
   @@unique([id, collegeId, departmentId], name: "unique_resource_id_college_department")
   @@index([collegeId, departmentId, sessionId], name: "idx_resource_college_department_session")
@@ -137,4 +139,19 @@ model ResourceBatchGrant {
   @@unique([resourceId, sessionId], name: "unique_resource_batch_grant")
   @@index([sessionId], name: "idx_resource_batch_grant_session")
   @@map("resource_batch_grants")
+}
+
+model ResourceStatEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  resourceId String   @db.Uuid
+  versionNo  Int
+  eventType  String
+  viewerKey  String?
+  createdAt  DateTime @default(now())
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, eventType], name: "idx_resource_stat_event_type")
+  @@index([resourceId, versionNo], name: "idx_resource_stat_event_version")
+  @@map("resource_stat_events")
 }

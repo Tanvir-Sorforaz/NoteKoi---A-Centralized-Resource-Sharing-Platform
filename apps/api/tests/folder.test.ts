@@ -195,14 +195,14 @@ describeWithDatabase("folders (S4-B1)", () => {
     expect(badId.status).toBe(400);
   });
 
-  it("requires a session and a verified teacher role", async () => {
+  it("requires a session and an active verified account", async () => {
     const guest = await api().get("/api/v1/folders");
     expect(guest.status).toBe(401);
     expect(guest.body.code).toBe("NOT_AUTHENTICATED");
 
-    const student = await createFolder(fixtures.student.cookie, `Student Folder ${runId}`);
-    expect(student.status).toBe(403);
-    expect(student.body.code).toBe("FORBIDDEN_ROLE");
+    const studentFolder = await createFolder(fixtures.student.cookie, `Student Folder ${runId}`);
+    expect(studentFolder.status).toBe(201);
+    expect(studentFolder.body.data.name).toBe(`Student Folder ${runId}`);
   });
 
   it("scopes folders and course-linked roots to the owner's assigned departments", async () => {

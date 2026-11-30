@@ -24,6 +24,25 @@ export const updateStudentProfileSchema = z
     message: "Provide at least one field to update",
   });
 
+/**
+ * `PATCH /users/me/resubmit` — allows a `REJECTED` Student or Teacher to update
+ * registration fields and return to `PENDING_VERIFICATION`.
+ */
+export const resubmitProfileSchema = z
+  .object({
+    collegeId: z.uuid("Select a valid college").optional(),
+    departmentId: z.uuid("Select a valid department").optional(),
+    sessionId: z.uuid("Select a valid session").optional(),
+    regNo: z.string().trim().min(1, "Registration number is required").max(40, "Registration number is too long").optional(),
+    departmentIds: z
+      .array(z.uuid("Select a valid department"), "Select at least one department")
+      .min(1, "Select at least one department")
+      .max(10, "Select at most 10 departments")
+      .refine((ids) => new Set(ids).size === ids.length, "Each department may be selected only once")
+      .optional(),
+  })
+  .strict();
+
 /** `GET /users/verification/students` and `.../teachers` (S2-B5). */
 export const verificationListQuerySchema = z.object({
   status: verificationStatus.default("PENDING_VERIFICATION"),
@@ -122,4 +141,5 @@ export type RevokeRoleInput = z.infer<typeof revokeRoleSchema>;
 export type RoleListQueryInput = z.infer<typeof roleListQuerySchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 export type UpdateStudentProfileInput = z.infer<typeof updateStudentProfileSchema>;
+export type ResubmitProfileInput = z.infer<typeof resubmitProfileSchema>;
 export type VerificationListQueryInput = z.infer<typeof verificationListQuerySchema>;

@@ -1,7 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { Request } from "express";
 import type { Readable } from "node:stream";
 import type { Prisma } from "../../../generated/prisma/client.js";
 import type { AudienceType, UploaderType } from "../../../generated/prisma/enums.js";
+import { assertAndroidProtectedClient } from "../../lib/androidClient.js";
 import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { writeAuditLog } from "../../lib/audit.js";
 import { openStoredFile, removeStoredFile, sha256, storeFile, type StoredObject } from "../../lib/drive.js";
@@ -20,6 +22,7 @@ import type {
   ResourceDetail,
   ResourceListItem,
   ResourceListResult,
+  ResourceStatsResponse,
   ResourceUploadResult,
   ResourceVersionHistoryItem,
   ResourceVersionUploadResult,
@@ -281,6 +284,8 @@ const detailSelect = {
   tags: true,
   resourceType: true,
   audience: true,
+  isProtected: true,
+  folderId: true,
   state: true,
   uploaderType: true,
   collegeId: true,
@@ -336,6 +341,8 @@ export const toResourceDetail = (row: DetailRow): ResourceDetail => ({
   tags: parseTags(row.tags),
   resourceType: row.resourceType,
   audience: row.audience,
+  isProtected: row.isProtected,
+  folderId: row.folderId,
   state: row.state,
   uploaderType: row.uploaderType,
   collegeId: row.collegeId,
@@ -371,6 +378,27 @@ const storageUnavailable = (): AppError =>
     "STORAGE_UNAVAILABLE",
   );
 
+const PROTECTED_ALLOWED_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+
+const assertProtectedCompatibleMime = (mimeType: string | null | undefined): void => {
+  if (!mimeType || !PROTECTED_ALLOWED_MIMES.has(mimeType)) {
+    throw AppError.badRequest(
+      "Protected resources only support PDF, PNG, and JPG files",
+      "VALIDATION_ERROR",
+    );
+  }
+};
+
+const ensureOwnedActiveFolder = async (userId: string, folderId: string): Promise<void> => {
+  const folder = await prisma.folder.findFirst({
+    where: { id: folderId, ownerId: userId, state: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!folder) {
+    throw AppError.badRequest("Select an active personal folder you own", "INVALID_FOLDER");
+  }
+};
+
 /** S3-B3 — `POST /api/v1/resources` (multipart: fields + `file`). */
 export const uploadResource = async (
   auth: AuthUser,
@@ -379,6 +407,13 @@ export const uploadResource = async (
 ): Promise<ResourceUploadResult> => {
   if (!file) {
     throw AppError.badRequest("Attach the file to upload", "FILE_REQUIRED");
+  }
+
+  if (input.isProtected) {
+    assertProtectedCompatibleMime(file.mimetype);
+  }
+  if (input.folderId) {
+    await ensureOwnedActiveFolder(auth.userId, input.folderId);
   }
 
   const context = await resolveUploadContext(auth, input);
@@ -447,6 +482,8 @@ export const uploadResource = async (
           tags: input.tags && input.tags.length > 0 ? input.tags.join(",") : null,
           resourceType: input.resourceType,
           audience: context.audience,
+          isProtected: Boolean(input.isProtected),
+          folderId: input.folderId ?? null,
           state: context.state,
         },
         select: { id: true },
@@ -571,11 +608,20 @@ export const editResourceMetadata = async (
       uploaderType: true,
       semesterCourseId: true,
       categoryId: true,
+      isProtected: true,
       currentVersionId: true,
+      currentVersion: { select: { physicalFile: { select: { mimeType: true } } } },
     },
   });
 
   if (!owned) throw resourceNotFound();
+
+  if (input.isProtected === true && !owned.isProtected) {
+    assertProtectedCompatibleMime(owned.currentVersion?.physicalFile?.mimeType);
+  }
+  if (typeof input.folderId === "string") {
+    await ensureOwnedActiveFolder(auth.userId, input.folderId);
+  }
 
   const nextSemesterCourseId = input.semesterCourseId === undefined ? owned.semesterCourseId : input.semesterCourseId;
   const nextCategoryId = input.categoryId === undefined ? owned.categoryId : input.categoryId;
@@ -623,6 +669,8 @@ export const editResourceMetadata = async (
         ...(input.description !== undefined ? { description: input.description || null } : {}),
         ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
         ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
+        ...(input.isProtected !== undefined ? { isProtected: input.isProtected } : {}),
+        ...(input.folderId !== undefined ? { folderId: input.folderId } : {}),
         ...(placementChanged ? { semesterCourseId: nextSemesterCourseId, categoryId: nextCategoryId, courseId: nextCourseId, state: "PENDING" as const } : {}),
       },
       select: detailSelect,
@@ -645,12 +693,16 @@ export const uploadResourceVersion = async (
     select: {
       id: true,
       state: true,
+      isProtected: true,
       currentVersionId: true,
       currentVersion: { select: { state: true } },
     },
   });
 
   if (!resource) throw resourceNotFound();
+  if (resource.isProtected) {
+    assertProtectedCompatibleMime(file.mimetype);
+  }
 
   const policy = uploadPolicy(auth);
   const contentHash = sha256(file.buffer);
@@ -1247,6 +1299,8 @@ const listSelect = {
   tags: true,
   resourceType: true,
   audience: true,
+  isProtected: true,
+  folderId: true,
   state: true,
   uploaderType: true,
   collegeId: true,
@@ -1276,6 +1330,8 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   tags: parseTags(row.tags),
   resourceType: row.resourceType,
   audience: row.audience,
+  isProtected: row.isProtected,
+  folderId: row.folderId,
   state: row.state,
   uploaderType: row.uploaderType,
   collegeId: row.collegeId,
@@ -1483,6 +1539,7 @@ export const listOwnResources = async (
   ];
 
   if (query.state) filters.push({ state: query.state });
+  if (query.folderId) filters.push({ folderId: query.folderId });
 
   const where: Prisma.ResourceWhereInput = { AND: filters };
   const [total, rows] = await prisma.$transaction([
@@ -1505,8 +1562,39 @@ export const listOwnResources = async (
   };
 };
 
+const guestViewerKey = (req?: Request): string | null => {
+  if (!req) return null;
+  const ip = req.ip ?? "unknown";
+  const ua = req.header("user-agent") ?? "unknown";
+  return `guest:${createHash("sha256").update(`${ip}:${ua}`).digest("hex").slice(0, 24)}`;
+};
+
+const recordStatEvent = async (input: {
+  resourceId: string;
+  versionNo: number;
+  eventType: "VIEW" | "DOWNLOAD" | "OFFLINE_SAVE";
+  viewerKey: string | null;
+}): Promise<void> => {
+  try {
+    await prisma.resourceStatEvent.create({
+      data: {
+        resourceId: input.resourceId,
+        versionNo: input.versionNo,
+        eventType: input.eventType,
+        viewerKey: input.viewerKey,
+      },
+    });
+  } catch (error) {
+    console.error(`[resource] failed to record ${input.eventType} stat for ${input.resourceId}:`, error);
+  }
+};
+
 /** `GET /api/v1/resources/:id` — detail, with own/CR/moderator visibility. */
-export const getResourceDetail = async (viewer: Viewer, id: string): Promise<ResourceDetail> => {
+export const getResourceDetail = async (
+  viewer: Viewer,
+  id: string,
+  req?: Request,
+): Promise<ResourceDetail> => {
   const row = await prisma.resource.findFirst({
     where: { id, ...buildReadableResourceWhere(viewer) },
     select: detailSelect,
@@ -1523,6 +1611,16 @@ export const getResourceDetail = async (viewer: Viewer, id: string): Promise<Res
       sessionId: row.sessionId ?? "",
       uploaderType: row.uploaderType,
     });
+
+  const currentVersion = row.versions.find((v) => v.id === row.currentVersionId) ?? row.versions.at(-1);
+  if (currentVersion) {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: currentVersion.versionNo,
+      eventType: "VIEW",
+      viewerKey: viewer.userId ?? guestViewerKey(req),
+    });
+  }
 
   return toResourceDetail({
     ...row,
@@ -1560,6 +1658,13 @@ export interface ResourceDownload {
   mimeType: string;
   sizeBytes: number;
   versionNo: number;
+  isProtected: boolean;
+}
+
+export interface ResourceDownloadOptions {
+  versionNo?: number;
+  intent?: "preview" | "offline";
+  req?: Request;
 }
 
 /**
@@ -1567,14 +1672,26 @@ export interface ResourceDownload {
  * The visibility check is the same one the detail page uses, so a REJECTED or
  * PRIVATE row can never be fetched by someone who cannot open it.
  */
-export const openResourceDownload = async (viewer: Viewer, id: string): Promise<ResourceDownload> => {
+export const openResourceDownload = async (
+  viewer: Viewer,
+  id: string,
+  options: ResourceDownloadOptions = {},
+): Promise<ResourceDownload> => {
   const row = await prisma.resource.findFirst({
     where: { id, ...buildReadableResourceWhere(viewer) },
     select: {
+      id: true,
       title: true,
+      isProtected: true,
+      uploaderId: true,
+      uploaderType: true,
+      collegeId: true,
+      departmentId: true,
+      sessionId: true,
       currentVersion: {
         select: {
           versionNo: true,
+          state: true,
           physicalFile: {
             select: {
               id: true,
@@ -1591,9 +1708,57 @@ export const openResourceDownload = async (viewer: Viewer, id: string): Promise<
 
   if (!row) throw AppError.notFound("Resource not found", "RESOURCE_NOT_FOUND");
 
-  const file = row.currentVersion?.physicalFile;
+  if (row.isProtected && options.req) {
+    assertAndroidProtectedClient(options.req, id);
+  } else if (row.isProtected && !options.req) {
+    throw AppError.forbidden(
+      "This protected resource can only be accessed inside the NoteKoi Android app",
+      "PROTECTED_ANDROID_ONLY",
+    );
+  }
 
-  if (!row.currentVersion || !file) {
+  let targetVersion = row.currentVersion;
+
+  if (options.versionNo !== undefined && options.versionNo !== row.currentVersion?.versionNo) {
+    const canSeeNonApproved =
+      viewer.userId === row.uploaderId ||
+      moderatesResource(viewer, {
+        collegeId: row.collegeId,
+        departmentId: row.departmentId,
+        sessionId: row.sessionId ?? "",
+        uploaderType: row.uploaderType,
+      });
+
+    const requestedVersion = await prisma.resourceVersion.findUnique({
+      where: { unique_resource_version: { resourceId: row.id, versionNo: options.versionNo } },
+      select: {
+        versionNo: true,
+        state: true,
+        physicalFile: {
+          select: {
+            id: true,
+            mimeType: true,
+            sizeBytes: true,
+            storageProvider: true,
+            driveFileId: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !requestedVersion ||
+      (!canSeeNonApproved && requestedVersion.state !== "APPROVED" && requestedVersion.state !== "SUPERSEDED")
+    ) {
+      throw AppError.notFound("Requested version not found", "VERSION_NOT_FOUND");
+    }
+
+    targetVersion = requestedVersion;
+  }
+
+  const file = targetVersion?.physicalFile;
+
+  if (!targetVersion || !file) {
     throw AppError.conflict("This resource has no downloadable file", "FILE_NOT_AVAILABLE");
   }
 
@@ -1612,11 +1777,100 @@ export const openResourceDownload = async (viewer: Viewer, id: string): Promise<
     );
   }
 
+  const viewerKey = viewer.userId ?? guestViewerKey(options.req);
+  if (options.intent === "preview") {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: targetVersion.versionNo,
+      eventType: "VIEW",
+      viewerKey,
+    });
+  } else {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: targetVersion.versionNo,
+      eventType: "DOWNLOAD",
+      viewerKey,
+    });
+    if (options.intent === "offline") {
+      await recordStatEvent({
+        resourceId: row.id,
+        versionNo: targetVersion.versionNo,
+        eventType: "OFFLINE_SAVE",
+        viewerKey,
+      });
+    }
+  }
+
   return {
     stream,
     fileName: downloadFileName(row.title, file.mimeType),
     mimeType: file.mimeType,
     sizeBytes: Number(file.sizeBytes),
-    versionNo: row.currentVersion.versionNo,
+    versionNo: targetVersion.versionNo,
+    isProtected: row.isProtected,
+  };
+};
+
+/** `GET /api/v1/resources/:id/stats` — uploader (or PLATFORM_ADMIN) analytics. */
+export const getResourceStats = async (auth: AuthUser, id: string): Promise<ResourceStatsResponse> => {
+  const resource = await prisma.resource.findFirst({
+    where: { id, deletedAt: null, state: { not: "DELETED" } },
+    select: { id: true, uploaderId: true },
+  });
+
+  if (!resource) throw resourceNotFound();
+
+  if (resource.uploaderId !== auth.userId && !isPlatformAdmin(auth.roles)) {
+    throw AppError.forbidden("Only the uploader can view resource statistics", "FORBIDDEN_ROLE");
+  }
+
+  const events = await prisma.resourceStatEvent.findMany({
+    where: { resourceId: id },
+    select: { versionNo: true, eventType: true, viewerKey: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+
+  let totalViews = 0;
+  let totalDownloads = 0;
+  let offlineSaves = 0;
+  let lastViewedAt: string | null = null;
+  const uniqueViewerKeys = new Set<string>();
+  const byVersion = new Map<number, { views: number; downloads: number }>();
+
+  for (const event of events) {
+    const bucket = byVersion.get(event.versionNo) ?? { views: 0, downloads: 0 };
+
+    if (event.eventType === "VIEW") {
+      totalViews += 1;
+      bucket.views += 1;
+      if (event.viewerKey) uniqueViewerKeys.add(event.viewerKey);
+      if (!lastViewedAt) lastViewedAt = event.createdAt.toISOString();
+    } else if (event.eventType === "DOWNLOAD") {
+      totalDownloads += 1;
+      bucket.downloads += 1;
+    } else if (event.eventType === "OFFLINE_SAVE") {
+      offlineSaves += 1;
+    }
+
+    byVersion.set(event.versionNo, bucket);
+  }
+
+  const versionStats = [...byVersion.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([versionNo, counts]) => ({
+      versionNo,
+      views: counts.views,
+      downloads: counts.downloads,
+    }));
+
+  return {
+    resourceId: id,
+    totalViews,
+    uniqueViewers: uniqueViewerKeys.size,
+    totalDownloads,
+    offlineSaves,
+    versionStats,
+    lastViewedAt,
   };
 };

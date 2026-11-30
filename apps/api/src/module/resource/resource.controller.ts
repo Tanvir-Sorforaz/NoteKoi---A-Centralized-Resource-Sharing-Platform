@@ -10,6 +10,7 @@ import type {
   BrowseFilesQuery,
   BrowseSemestersQuery,
   ChangeResourceVisibilityInput,
+  DownloadResourceQuery,
   EditResourceMetadataInput,
   ListOwnResourcesQuery,
   ListResourcesQuery,
@@ -209,15 +210,27 @@ export const listOwnResources: RequestHandler = async (req, res) => {
 /** GET /api/v1/resources/:id — detail (S3-B4). */
 export const getResource: RequestHandler = async (req, res) => {
   const { params } = getValidated<never, never, ResourceIdParams>(res);
-  const resource = await resourceService.getResourceDetail(viewerFromAuth(req.auth), params.id);
+  const resource = await resourceService.getResourceDetail(viewerFromAuth(req.auth), params.id, req);
 
   sendResponse(res, { message: "Resource loaded", data: resource });
 };
 
+/** GET /api/v1/resources/:id/stats — uploader analytics. */
+export const getResourceStats: RequestHandler = async (req, res) => {
+  const { params } = getValidated<never, never, ResourceIdParams>(res);
+  const stats = await resourceService.getResourceStats(requireAuth(req), params.id);
+
+  sendResponse(res, { message: "Resource statistics", data: stats });
+};
+
 /** GET /api/v1/resources/:id/download — proxied bytes, never a Drive URL (S3-B4). */
 export const downloadResource: RequestHandler = async (req, res) => {
-  const { params } = getValidated<never, never, ResourceIdParams>(res);
-  const download = await resourceService.openResourceDownload(viewerFromAuth(req.auth), params.id);
+  const { params, query } = getValidated<never, DownloadResourceQuery, ResourceIdParams>(res);
+  const download = await resourceService.openResourceDownload(viewerFromAuth(req.auth), params.id, {
+    versionNo: query.versionNo,
+    intent: query.intent,
+    req,
+  });
   const fallback = download.fileName.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
 
   res.setHeader("Content-Type", download.mimeType);
@@ -227,6 +240,7 @@ export const downloadResource: RequestHandler = async (req, res) => {
     `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(download.fileName)}`,
   );
   res.setHeader("X-Resource-Version", String(download.versionNo));
+  res.setHeader("X-Resource-Protected", String(download.isProtected));
   res.setHeader("Cache-Control", "private, no-store");
 
   // The stream can fail after the headers went out; all that is left is to abort.
