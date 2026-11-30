@@ -10,7 +10,7 @@ import { listNotificationsQuerySchema, notificationIdParamsSchema } from "./noti
  * Everything here is "my own rows", so a session is the only permission needed:
  * the user id always comes from the session, never from the URL or body.
  */
-export const notificationRouter = Router();
+export const notificationRouter: Router = Router();
 
 notificationRouter.use(checkAuth);
 

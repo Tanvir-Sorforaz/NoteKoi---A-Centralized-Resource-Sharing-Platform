@@ -384,6 +384,18 @@ interface NoteKoiApi {
         @Query("intent") intent: String? = null,
     ): Response<ResponseBody>
 
+    @POST("/api/v1/resources/uploads/init")
+    suspend fun initUpload(
+        @Header("Authorization") bearerToken: String,
+        @Body body: InitUploadRequest,
+    ): ApiEnvelope<InitUploadResponse>
+
+    @POST("/api/v1/resources/uploads/complete")
+    suspend fun completeUpload(
+        @Header("Authorization") bearerToken: String,
+        @Body body: CompleteUploadRequest,
+    ): ApiEnvelope<ResourceDetail>
+
     @Multipart
     @POST("/api/v1/resources")
     suspend fun uploadResource(
@@ -621,3 +633,39 @@ interface NoteKoiApi {
         @Body body: ReasonRequest,
     ): ApiEnvelope<SimpleMessageResponse>
 }
+
+@Serializable
+data class InitUploadRequest(
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val isProtected: Boolean = false,
+    val resourceId: String? = null,
+)
+
+@Serializable
+data class InitUploadResponse(
+    val mode: String,
+    val uploadSessionId: String,
+    val sessionUri: String? = null,
+)
+
+@Serializable
+data class CompleteUploadRequest(
+    val uploadSessionId: String,
+    val driveFileId: String? = null,
+    val changelog: String? = null,
+    val title: String? = null,
+    val resourceType: String? = null,
+    val courseId: String? = null,
+    val description: String? = null,
+    val tags: List<String>? = null,
+    val audience: String? = null,
+    val isProtected: Boolean? = null,
+    val folderId: String? = null,
+    val semesterCourseId: String? = null,
+    val categoryId: String? = null,
+    val collegeId: String? = null,
+    val sessionIds: List<String>? = null,
+)
+

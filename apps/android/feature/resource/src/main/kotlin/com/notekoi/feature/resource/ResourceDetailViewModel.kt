@@ -25,8 +25,10 @@ import com.notekoi.core.model.ResourceStatsResponse
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.ApiErrorMapper
+import com.notekoi.core.network.CompleteUploadRequest
 import com.notekoi.core.network.EditResourceRequest
 import com.notekoi.core.network.FileReportRequest
+import com.notekoi.core.network.InitUploadRequest
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.PublishResourceRequest
 import com.notekoi.core.network.ReasonRequest
@@ -41,9 +43,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 data class ExternalFileOpen(
@@ -397,9 +403,38 @@ class ResourceDetailViewModel @Inject constructor(
                 val token = api.uploadToken().data.token
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("Cannot read selected file")
-                val fileBody = bytes.toRequestBody(mimeType.toMediaType())
-                val filePart = MultipartBody.Part.createFormData("file", fileName, fileBody)
-                api.uploadResourceVersion("Bearer $token", detail.id, filePart).data
+                val fileSize = bytes.size.toLong()
+
+                val initResp = api.initUpload(
+                    "Bearer $token",
+                    InitUploadRequest(
+                        fileName = fileName,
+                        mimeType = mimeType,
+                        sizeBytes = fileSize,
+                        isProtected = detail.isProtected,
+                        resourceId = detail.id,
+                    ),
+                ).data
+
+                val sessionUri = initResp.sessionUri
+                if (initResp.mode == "DIRECT_DRIVE" && !sessionUri.isNullOrBlank()) {
+                    val driveFileId = uploadToDriveInChunks(
+                        sessionUri = sessionUri,
+                        bytes = bytes,
+                        mimeType = mimeType,
+                    )
+                    api.completeUpload(
+                        "Bearer $token",
+                        CompleteUploadRequest(
+                            uploadSessionId = initResp.uploadSessionId,
+                            driveFileId = driveFileId,
+                        ),
+                    ).data
+                } else {
+                    val fileBody = bytes.toRequestBody(mimeType.toMediaType())
+                    val filePart = MultipartBody.Part.createFormData("file", fileName, fileBody)
+                    api.uploadResourceVersion("Bearer $token", detail.id, filePart).data
+                }
             }
                 .onSuccess { updated ->
                     _uiState.update {
@@ -424,6 +459,60 @@ class ResourceDetailViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    private fun uploadToDriveInChunks(
+        sessionUri: String,
+        bytes: ByteArray,
+        mimeType: String,
+    ): String {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+
+        val totalSize = bytes.size.toLong()
+        val chunkSize = 4 * 1024 * 1024 // 4 MiB
+        var uploadedBytes = 0L
+        var driveFileId: String? = null
+
+        while (uploadedBytes < totalSize) {
+            val currentChunkSize = minOf(chunkSize.toLong(), totalSize - uploadedBytes).toInt()
+            val start = uploadedBytes
+            val end = uploadedBytes + currentChunkSize - 1
+
+            val chunkBytes = bytes.copyOfRange(uploadedBytes.toInt(), (uploadedBytes + currentChunkSize).toInt())
+            val chunkBody = chunkBytes.toRequestBody(mimeType.toMediaType())
+
+            val request = Request.Builder()
+                .url(sessionUri)
+                .put(chunkBody)
+                .header("Content-Type", mimeType)
+                .header("Content-Length", currentChunkSize.toString())
+                .header("Content-Range", "bytes $start-$end/$totalSize")
+                .build()
+
+            val response = client.newCall(request).execute()
+            val code = response.code
+            val bodyString = response.body?.string() ?: ""
+
+            if (end + 1 < totalSize) {
+                if (code != 308 && code != 200 && code != 201) {
+                    error("Google Drive upload chunk failed at $start-$end/$totalSize with HTTP $code: $bodyString")
+                }
+            } else {
+                if (code != 200 && code != 201) {
+                    error("Google Drive upload failed on final chunk with HTTP $code: $bodyString")
+                }
+                val json = JSONObject(bodyString)
+                driveFileId = json.getString("id")
+            }
+
+            uploadedBytes += currentChunkSize
+        }
+
+        return driveFileId ?: error("Drive upload response missing file ID")
     }
 
     fun publishResource(audience: String, sessionIds: List<String>) {

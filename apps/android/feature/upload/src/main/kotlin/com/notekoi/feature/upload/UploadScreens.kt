@@ -3,7 +3,9 @@ package com.notekoi.feature.upload
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -136,27 +138,44 @@ class UploadViewModel @Inject constructor(
         sessionIds: String? = null,
         isProtected: Boolean,
     ) {
-        val request = OneTimeWorkRequestBuilder<UploadWorker>()
-            .addTag(UploadWorker.TAG_UPLOAD)
-            .setInputData(
-                workDataOf(
-                    UploadWorker.KEY_FILE_URI to fileUri.toString(),
-                    UploadWorker.KEY_FILE_NAME to fileName,
-                    UploadWorker.KEY_MIME_TYPE to mimeType,
-                    UploadWorker.KEY_TITLE to title.trim(),
-                    UploadWorker.KEY_RESOURCE_TYPE to resourceType.name,
-                    UploadWorker.KEY_COURSE_ID to courseId,
-                    UploadWorker.KEY_FOLDER_ID to folderId,
-                    UploadWorker.KEY_AUDIENCE to audience,
-                    UploadWorker.KEY_DESCRIPTION to description,
-                    UploadWorker.KEY_CATEGORY_ID to categoryId,
-                    UploadWorker.KEY_TAGS to tags,
-                    UploadWorker.KEY_SESSION_IDS to sessionIds,
-                    UploadWorker.KEY_IS_PROTECTED to isProtected,
-                ),
-            )
-            .build()
-        WorkManager.getInstance(context).enqueue(request)
+        viewModelScope.launch(Dispatchers.IO) {
+            val persistentUriString = if (fileUri.scheme == "content") {
+                runCatching {
+                    val cleanName = fileName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
+                    val cacheFile = File(context.cacheDir, "upload_${System.currentTimeMillis()}_${cleanName}")
+                    context.contentResolver.openInputStream(fileUri)?.use { input ->
+                        cacheFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    Uri.fromFile(cacheFile).toString()
+                }.getOrDefault(fileUri.toString())
+            } else {
+                fileUri.toString()
+            }
+
+            val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                .addTag(UploadWorker.TAG_UPLOAD)
+                .setInputData(
+                    workDataOf(
+                        UploadWorker.KEY_FILE_URI to persistentUriString,
+                        UploadWorker.KEY_FILE_NAME to fileName,
+                        UploadWorker.KEY_MIME_TYPE to mimeType,
+                        UploadWorker.KEY_TITLE to title.trim(),
+                        UploadWorker.KEY_RESOURCE_TYPE to resourceType.name,
+                        UploadWorker.KEY_COURSE_ID to courseId,
+                        UploadWorker.KEY_FOLDER_ID to folderId,
+                        UploadWorker.KEY_AUDIENCE to audience,
+                        UploadWorker.KEY_DESCRIPTION to description,
+                        UploadWorker.KEY_CATEGORY_ID to categoryId,
+                        UploadWorker.KEY_TAGS to tags,
+                        UploadWorker.KEY_SESSION_IDS to sessionIds,
+                        UploadWorker.KEY_IS_PROTECTED to isProtected,
+                    ),
+                )
+                .build()
+            WorkManager.getInstance(context).enqueue(request)
+        }
     }
 }
 

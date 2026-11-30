@@ -10,7 +10,7 @@ import {
   resourceIdParamsSchema,
 } from "./deletion.validation.js";
 
-export const deletionRouter = Router();
+export const deletionRouter: Router = Router();
 
 deletionRouter.post(
   "/resources/:id",

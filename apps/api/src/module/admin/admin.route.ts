@@ -10,7 +10,7 @@ import {
   auditLogQuerySchema,
 } from "./admin.validation.js";
 
-export const adminRouter = Router();
+export const adminRouter: Router = Router();
 
 adminRouter.get(
   "/audit-logs",

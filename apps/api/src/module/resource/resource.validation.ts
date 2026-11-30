@@ -221,3 +221,52 @@ export const downloadResourceQuerySchema = z.object({
 
 export type DownloadResourceQuery = z.infer<typeof downloadResourceQuerySchema>;
 export type ListOwnResourcesQuery = z.infer<typeof listOwnResourcesQuerySchema>;
+
+const FORBIDDEN_PROTECTED_EXTS = [".doc", ".docx", ".ppt", ".pptx"];
+const PROTECTED_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+
+export const initUploadSchema = z
+  .object({
+    fileName: z.string().trim().min(1, "File name is required").max(255, "File name is too long"),
+    mimeType: z.string().trim().min(1, "MIME type is required"),
+    sizeBytes: z.coerce
+      .number()
+      .int()
+      .positive("File size must be positive")
+      .max(50 * 1024 * 1024, "File size must not exceed 50 MB"),
+    isProtected: booleanInput.optional().default(false),
+    resourceId: z.preprocess(emptyToUndefined, z.uuid("Select a valid resource").optional()),
+  })
+  .superRefine((value, ctx) => {
+    const ext = value.fileName.toLowerCase();
+    const hasForbiddenExt = FORBIDDEN_PROTECTED_EXTS.some((e) => ext.endsWith(e));
+    if (value.isProtected && (hasForbiddenExt || !PROTECTED_MIMES.has(value.mimeType))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["isProtected"],
+        message: "Protected resources only support PDF, PNG, and JPG files",
+      });
+    }
+  });
+
+export type InitUploadInput = z.infer<typeof initUploadSchema>;
+
+export const completeUploadSchema = z.object({
+  uploadSessionId: z.uuid("Select a valid upload session"),
+  driveFileId: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  changelog: z.preprocess(emptyToUndefined, z.string().trim().max(1000).optional()),
+  title: z.preprocess(emptyToUndefined, z.string().trim().min(3, "Title must be at least 3 characters").max(200).optional()),
+  description: z.preprocess(emptyToUndefined, z.string().trim().max(2000).optional()),
+  tags: tagsInput,
+  resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES).optional()),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES).optional()),
+  isProtected: booleanInput.optional(),
+  folderId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  courseId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  semesterCourseId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  categoryId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  collegeId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  sessionIds: uuidList,
+});
+
+export type CompleteUploadInput = z.infer<typeof completeUploadSchema>;

@@ -15,7 +15,7 @@ import {
  * Mounted by routes/index.ts at `/api/v1/courses`.
  * Reads are public; writes are Platform Admin only (A.4).
  */
-export const courseRouter = Router();
+export const courseRouter: Router = Router();
 
 courseRouter.get("/", optionalAuth, validateRequest({ query: courseListQuerySchema }), controller.listCourses);
 courseRouter.post(

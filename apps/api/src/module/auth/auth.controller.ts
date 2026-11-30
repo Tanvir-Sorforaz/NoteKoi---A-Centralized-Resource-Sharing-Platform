@@ -107,7 +107,7 @@ export const uploadToken: RequestHandler = async (req, res) => {
     data: {
       token: signed.token,
       tokenType: "Bearer",
-      expiresAt: signed.expiresAt,
+      expiresAt: new Date(signed.expiresAt * 1000).toISOString(),
       expiresInSeconds: signed.ttlSeconds,
     },
   });

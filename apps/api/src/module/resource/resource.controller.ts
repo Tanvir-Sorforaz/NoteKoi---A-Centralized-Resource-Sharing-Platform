@@ -1,3 +1,4 @@
+import { pipeline } from "node:stream";
 import type { RequestHandler } from "express";
 import { requireAuth } from "../../middleware/checkAuth.js";
 import { getValidated } from "../../middleware/validateRequest.js";
@@ -10,8 +11,10 @@ import type {
   BrowseFilesQuery,
   BrowseSemestersQuery,
   ChangeResourceVisibilityInput,
+  CompleteUploadInput,
   DownloadResourceQuery,
   EditResourceMetadataInput,
+  InitUploadInput,
   ListOwnResourcesQuery,
   ListResourcesQuery,
   PublishResourceInput,
@@ -26,6 +29,30 @@ interface ResourceIdParams {
 interface ResourceGrantParams extends ResourceIdParams {
   sessionId: string;
 }
+
+/** POST /api/v1/resources/uploads/init — 3-step Direct-to-Drive upload init. */
+export const initUploadSession: RequestHandler = async (req, res) => {
+  const { body } = getValidated<InitUploadInput>(res);
+  const result = await resourceService.initUploadSession(requireAuth(req), body, req.headers.origin);
+
+  sendResponse(res, {
+    message: "Upload session initialized",
+    data: result,
+    statusCode: 201,
+  });
+};
+
+/** POST /api/v1/resources/uploads/complete — 3-step Direct-to-Drive upload complete. */
+export const completeUploadSession: RequestHandler = async (req, res) => {
+  const { body } = getValidated<CompleteUploadInput>(res);
+  const resource = await resourceService.completeUploadSession(requireAuth(req), body);
+
+  sendResponse(res, {
+    message: "Upload completed successfully",
+    data: resource,
+    statusCode: 201,
+  });
+};
 
 /** POST /api/v1/resources (multipart: fields + `file`) — S3-B3. */
 export const uploadResource: RequestHandler = async (req, res) => {
@@ -243,11 +270,13 @@ export const downloadResource: RequestHandler = async (req, res) => {
   res.setHeader("X-Resource-Protected", String(download.isProtected));
   res.setHeader("Cache-Control", "private, no-store");
 
-  // The stream can fail after the headers went out; all that is left is to abort.
-  download.stream.on("error", () => {
-    if (res.headersSent) res.destroy();
-    else res.status(502).json({ success: false, message: "The file could not be read", code: "STORAGE_UNAVAILABLE" });
+  pipeline(download.stream, res, (err) => {
+    if (err) {
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        res.status(502).json({ success: false, message: "The file could not be read", code: "STORAGE_UNAVAILABLE" });
+      }
+    }
   });
-
-  download.stream.pipe(res);
 };

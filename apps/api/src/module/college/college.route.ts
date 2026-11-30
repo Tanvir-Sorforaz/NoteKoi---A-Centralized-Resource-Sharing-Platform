@@ -17,7 +17,7 @@ import {
  * Mounted by routes/index.ts at `/api/v1/colleges`.
  * Reads are public (active rows only); writes are Platform Admin only (A.4).
  */
-export const collegeRouter = Router();
+export const collegeRouter: Router = Router();
 
 collegeRouter.get("/", optionalAuth, validateRequest({ query: collegeListQuerySchema }), controller.listColleges);
 collegeRouter.get("/:id", validateRequest({ params: collegeIdParamsSchema }), controller.getCollege);

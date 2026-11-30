@@ -35,13 +35,19 @@ const envSchema = z.object({
   SMTP_PASS: optionalText("SMTP_PASS"),
   MAIL_FROM: optionalText("MAIL_FROM"),
 
-  // Google Drive — optional until S3-B3/S3-B9 (upload + download).
+  // Google Drive (OAuth 2.0 refresh token flow)
+  GOOGLE_DRIVE_CLIENT_ID: optionalText("GOOGLE_DRIVE_CLIENT_ID"),
+  GOOGLE_DRIVE_CLIENT_SECRET: optionalText("GOOGLE_DRIVE_CLIENT_SECRET"),
+  GOOGLE_DRIVE_REFRESH_TOKEN: optionalText("GOOGLE_DRIVE_REFRESH_TOKEN"),
+  GOOGLE_DRIVE_ROOT_FOLDER_ID: optionalText("GOOGLE_DRIVE_ROOT_FOLDER_ID"),
+
+  // Legacy Service Account fallback
   GOOGLE_SERVICE_ACCOUNT_JSON: optionalText("GOOGLE_SERVICE_ACCOUNT_JSON"),
   DRIVE_ROOT_FOLDER_ID: optionalText("DRIVE_ROOT_FOLDER_ID"),
   GOOGLE_DRIVE_API_BASE_URL: z.url().default("https://www.googleapis.com/drive/v3"),
 
-  // File storage (S3-B2). Drive is the only provider in production; the local
-  // driver keeps development and tests credential-free (git-ignored directory).
+  // File storage (S3-B2). Drive is the provider in production; LOCAL driver for offline dev/tests.
+  STORAGE_PROVIDER: z.preprocess(emptyToUndefined, z.enum(["LOCAL", "GOOGLE_DRIVE"]).optional()),
   STORAGE_DRIVER: z.preprocess(emptyToUndefined, z.enum(["google-drive", "local"]).optional()),
   LOCAL_STORAGE_DIR: z.string().trim().min(1).default("storage"),
 
@@ -61,6 +67,39 @@ const envSchema = z.object({
     .default("false")
     .transform((value) => value === "true"),
 }).superRefine((value, ctx) => {
+  const effectiveProvider =
+    value.STORAGE_PROVIDER ??
+    (value.STORAGE_DRIVER === "google-drive"
+      ? "GOOGLE_DRIVE"
+      : value.STORAGE_DRIVER === "local"
+        ? "LOCAL"
+        : undefined);
+
+  if (effectiveProvider === "GOOGLE_DRIVE") {
+    const isDriveInit = process.env.IS_DRIVE_INIT === "true";
+    const missingOAuth = (
+      ["GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN"] as const
+    ).filter((key) => !value[key]);
+
+    const rootFolder = value.GOOGLE_DRIVE_ROOT_FOLDER_ID ?? value.DRIVE_ROOT_FOLDER_ID;
+
+    if (missingOAuth.length > 0 && !value.GOOGLE_SERVICE_ACCOUNT_JSON) {
+      ctx.addIssue({
+        code: "custom",
+        path: [missingOAuth[0] ?? "GOOGLE_DRIVE_CLIENT_ID"],
+        message: `${missingOAuth.join(", ")} must be set when STORAGE_PROVIDER=GOOGLE_DRIVE`,
+      });
+    }
+
+    if (!isDriveInit && !rootFolder) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["GOOGLE_DRIVE_ROOT_FOLDER_ID"],
+        message: "GOOGLE_DRIVE_ROOT_FOLDER_ID must be set when STORAGE_PROVIDER=GOOGLE_DRIVE",
+      });
+    }
+  }
+
   if (value.NODE_ENV !== "production") return;
 
   if (value.RATE_LIMIT_DISABLED) {
@@ -91,23 +130,11 @@ const envSchema = z.object({
     });
   }
 
-  if (value.STORAGE_DRIVER === "local") {
+  if (effectiveProvider === "LOCAL") {
     ctx.addIssue({
       code: "custom",
-      path: ["STORAGE_DRIVER"],
-      message: "STORAGE_DRIVER=local is not allowed in production (files must live in Drive)",
-    });
-  }
-
-  const missingDrive = (["GOOGLE_SERVICE_ACCOUNT_JSON", "DRIVE_ROOT_FOLDER_ID"] as const).filter(
-    (key) => !value[key],
-  );
-
-  if (missingDrive.length > 0) {
-    ctx.addIssue({
-      code: "custom",
-      path: [missingDrive[0] ?? "GOOGLE_SERVICE_ACCOUNT_JSON"],
-      message: `${missingDrive.join(", ")} must be set in production (there is no local storage fallback)`,
+      path: ["STORAGE_PROVIDER"],
+      message: "STORAGE_PROVIDER=LOCAL is not allowed in production (files must live in Drive)",
     });
   }
 });
@@ -126,7 +153,22 @@ if (!parsed.success) {
 const env = parsed.data;
 
 const smtpConfigured = Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS);
-const driveConfigured = Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON && env.DRIVE_ROOT_FOLDER_ID);
+const oauthConfigured = Boolean(
+  env.GOOGLE_DRIVE_CLIENT_ID && env.GOOGLE_DRIVE_CLIENT_SECRET && env.GOOGLE_DRIVE_REFRESH_TOKEN,
+);
+const serviceAccountConfigured = Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON);
+const rootFolderId = env.GOOGLE_DRIVE_ROOT_FOLDER_ID ?? env.DRIVE_ROOT_FOLDER_ID;
+const driveConfigured = Boolean((oauthConfigured || serviceAccountConfigured) && rootFolderId);
+
+const effectiveStorageProvider: "LOCAL" | "GOOGLE_DRIVE" =
+  env.STORAGE_PROVIDER ??
+  (env.STORAGE_DRIVER === "google-drive"
+    ? "GOOGLE_DRIVE"
+    : env.STORAGE_DRIVER === "local"
+      ? "LOCAL"
+      : driveConfigured
+        ? "GOOGLE_DRIVE"
+        : "LOCAL");
 
 /** Single source of truth for every environment value (never read process.env elsewhere). */
 export const config = {
@@ -151,14 +193,17 @@ export const config = {
     isConfigured: smtpConfigured,
   },
   drive: {
+    clientId: env.GOOGLE_DRIVE_CLIENT_ID,
+    clientSecret: env.GOOGLE_DRIVE_CLIENT_SECRET,
+    refreshToken: env.GOOGLE_DRIVE_REFRESH_TOKEN,
     serviceAccountJson: env.GOOGLE_SERVICE_ACCOUNT_JSON,
-    rootFolderId: env.DRIVE_ROOT_FOLDER_ID,
+    rootFolderId: rootFolderId,
     apiBaseUrl: env.GOOGLE_DRIVE_API_BASE_URL,
     isConfigured: driveConfigured,
   },
   storage: {
-    /** Drive whenever it is configured, unless the developer asks for the local driver. */
-    driver: env.STORAGE_DRIVER ?? (driveConfigured ? ("google-drive" as const) : ("local" as const)),
+    provider: effectiveStorageProvider,
+    driver: effectiveStorageProvider === "GOOGLE_DRIVE" ? ("google-drive" as const) : ("local" as const),
     localDir: path.resolve(env.LOCAL_STORAGE_DIR),
     uploadTokenTtlSeconds: env.UPLOAD_TOKEN_TTL_SECONDS,
   },

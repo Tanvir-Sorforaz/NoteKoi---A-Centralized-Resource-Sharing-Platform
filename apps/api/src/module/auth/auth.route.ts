@@ -15,7 +15,7 @@ import {
 } from "./auth.validation.js";
 
 /** Mounted by routes/index.ts at `/api/v1/auth`. */
-export const authRouter = Router();
+export const authRouter: Router = Router();
 
 authRouter.post(
   "/register",

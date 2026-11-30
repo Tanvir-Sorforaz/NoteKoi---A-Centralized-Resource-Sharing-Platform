@@ -6,8 +6,21 @@ import type { AudienceType, UploaderType } from "../../../generated/prisma/enums
 import { assertAndroidProtectedClient } from "../../lib/androidClient.js";
 import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { writeAuditLog } from "../../lib/audit.js";
-import { openStoredFile, removeStoredFile, sha256, storeFile, type StoredObject } from "../../lib/drive.js";
+import { config } from "../../config/index.js";
+import {
+  createResumableUploadSession,
+  deleteDriveFile,
+  openStoredFile,
+  removeStoredFile,
+  sha256,
+  storeFile,
+  storageDriver,
+  verifyUploadedDriveFile,
+  type StoredObject,
+  type VerifiedDriveFile,
+} from "../../lib/drive.js";
 import { prisma } from "../../lib/prisma.js";
+import { redis } from "../../lib/redis.js";
 import {
   buildOwnUploadsWhere,
   buildReadableResourceWhere,
@@ -37,6 +50,8 @@ import type {
   BrowseFilesQuery,
   BrowseSemestersQuery,
   ChangeResourceVisibilityInput,
+  CompleteUploadInput,
+  InitUploadInput,
   PublishResourceInput,
   ShareResourcesInput,
   UploadResourceInput,
@@ -396,6 +411,317 @@ const ensureOwnedActiveFolder = async (userId: string, folderId: string): Promis
   });
   if (!folder) {
     throw AppError.badRequest("Select an active personal folder you own", "INVALID_FOLDER");
+  }
+};
+
+export const initUploadSession = async (
+  auth: AuthUser,
+  input: InitUploadInput,
+  origin?: string,
+): Promise<{ mode: "DIRECT_DRIVE" | "MULTIPART_FALLBACK"; uploadSessionId: string; sessionUri?: string }> => {
+  const policy = uploadPolicy(auth);
+
+  let isProtected = Boolean(input.isProtected);
+  if (input.resourceId) {
+    const existing = await prisma.resource.findFirst({
+      where: { id: input.resourceId, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
+      select: { id: true, isProtected: true },
+    });
+    if (!existing) {
+      throw AppError.notFound("Resource not found or not owned by you", "RESOURCE_NOT_FOUND");
+    }
+    if (existing.isProtected) {
+      isProtected = true;
+    }
+  }
+
+  if (isProtected) {
+    assertProtectedCompatibleMime(input.mimeType);
+  }
+
+  const uploadSessionId = randomUUID();
+  const ticketData = {
+    userId: auth.userId,
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    sizeBytes: input.sizeBytes,
+    isProtected,
+    resourceId: input.resourceId ?? null,
+  };
+
+  await redis.set(`notekoi:upload:session:${uploadSessionId}`, JSON.stringify(ticketData), "EX", 3600);
+
+  if (storageDriver() === "GOOGLE_DRIVE") {
+    const sessionUri = await createResumableUploadSession({
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      origin,
+    });
+    return { mode: "DIRECT_DRIVE", uploadSessionId, sessionUri };
+  }
+
+  return { mode: "MULTIPART_FALLBACK", uploadSessionId };
+};
+
+export const completeUploadSession = async (
+  auth: AuthUser,
+  input: CompleteUploadInput,
+): Promise<ResourceDetail> => {
+  const ticketKey = `notekoi:upload:session:${input.uploadSessionId}`;
+  const rawTicket = await redis.getdel(ticketKey);
+
+  if (!rawTicket) {
+    throw AppError.badRequest("Upload session expired or invalid", "SESSION_EXPIRED");
+  }
+
+  const ticket = JSON.parse(rawTicket) as {
+    userId: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    isProtected: boolean;
+    resourceId: string | null;
+  };
+
+  if (ticket.userId !== auth.userId) {
+    throw AppError.badRequest("Unauthorized upload session", "SESSION_UNAUTHORIZED");
+  }
+
+  const isDrive = storageDriver() === "GOOGLE_DRIVE";
+  let verifiedFile: VerifiedDriveFile | null = null;
+
+  if (isDrive) {
+    if (!input.driveFileId) {
+      throw AppError.badRequest("driveFileId is required for Direct-to-Drive uploads", "DRIVE_FILE_ID_REQUIRED");
+    }
+
+    try {
+      verifiedFile = await verifyUploadedDriveFile(input.driveFileId);
+    } catch (err) {
+      if (input.driveFileId) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw AppError.badRequest(
+        `Uploaded file verification failed: ${err instanceof Error ? err.message : String(err)}`,
+        "DRIVE_VERIFICATION_FAILED",
+      );
+    }
+
+    if (verifiedFile.size <= 0 || verifiedFile.size > 50 * 1024 * 1024) {
+      await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw AppError.badRequest("Uploaded file size out of bounds (must be >0 and <= 50 MB)", "INVALID_FILE_SIZE");
+    }
+
+    if (ticket.isProtected) {
+      assertProtectedCompatibleMime(verifiedFile.mimeType);
+    }
+  }
+
+  // Branch 1: New Version for Existing Resource
+  if (ticket.resourceId) {
+    const resourceId = ticket.resourceId;
+    const resource = await prisma.resource.findFirst({
+      where: { id: resourceId, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
+      select: {
+        id: true,
+        state: true,
+        isProtected: true,
+        currentVersionId: true,
+        currentVersion: { select: { state: true } },
+      },
+    });
+
+    if (!resource) {
+      if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw resourceNotFound();
+    }
+
+    const policy = uploadPolicy(auth);
+    const contentHash = isDrive && verifiedFile
+      ? (verifiedFile.sha256Checksum ?? verifiedFile.md5Checksum ?? input.driveFileId!)
+      : sha256(Buffer.from(input.driveFileId ?? randomUUID()));
+
+    const existingFile = await prisma.physicalFile.findUnique({
+      where: { contentHash },
+      select: { id: true },
+    });
+
+    const physicalFileId = existingFile?.id ?? randomUUID();
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        if (!existingFile && isDrive && input.driveFileId) {
+          await tx.physicalFile.create({
+            data: {
+              id: physicalFileId,
+              contentHash,
+              sizeBytes: BigInt(verifiedFile?.size ?? ticket.sizeBytes),
+              mimeType: verifiedFile?.mimeType ?? ticket.mimeType,
+              storageProvider: "GOOGLE_DRIVE",
+              driveFileId: input.driveFileId,
+              driveFolderId: config.drive.rootFolderId,
+            },
+          });
+        }
+
+        const latest = await tx.resourceVersion.findFirst({
+          where: { resourceId },
+          orderBy: { versionNo: "desc" },
+          select: { versionNo: true },
+        });
+
+        const nextVersionNo = (latest?.versionNo ?? 0) + 1;
+        const versionState = policy.state;
+
+        const newVersion = await tx.resourceVersion.create({
+          data: {
+            resourceId,
+            versionNo: nextVersionNo,
+            physicalFileId,
+            state: versionState,
+            uploadedById: auth.userId,
+          },
+        });
+
+        if (policy.state === "APPROVED") {
+          await tx.resourceVersion.updateMany({
+            where: { resourceId, versionNo: { lt: nextVersionNo }, state: "APPROVED" },
+            data: { state: "SUPERSEDED" },
+          });
+
+          await tx.resource.update({
+            where: { id: resourceId },
+            data: { currentVersionId: newVersion.id, state: "APPROVED", updatedAt: new Date() },
+          });
+        }
+
+        const updated = await tx.resource.findUniqueOrThrow({ where: { id: resourceId }, select: detailSelect });
+        return toResourceDetail(updated);
+      });
+
+      return result;
+    } catch (err) {
+      if (input.driveFileId && isDrive) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
+  // Branch 2: Brand New Resource
+  if (!input.title || !input.resourceType || !input.courseId) {
+    if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+    throw AppError.badRequest("title, resourceType, and courseId are required to complete a new resource upload", "VALIDATION_ERROR");
+  }
+
+  const uploadInput: UploadResourceInput = {
+    title: input.title,
+    description: input.description,
+    tags: input.tags,
+    resourceType: input.resourceType,
+    audience: input.audience,
+    isProtected: ticket.isProtected,
+    folderId: input.folderId,
+    courseId: input.courseId,
+    semesterCourseId: input.semesterCourseId,
+    categoryId: input.categoryId,
+    collegeId: input.collegeId,
+    sessionIds: input.sessionIds,
+  };
+
+  if (uploadInput.folderId) {
+    await ensureOwnedActiveFolder(auth.userId, uploadInput.folderId);
+  }
+
+  const context = await resolveUploadContext(auth, uploadInput);
+  const contentHash = isDrive && verifiedFile
+    ? (verifiedFile.sha256Checksum ?? verifiedFile.md5Checksum ?? input.driveFileId!)
+    : sha256(Buffer.from(input.driveFileId ?? randomUUID()));
+
+  const existingFile = await prisma.physicalFile.findUnique({
+    where: { contentHash },
+    select: { id: true },
+  });
+
+  const physicalFileId = existingFile?.id ?? randomUUID();
+  const versionState = context.state === "APPROVED" ? "APPROVED" : "PENDING";
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      if (!existingFile && isDrive && input.driveFileId) {
+        await tx.physicalFile.create({
+          data: {
+            id: physicalFileId,
+            contentHash,
+            sizeBytes: BigInt(verifiedFile?.size ?? ticket.sizeBytes),
+            mimeType: verifiedFile?.mimeType ?? ticket.mimeType,
+            storageProvider: "GOOGLE_DRIVE",
+            driveFileId: input.driveFileId,
+            driveFolderId: config.drive.rootFolderId,
+          },
+        });
+      }
+
+      const resource = await tx.resource.create({
+        data: {
+          uploaderId: auth.userId,
+          uploaderType: context.policy.uploaderType,
+          collegeId: context.collegeId,
+          departmentId: context.departmentId,
+          courseId: context.courseId,
+          semesterCourseId: context.semesterCourseId,
+          categoryId: context.categoryId,
+          sessionId: context.policy.sessionId,
+          title: uploadInput.title,
+          description: uploadInput.description ?? null,
+          tags: uploadInput.tags && uploadInput.tags.length > 0 ? uploadInput.tags.join(",") : null,
+          resourceType: uploadInput.resourceType,
+          audience: context.audience,
+          isProtected: Boolean(ticket.isProtected),
+          folderId: uploadInput.folderId ?? null,
+          state: context.state,
+        },
+        select: { id: true },
+      });
+
+      const version = await tx.resourceVersion.create({
+        data: {
+          resourceId: resource.id,
+          versionNo: 1,
+          physicalFileId,
+          state: versionState,
+          uploadedById: auth.userId,
+        },
+        select: { id: true },
+      });
+
+      await tx.resource.update({
+        where: { id: resource.id },
+        data: { currentVersionId: version.id },
+      });
+
+      if (context.audience === "PERMITTED" && context.sessionIds.length > 0) {
+        await tx.resourceBatchGrant.createMany({
+          data: context.sessionIds.map((sessionId) => ({
+            resourceId: resource.id,
+            sessionId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+            grantedById: auth.userId,
+          })),
+        });
+      }
+
+      return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
+    });
+
+    return toResourceDetail(created);
+  } catch (err) {
+    if (input.driveFileId && isDrive) {
+      await deleteDriveFile(input.driveFileId).catch(() => undefined);
+    }
+    throw err;
   }
 };
 

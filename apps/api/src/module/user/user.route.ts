@@ -28,7 +28,7 @@ import {
  * college (S2-B6). A Platform Admin passes every role check (A.4).
  * Fine-grained scope (which batch / which college) is enforced in the service.
  */
-export const userRouter = Router();
+export const userRouter: Router = Router();
 
 userRouter.use(checkAuth);
 

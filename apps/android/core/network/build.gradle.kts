@@ -12,7 +12,8 @@ android {
 
     defaultConfig {
         minSdk = 26
-        buildConfigField("String", "BASE_URL", "\"http://localhost:5000\"")
+        val baseUrl = System.getenv("API_BASE_URL") ?: "http://192.168.0.192:5000"
+        buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
         buildConfigField("String", "ANDROID_CLIENT_SECRET", "\"notekoi-android-dev-secret\"")
     }
 
