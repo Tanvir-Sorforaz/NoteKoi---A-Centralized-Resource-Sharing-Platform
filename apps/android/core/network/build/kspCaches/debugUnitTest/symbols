@@ -1,1 +1,0 @@
-{"src/test/kotlin/com/notekoi/core/network/ProtectedClientInterceptorTest.kt":["<init>:com.notekoi.core.network.ProtectedClientInterceptorTest","attaches HMAC headers only for resource download paths:com.notekoi.core.network.ProtectedClientInterceptorTest","ProtectedClientInterceptorTest:com.notekoi.core.network"]}

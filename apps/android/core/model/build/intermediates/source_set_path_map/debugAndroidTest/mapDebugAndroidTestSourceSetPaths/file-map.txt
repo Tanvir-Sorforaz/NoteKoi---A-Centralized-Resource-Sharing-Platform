@@ -1,5 +1,0 @@
-com.notekoi.core.model.test.model-androidTest-0 /home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/core/model/build/generated/res/resValues/androidTest/debug
-com.notekoi.core.model.test.model-mergeDebugAndroidTestResources-1 /home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/core/model/build/intermediates/incremental/debugAndroidTest/mergeDebugAndroidTestResources/merged.dir
-com.notekoi.core.model.test.model-mergeDebugAndroidTestResources-2 /home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/core/model/build/intermediates/incremental/debugAndroidTest/mergeDebugAndroidTestResources/stripped.dir
-com.notekoi.core.model.test.model-debugAndroidTest-3 /home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/core/model/build/intermediates/merged_res/debugAndroidTest/mergeDebugAndroidTestResources
-com.notekoi.core.model.test.model-debug-4 /home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/core/model/build/intermediates/packaged_res/debug/packageDebugResources
