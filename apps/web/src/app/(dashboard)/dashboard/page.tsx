@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Building2, LayoutGrid, Plus, Upload, UserRound } from "lucide-react";
+import { Bell, BookOpen, Building2, ClipboardCheck, FileText, LayoutGrid, Plus, Upload, UserRound, Users } from "lucide-react";
 import { RequireAuth } from "@/components/auth-guard";
 import { useMe } from "@/features/auth/hooks/use-auth";
+import { useOpenEscalationTotal, usePendingReportTotal } from "@/features/governance/hooks";
+import { useTeacherVerifications } from "@/features/users/hooks";
 
 function DashboardContent() {
   const me = useMe();
@@ -15,6 +17,30 @@ function DashboardContent() {
   const department = profile?.kind === "student" ? profile.department.name : profile?.kind === "teacher" ? profile.departments.map((item) => item.name).join(", ") : "";
   const session = profile?.kind === "student" ? profile.session.name : "";
   const roleLabel = user.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ? "CR" : user.type === "STUDENT" ? "Student" : user.type === "TEACHER" ? "Teacher" : "Admin";
+
+  if (user.roles.some((role) => role.role === "PLATFORM_ADMIN")) {
+    const adminShortcuts = [
+      { href: "/admin/colleges", title: "Colleges", description: "Create and manage colleges.", icon: Building2 },
+      { href: "/admin/departments", title: "Departments", description: "Manage global departments and sessions.", icon: LayoutGrid },
+      { href: "/admin/courses", title: "Courses", description: "Maintain the semester course catalog.", icon: BookOpen },
+      { href: "/admin/sub-admins", title: "Sub Admins", description: "Appoint administrators for each college.", icon: UserRound },
+      { href: "/admin/audit-log", title: "Audit log", description: "Review privileged changes.", icon: ClipboardCheck },
+      { href: "/dashboard#profile", title: "Profile and settings", description: "Manage your profile and preferences.", icon: UserRound },
+    ] as const;
+    return <div className="dashboard-page">
+      <section className="welcome-card">
+        <h1>Welcome back, {user.name}</h1>
+        <p>Manage colleges, academic catalogs and administrator access across NoteKoi.</p>
+        <div className="badge-row"><span className="role-chip">Platform Admin</span></div>
+      </section>
+      <h2 className="shortcuts-title">Shortcuts</h2>
+      <div className="shortcuts-grid">{adminShortcuts.map(({ href, title, description, icon: Icon }) => <Link href={href} key={title} className="shortcut-card"><span className="shortcut-icon"><Icon /></span><strong>{title}</strong><span className="shortcut-description">{description}</span></Link>)}</div>
+    </div>;
+  }
+
+  if (user.roles.some((role) => role.role === "SUB_ADMIN") && profile?.kind === "teacher") {
+    return <SubAdminDashboard name={user.name} college={profile.college.name} />;
+  }
 
   const shortcuts = [
     { href: "/semesters", title: "Semesters", description: "Open the notes for each semester, course and teacher.", icon: LayoutGrid },
@@ -70,6 +96,31 @@ function DashboardContent() {
       </div>
     </div>
   );
+}
+
+function SubAdminDashboard({ name, college }: { name: string; college: string }) {
+  const teachers = useTeacherVerifications({ status: "PENDING_VERIFICATION", limit: 100 });
+  const reports = usePendingReportTotal();
+  const escalations = useOpenEscalationTotal();
+  const pendingCount = reports.data !== undefined && escalations.data !== undefined ? reports.data + escalations.data : undefined;
+  const shortcuts = [
+    { href: "/teachers", title: "Teachers", description: "Verify teacher registrations.", icon: Users, count: teachers.data?.length },
+    { href: "/cr-co-cr", title: "CR and Co-CR", description: "Manage representatives for each batch.", icon: ClipboardCheck, count: undefined },
+    { href: "/reports", title: "Reports", description: "Review reports and escalations.", icon: FileText, count: pendingCount },
+    { href: "/platform-files", title: "Platform files", description: "Browse files shared with everyone.", icon: LayoutGrid, count: undefined },
+    { href: "/notifications", title: "Notifications", description: "Review your latest updates.", icon: Bell, count: undefined },
+    { href: "/dashboard#profile", title: "Profile and settings", description: "Manage your profile and preferences.", icon: UserRound, count: undefined },
+  ] as const;
+
+  return <div className="dashboard-page">
+    <section className="welcome-card">
+      <h1>Welcome back, {name}</h1>
+      <p>Keep teacher registrations, batch representatives and shared resources moving.</p>
+      <div className="badge-row"><span className="neutral-chip">{college}</span><span className="role-chip">Sub Admin</span></div>
+    </section>
+    <h2 className="shortcuts-title">Shortcuts</h2>
+    <div className="shortcuts-grid">{shortcuts.map(({ href, title, description, icon: Icon, count }) => <Link href={href} key={title} className="shortcut-card"><span className="shortcut-icon"><Icon /></span>{count && count > 0 ? <span className="shortcut-count" aria-label={`${count} pending`}>{count}</span> : null}<strong>{title}</strong><span className="shortcut-description">{description}</span></Link>)}</div>
+  </div>;
 }
 
 export default function DashboardPage() {

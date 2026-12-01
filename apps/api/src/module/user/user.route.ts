@@ -14,6 +14,7 @@ import {
   rejectVerificationSchema,
   resubmitProfileSchema,
   revokeRoleSchema,
+  replaceRoleSchema,
   roleIdParamsSchema,
   roleListQuerySchema,
   teacherDepartmentsSchema,
@@ -139,6 +140,12 @@ userRouter.post(
   checkRole("SUB_ADMIN"),
   validateRequest({ body: appointCrSchema }),
   controller.appointCr,
+);
+userRouter.post(
+  "/roles/:roleId/replace",
+  checkRole("SUB_ADMIN"),
+  validateRequest({ params: roleIdParamsSchema, body: replaceRoleSchema }),
+  controller.replaceCr,
 );
 userRouter.post(
   "/roles/:roleId/revoke",

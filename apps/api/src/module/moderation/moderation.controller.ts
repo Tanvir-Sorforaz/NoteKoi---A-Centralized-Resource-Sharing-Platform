@@ -6,6 +6,7 @@ import * as moderationService from "./moderation.service.js";
 import type {
   CreateEscalationInput,
   DecideEscalationInput,
+  EscalationResourceActionInput,
   ListEscalationsQuery,
   ModerationHistoryQuery,
   ModerationQueueQuery,
@@ -89,4 +90,11 @@ export const decideEscalation: RequestHandler = async (req, res) => {
   const result = await moderationService.decideEscalation(requireAuth(req), params.id, body);
 
   sendResponse(res, { message: "Escalation resolved", data: result });
+};
+
+export const actOnEscalatedResource: RequestHandler = async (req, res) => {
+  const { params, body } = getValidated<EscalationResourceActionInput, never, ModerationResourceIdParams>(res);
+  const result = await moderationService.actOnEscalatedResource(requireAuth(req), params.id, body);
+
+  sendResponse(res, { message: "Escalated resource action completed", data: result });
 };

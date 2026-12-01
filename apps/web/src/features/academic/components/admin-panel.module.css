@@ -1,0 +1,230 @@
+.page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+}
+
+.filter {
+  display: flex;
+  width: min(100%, 240px);
+  flex-direction: column;
+  gap: 4px;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filter select {
+  height: 32px;
+  width: 100%;
+  border-color: hsl(var(--primary));
+  font-size: 12px;
+}
+
+.table {
+  overflow: visible;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+}
+
+.tableHead,
+.tableRow {
+  display: grid;
+  grid-template-columns: var(--admin-columns);
+  align-items: center;
+  gap: 10px;
+}
+
+.tableHead {
+  min-height: 30px;
+  padding: 7px 14px;
+  background: hsl(var(--surface-secondary));
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.tableRow {
+  min-height: 50px;
+  padding: 8px 14px;
+  border-top: 1px solid hsl(var(--border));
+  font-size: 13px;
+}
+
+.tableHead > *,
+.tableRow > * {
+  min-width: 0;
+  justify-self: center;
+  text-align: center;
+}
+
+.tableHead > :first-child,
+.tableRow > :first-child {
+  justify-self: start;
+  text-align: left;
+}
+
+.primaryCell {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.dangerButton { border-color: hsl(var(--destructive) / 25%) !important; background: hsl(var(--card)) !important; color: hsl(var(--destructive)) !important; }
+
+.successChip,
+.neutralChip,
+.warningChip,
+.dangerChip,
+.teacherChip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.successChip { background: hsl(var(--success-soft)); color: hsl(var(--success)); }
+.neutralChip { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.warningChip { background: hsl(var(--warning-soft)); color: hsl(var(--warning)); }
+.dangerChip { background: hsl(var(--danger-soft)); color: hsl(var(--destructive)); }
+.teacherChip { background: hsl(var(--purple-soft)); color: hsl(var(--purple)); }
+
+.mobileCards { display: none; }
+
+.mobileCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+}
+
+.mobileCard h2 { font-size: 16px; font-weight: 600; }
+.mobileCard .actions { justify-content: flex-start; }
+
+.dialogBackdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: hsl(var(--foreground) / 34%);
+}
+
+.dialog {
+  width: min(100%, 440px);
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  box-shadow: 0 16px 48px hsl(var(--foreground) / 18%);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.dialogHeader h2 { font-size: 16px; font-weight: 600; }
+.dialogForm { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.dialogField { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; }
+.dialogActions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.dialogError { padding: 8px 10px; border-left: 3px solid hsl(var(--destructive)); background: hsl(var(--danger-soft)); color: hsl(var(--destructive)); font-size: 13px; }
+
+@media (max-width: 767px) {
+  .heading { align-items: flex-start; }
+  .heading > button { flex: none; }
+  .table { display: none; }
+  .mobileCards { display: flex; flex-direction: column; gap: 10px; }
+  .filter { width: 100%; }
+  .dialogBackdrop { align-items: end; padding: 0; }
+  .dialog { width: 100%; max-height: 90dvh; overflow-y: auto; border-radius: 16px 16px 0 0; }
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.tabs button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tabs button.activeTab {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.actionStack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.inlineError { width: 100%; color: hsl(var(--destructive)); font-size: 11px; }
+.muted { color: hsl(var(--muted-foreground)); }
+.chipList { display: flex; flex-wrap: wrap; align-items: center; justify-self: center; gap: 5px; }
+.personCell { display: inline-flex; align-items: center; gap: 8px; text-align: left; }
+.personCell > span:last-child { display: flex; flex-direction: column; align-items: flex-start; }
+.avatar { width: 28px; height: 28px; display: grid; flex: none; place-items: center; border-radius: 999px; background: hsl(var(--purple-soft)); color: hsl(var(--purple)); font-size: 12px; font-weight: 600; }
+.collegeChecklist { display: flex; max-height: 320px; flex-direction: column; }
+.checklistRow { display: flex; min-height: 40px; align-items: center; gap: 9px; border-bottom: 1px solid hsl(var(--border)); font-size: 13px; cursor: pointer; }
+.checklistRow input { accent-color: hsl(var(--primary)); }
+.checklistRow span:nth-child(2) { flex: 1; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: hsl(var(--muted-foreground)); font-size: 12px; }
+.pagination > div { display: flex; align-items: center; gap: 8px; }
+.justification { overflow: hidden; color: hsl(var(--muted-foreground)); text-overflow: ellipsis; }
+.auditWhen { color: hsl(var(--muted-foreground)); font-size: 12px; }
+.dateFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

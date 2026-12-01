@@ -7,11 +7,12 @@ export interface ReportView {
   status: ReportStatus;
   createdAt: string;
   resolvedAt: string | null;
-  reporter: { id: string; name: string; email: string };
+  reporter: { id: string; name: string; email: string; role: string };
   resolvedBy: { id: string; name: string } | null;
   resource: {
     id: string;
     title: string;
+    resourceType: string;
     audience: AudienceType;
     uploaderType: UploaderType;
     uploader: { id: string; name: string };

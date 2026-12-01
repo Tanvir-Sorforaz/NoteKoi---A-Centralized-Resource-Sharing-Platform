@@ -1,5 +1,6 @@
 import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { prisma } from "../../lib/prisma.js";
+import { writeAuditLog } from "../../lib/audit.js";
 import { AppError } from "../../utils/AppError.js";
 import type {
   CatalogQuery,
@@ -133,10 +134,12 @@ export const addCatalogEntry = async (auth: AuthUser, input: CreateCatalogEntryI
         select: { id: true },
       });
       if (!course) throw AppError.badRequest("Choose an active course from this department", "INVALID_COURSE");
-      return tx.semesterCourse.create({
+      const entry = await tx.semesterCourse.create({
         data: { semesterId: input.semesterId, courseId: course.id },
         select: { id: true, semesterId: true, courseId: true },
       });
+      await writeAuditLog(tx, { actorId: auth.userId, action: "CATALOG_ENTRY_CREATED", targetType: "CATALOG_ENTRY", targetId: entry.id, metadata: { semesterId: input.semesterId, departmentId: input.departmentId, courseId: course.id } });
+      return entry;
     });
   } catch (error) {
     conflictIfUnique(error, "This course is already in the semester", "CATALOG_ENTRY_EXISTS");
@@ -152,8 +155,11 @@ export const renameCatalogEntry = async (auth: AuthUser, id: string, input: Rena
   });
   if (duplicate) throw AppError.conflict("This department already has a course with that name", "COURSE_NAME_TAKEN");
   try {
-    const course = await prisma.course.update({ where: { id: entry.courseId }, data: { name: input.name }, select: { id: true, name: true } });
-    return { id: entry.id, courseId: course.id, courseName: course.name };
+    return await prisma.$transaction(async (tx) => {
+      const course = await tx.course.update({ where: { id: entry.courseId }, data: { name: input.name }, select: { id: true, name: true } });
+      await writeAuditLog(tx, { actorId: auth.userId, action: "CATALOG_ENTRY_RENAMED", targetType: "CATALOG_ENTRY", targetId: id, metadata: { courseId: course.id, name: course.name } });
+      return { id: entry.id, courseId: course.id, courseName: course.name };
+    });
   } catch (error) {
     conflictIfUnique(error, "This department already has a course with that name", "COURSE_NAME_TAKEN");
   }
@@ -169,6 +175,7 @@ export const removeCatalogEntry = async (auth: AuthUser, id: string) => {
     await tx.category.deleteMany({ where: { semesterCourseId: id } });
     await tx.semesterCourseTeacher.deleteMany({ where: { semesterCourseId: id } });
     await tx.semesterCourse.delete({ where: { id } });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "CATALOG_ENTRY_REMOVED", targetType: "CATALOG_ENTRY", targetId: id });
     return { id };
   }, { isolationLevel: "Serializable" });
 };

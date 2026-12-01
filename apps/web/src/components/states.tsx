@@ -48,7 +48,7 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 p-8 text-center text-red-900">
+    <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-destructive/25 bg-[hsl(var(--danger-soft))] p-8 text-center text-destructive">
       <AlertCircle className="size-6" aria-hidden />
       <p className="font-medium">{title}</p>
       {description ? <p className="max-w-md text-sm">{description}</p> : null}
