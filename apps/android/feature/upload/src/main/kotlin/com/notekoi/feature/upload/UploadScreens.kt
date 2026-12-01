@@ -50,9 +50,15 @@ import com.notekoi.core.model.ResourceType
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.NoteKoiApi
+import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.PickerGroup
+import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ProtectedBadge
+import com.notekoi.core.ui.components.SearchableMultiSelectSheet
+import com.notekoi.core.ui.components.SearchableSingleSelectSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +70,7 @@ import javax.inject.Inject
 data class UploadOptionsState(
     val courses: List<EntityRef> = emptyList(),
     val folders: List<FolderItem> = emptyList(),
+    val sessions: List<EntityRef> = emptyList(),
     val userType: UserType = UserType.STUDENT,
     val isTeacher: Boolean = false,
     val isCr: Boolean = false,
@@ -87,6 +94,7 @@ class UploadViewModel @Inject constructor(
         viewModelScope.launch {
             val courses = runCatching { api.listCourses().data }.getOrDefault(emptyList())
             val folders = runCatching { api.listFolders().data }.getOrDefault(emptyList())
+            val sessionList = runCatching { api.listSessions().data }.getOrDefault(emptyList())
 
             val session = sessionManager.state.value as? SessionState.Authenticated
             val user = session?.user
@@ -112,6 +120,7 @@ class UploadViewModel @Inject constructor(
             _options.value = UploadOptionsState(
                 courses = courses,
                 folders = folders,
+                sessions = sessionList,
                 userType = userType,
                 isTeacher = isTeacher,
                 isCr = isCr,
@@ -662,74 +671,28 @@ fun UploadResourceContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                // Course Dropdown / Picker
-                var isCourseMenuOpen by remember { mutableStateOf(false) }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { isCourseMenuOpen = true },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        if (selectedCourse != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                ) {
-                                    Text(
-                                        text = selectedCourse.name.take(7).uppercase(),
-                                        style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                                Text(
-                                    text = selectedCourse.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "Select course *",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(Icons.Outlined.ExpandMore, contentDescription = null)
-                    }
+                // Course Picker (100+ Scale)
+                var isCourseSheetOpen by remember { mutableStateOf(false) }
+                NoteKoiSelectorField(
+                    label = "Course *",
+                    selectedTitle = selectedCourse?.name,
+                    placeholder = "Select course *",
+                    onClick = { isCourseSheetOpen = true },
+                )
 
-                    DropdownMenu(
-                        expanded = isCourseMenuOpen,
-                        onDismissRequest = { isCourseMenuOpen = false },
-                    ) {
-                        options.courses.forEach { course ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(course.name, style = MaterialTheme.typography.bodyMedium)
-                                },
-                                onClick = {
-                                    onCourseChange(course)
-                                    isCourseMenuOpen = false
-                                },
-                            )
-                        }
-                    }
+                if (isCourseSheetOpen) {
+                    SearchableSingleSelectSheet(
+                        title = "Select Course",
+                        groups = listOf(PickerGroup("Courses", options.courses.map { PickerOption(it.id, it.name) })),
+                        selectedId = selectedCourse?.id,
+                        onSelect = { opt ->
+                            onCourseChange(EntityRef(opt.id, opt.title))
+                        },
+                        onDismiss = { isCourseSheetOpen = false },
+                    )
                 }
 
-                // Resource Type Chips (Horizontal scroll, >= 48dp target)
+                // Resource Type Chips (Horizontal scroll, fixed 6 items)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -740,7 +703,7 @@ fun UploadResourceContent(
                         val isSelected = selectedType == type
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                            color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else noteKoiCardContainerColor(),
                             border = BorderStroke(
                                 1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
@@ -763,39 +726,26 @@ fun UploadResourceContent(
                     }
                 }
 
-                // Category Chips (Horizontal scroll, >= 48dp target)
-                val sampleCategories = listOf("Sir's slides", "Midterm", "Lab Manuals", "Assignments")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sampleCategories.forEach { cat ->
-                        val isCatSelected = selectedCategory == cat
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isCatSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isCatSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable { onCategoryChange(if (isCatSelected) null else cat) },
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = cat,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isCatSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                // Category Picker (100+ Scale)
+                var isCategorySheetOpen by remember { mutableStateOf(false) }
+                val sampleCategories = listOf("Sir's slides", "Midterm Exam Qs", "Lab Manuals & Code", "Assignments", "Lecture Notes")
+                NoteKoiSelectorField(
+                    label = "Category / Folder (Optional)",
+                    selectedTitle = selectedCategory,
+                    placeholder = "Select Category",
+                    onClick = { isCategorySheetOpen = true },
+                )
+
+                if (isCategorySheetOpen) {
+                    SearchableSingleSelectSheet(
+                        title = "Select Category",
+                        groups = listOf(PickerGroup("Categories", sampleCategories.map { PickerOption(it, it) })),
+                        selectedId = selectedCategory,
+                        onSelect = { opt ->
+                            onCategoryChange(opt.title)
+                        },
+                        onDismiss = { isCategorySheetOpen = false },
+                    )
                 }
             }
 
@@ -883,55 +833,28 @@ fun UploadResourceContent(
                                 }
                             }
 
-                            // Personal Folder Picker
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Personal folder",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                )
-                                var isFolderMenuOpen by remember { mutableStateOf(false) }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { isFolderMenuOpen = true },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = selectedFolder?.name ?: "None (Unassigned)",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Icon(Icons.Outlined.ExpandMore, contentDescription = null)
-                                    }
+                            // Personal Folder Picker (100+ Scale)
+                            var isFolderSheetOpen by remember { mutableStateOf(false) }
+                            NoteKoiSelectorField(
+                                label = "Personal folder",
+                                selectedTitle = selectedFolder?.name ?: "None (Unassigned)",
+                                placeholder = "Select Personal Folder",
+                                onClick = { isFolderSheetOpen = true },
+                            )
 
-                                    DropdownMenu(
-                                        expanded = isFolderMenuOpen,
-                                        onDismissRequest = { isFolderMenuOpen = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("None (Unassigned)") },
-                                            onClick = {
-                                                onFolderChange(null)
-                                                isFolderMenuOpen = false
-                                            },
-                                        )
-                                        options.folders.forEach { folder ->
-                                            DropdownMenuItem(
-                                                text = { Text(folder.name) },
-                                                onClick = {
-                                                    onFolderChange(folder)
-                                                    isFolderMenuOpen = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                            if (isFolderSheetOpen) {
+                                val folderOptions = listOf(PickerOption("", "None (Unassigned)")) +
+                                    options.folders.map { PickerOption(it.id, it.name) }
+                                SearchableSingleSelectSheet(
+                                    title = "Select Personal Folder",
+                                    groups = listOf(PickerGroup("Folders", folderOptions)),
+                                    selectedId = selectedFolder?.id ?: "",
+                                    onSelect = { opt ->
+                                        if (opt.id.isEmpty()) onFolderChange(null)
+                                        else options.folders.find { it.id == opt.id }?.let { onFolderChange(it) }
+                                    },
+                                    onDismiss = { isFolderSheetOpen = false },
+                                )
                             }
 
                             // Audience & Approval (Role-Adapted)
@@ -998,34 +921,47 @@ fun UploadResourceContent(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     if (selectedAudience == "PERMITTED") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            options.availableSessions.forEach { session ->
-                                                val has = session in selectedSessions
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = if (has) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                    modifier = Modifier
-                                                        .defaultMinSize(minHeight = 48.dp)
-                                                        .clickable { onToggleSession(session) },
-                                                ) {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = "${if (has) "✓ " else ""}$session",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = if (has) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                        )
-                                                    }
+                                        var isSessionsSheetOpen by remember { mutableStateOf(false) }
+
+                                        val selectedPills = selectedSessions.map { id ->
+                                            options.sessions.find { it.id == id }?.name ?: id
+                                        }
+
+                                        NoteKoiSelectorField(
+                                            label = "Target Sessions / Batches",
+                                            placeholder = "Select target sessions",
+                                            selectedPills = selectedPills,
+                                            onRemovePill = { name ->
+                                                val sess = options.sessions.find { it.name == name }
+                                                val idToRemove = sess?.id ?: name
+                                                onToggleSession(idToRemove)
+                                            },
+                                            onClick = { isSessionsSheetOpen = true },
+                                        )
+
+                                        if (isSessionsSheetOpen) {
+                                            val groupedSessions = remember(options.sessions, options.availableSessions) {
+                                                if (options.sessions.isNotEmpty()) {
+                                                    options.sessions.groupBy { it.code ?: "General" }
+                                                        .map { (dept, items) ->
+                                                            PickerGroup(dept, items.map { PickerOption(it.id, it.name) })
+                                                        }
+                                                } else {
+                                                    listOf(PickerGroup("Sessions", options.availableSessions.map { PickerOption(it, it) }))
                                                 }
                                             }
+
+                                            SearchableMultiSelectSheet(
+                                                title = "Select Target Sessions",
+                                                groups = groupedSessions,
+                                                selectedIds = selectedSessions,
+                                                onSelectionChanged = { set ->
+                                                    set.forEach { id -> if (id !in selectedSessions) onToggleSession(id) }
+                                                    selectedSessions.forEach { id -> if (id !in set) onToggleSession(id) }
+                                                },
+                                                onApply = {},
+                                                onDismiss = { isSessionsSheetOpen = false },
+                                            )
                                         }
                                     }
                                 } else if (options.isCr) {
@@ -1037,7 +973,7 @@ fun UploadResourceContent(
                                             val isAct = selectedAudience == aud
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = if (isAct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                                color = if (isAct) MaterialTheme.colorScheme.primary else noteKoiCardContainerColor(),
                                                 border = BorderStroke(
                                                     1.dp,
                                                     if (isAct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -1061,47 +997,60 @@ fun UploadResourceContent(
                                         }
                                     }
                                     if (selectedAudience == "PERMITTED") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            options.availableSessions.forEach { session ->
-                                                val has = session in selectedSessions
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = if (has) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                    modifier = Modifier
-                                                        .defaultMinSize(minHeight = 48.dp)
-                                                        .clickable { onToggleSession(session) },
-                                                ) {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = "${if (has) "✓ " else ""}$session",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = if (has) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                        )
-                                                    }
+                                        var isSessionsSheetOpen by remember { mutableStateOf(false) }
+
+                                        val selectedPills = selectedSessions.map { id ->
+                                            options.sessions.find { it.id == id }?.name ?: id
+                                        }
+
+                                        NoteKoiSelectorField(
+                                            label = "Target Sessions / Batches",
+                                            placeholder = "Select target sessions",
+                                            selectedPills = selectedPills,
+                                            onRemovePill = { name ->
+                                                val sess = options.sessions.find { it.name == name }
+                                                val idToRemove = sess?.id ?: name
+                                                onToggleSession(idToRemove)
+                                            },
+                                            onClick = { isSessionsSheetOpen = true },
+                                        )
+
+                                        if (isSessionsSheetOpen) {
+                                            val groupedSessions = remember(options.sessions, options.availableSessions) {
+                                                if (options.sessions.isNotEmpty()) {
+                                                    options.sessions.groupBy { it.code ?: "General" }
+                                                        .map { (dept, items) ->
+                                                            PickerGroup(dept, items.map { PickerOption(it.id, it.name) })
+                                                        }
+                                                } else {
+                                                    listOf(PickerGroup("Sessions", options.availableSessions.map { PickerOption(it, it) }))
                                                 }
                                             }
+
+                                            SearchableMultiSelectSheet(
+                                                title = "Select Target Sessions",
+                                                groups = groupedSessions,
+                                                selectedIds = selectedSessions,
+                                                onSelectionChanged = { set ->
+                                                    set.forEach { id -> if (id !in selectedSessions) onToggleSession(id) }
+                                                    selectedSessions.forEach { id -> if (id !in set) onToggleSession(id) }
+                                                },
+                                                onApply = {},
+                                                onDismiss = { isSessionsSheetOpen = false },
+                                            )
                                         }
                                     }
                                 } else {
                                     // Student
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surface,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Text(
-                                            text = "College audience — Sent to your CR for review and approval before classmates can see it.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = "Uploads go to your session's CR review queue before peers can see them.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.padding(12.dp),
                                         )
                                     }

@@ -6,8 +6,10 @@ import com.notekoi.core.auth.SessionManager
 import com.notekoi.core.auth.SessionState
 import com.notekoi.core.database.DownloadedFileDao
 import com.notekoi.core.database.DownloadedFileEntity
+import com.notekoi.core.model.DismissPromotionRequestBody
 import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.FolderItem
+import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.ApiErrorMapper
@@ -35,6 +37,8 @@ data class MySpaceUiState(
     val teacherBulkMode: Boolean = false,
     val selectedUploadIds: Set<String> = emptySet(),
     val isBulkShareSheetOpen: Boolean = false,
+    val isPromotionSheetOpen: Boolean = false,
+    val pendingPromotionRequests: List<PromotionRequestItem> = emptyList(),
     val isFolderPickerOpen: Boolean = false,
     val movingResourceId: String? = null,
     val isNewFolderDialogOpen: Boolean = false,
@@ -83,6 +87,10 @@ class MySpaceViewModel @Inject constructor(
             val uploadsResult = runCatching { api.listMyResources().data }
             val folders = runCatching { api.listFolders().data }.getOrDefault(emptyList())
 
+            if (_uiState.value.isTeacher) {
+                loadPromotionRequests()
+            }
+
             uploadsResult
                 .onSuccess { uploads ->
                     _uiState.update { it.copy(isLoading = false, uploads = uploads, folders = folders, errorMessage = null) }
@@ -90,6 +98,55 @@ class MySpaceViewModel @Inject constructor(
                 .onFailure { err ->
                     val mapped = ApiErrorMapper.fromThrowable(err)
                     _uiState.update { it.copy(isLoading = false, errorMessage = mapped.message) }
+                }
+        }
+    }
+
+    fun loadPromotionRequests() {
+        viewModelScope.launch {
+            runCatching { api.listPromotionRequests("PENDING").data }
+                .onSuccess { reqs ->
+                    _uiState.update { it.copy(pendingPromotionRequests = reqs) }
+                }
+        }
+    }
+
+    fun openPromotionSheet() {
+        _uiState.update { it.copy(isPromotionSheetOpen = true) }
+    }
+
+    fun closePromotionSheet() {
+        _uiState.update { it.copy(isPromotionSheetOpen = false) }
+    }
+
+    fun approvePromotionRequest(requestId: String) {
+        viewModelScope.launch {
+            runCatching { api.approvePromotionRequest(requestId) }
+                .onSuccess {
+                    loadAll()
+                    _uiState.update {
+                        it.copy(
+                            successMessage = "Promotion request approved — resource is now Platform-wide!",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val mapped = ApiErrorMapper.fromThrowable(err)
+                    _uiState.update { it.copy(errorMessage = mapped.message) }
+                }
+        }
+    }
+
+    fun dismissPromotionRequest(requestId: String, reason: String? = null) {
+        viewModelScope.launch {
+            runCatching { api.dismissPromotionRequest(requestId, DismissPromotionRequestBody(reason)) }
+                .onSuccess {
+                    loadPromotionRequests()
+                    _uiState.update { it.copy(successMessage = "Promotion request dismissed") }
+                }
+                .onFailure { err ->
+                    val mapped = ApiErrorMapper.fromThrowable(err)
+                    _uiState.update { it.copy(errorMessage = mapped.message) }
                 }
         }
     }

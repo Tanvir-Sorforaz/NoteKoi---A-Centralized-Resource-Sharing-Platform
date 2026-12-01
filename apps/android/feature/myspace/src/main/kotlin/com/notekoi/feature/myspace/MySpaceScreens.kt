@@ -28,12 +28,14 @@ import com.notekoi.core.database.DownloadedFileEntity
 import com.notekoi.core.model.AudienceType
 import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.FolderItem
+import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.ResourceState
 import com.notekoi.core.model.UploaderType
 import com.notekoi.core.ui.components.*
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 
 // ---------------------------------------------------------------------------
 // Stateful My Space Screen
@@ -185,6 +187,15 @@ fun MySpaceScreen(
         )
     }
 
+    if (state.isPromotionSheetOpen && state.isTeacher) {
+        TeacherPromotionRequestsSheet(
+            requests = state.pendingPromotionRequests,
+            onApprove = { reqId -> viewModel.approvePromotionRequest(reqId) },
+            onDismissRequest = { reqId, reason -> viewModel.dismissPromotionRequest(reqId, reason) },
+            onDismiss = viewModel::closePromotionSheet,
+        )
+    }
+
     val activeFolder = state.folders.find { it.id == state.activeFolderId }
 
     if (activeFolder != null) {
@@ -217,6 +228,7 @@ fun MySpaceScreen(
             onRemoveOffline = viewModel::removeOffline,
             onUploadClick = onUploadClick,
             onBrowseLibraryClick = { selectedTab = 0 }, // Handled at app level or library navigation
+            onOpenPromotionSheet = viewModel::openPromotionSheet,
         )
     }
 }
@@ -247,6 +259,7 @@ fun MySpaceContent(
     onRemoveOffline: (String) -> Unit,
     onUploadClick: () -> Unit,
     onBrowseLibraryClick: () -> Unit,
+    onOpenPromotionSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -354,6 +367,8 @@ fun MySpaceContent(
                     isTeacher = state.isTeacher,
                     teacherBulkMode = state.teacherBulkMode,
                     selectedUploadIds = state.selectedUploadIds,
+                    pendingPromotionRequests = state.pendingPromotionRequests,
+                    onOpenPromotionSheet = { onOpenPromotionSheet() },
                     isLoading = state.isLoading,
                     errorMessage = state.errorMessage,
                     onStatusFilterSelect = onStatusFilterSelect,
@@ -394,6 +409,8 @@ private fun UploadsTabContent(
     isTeacher: Boolean,
     teacherBulkMode: Boolean,
     selectedUploadIds: Set<String>,
+    pendingPromotionRequests: List<PromotionRequestItem>,
+    onOpenPromotionSheet: () -> Unit,
     isLoading: Boolean,
     errorMessage: String?,
     onStatusFilterSelect: (String) -> Unit,
@@ -414,7 +431,22 @@ private fun UploadsTabContent(
         }
     }
 
+    var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+
     Column(modifier = Modifier.fillMaxSize()) {
+        if (isTeacher && pendingPromotionRequests.isNotEmpty()) {
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                NoteKoiActionStatusCard(
+                    title = "${pendingPromotionRequests.size} platform share request${if (pendingPromotionRequests.size > 1) "s" else ""} from CRs",
+                    subtitle = "Review student representative requests to publish your lecture materials platform-wide.",
+                    actionLabel = "Review requests",
+                    icon = Icons.Outlined.Upgrade,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onAction = onOpenPromotionSheet,
+                )
+            }
+        }
         if (isTeacher) {
             Row(
                 modifier = Modifier
@@ -519,33 +551,47 @@ private fun UploadsTabContent(
                 actionLabel = "Upload",
                 onAction = onUploadClick,
             )
-            else -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(filteredUploads, key = { it.id }) { item ->
-                    val isSelected = item.id in selectedUploadIds
-                    val linkedFolder = folders.find { it.id == item.folderId }
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(filteredUploads, key = { it.id }) { item ->
+                        val isSelected = item.id in selectedUploadIds
+                        val linkedFolder = folders.find { it.id == item.folderId }
 
-                    UploadCardItem(
-                        item = item,
-                        linkedFolder = linkedFolder,
-                        isTeacher = isTeacher,
-                        teacherBulkMode = teacherBulkMode,
-                        isSelected = isSelected,
-                        onCardClick = {
-                            if (teacherBulkMode) {
-                                onToggleUploadSelect(item.id)
-                            } else {
-                                onOpenResource(item.id)
-                            }
-                        },
-                        onToggleSelect = { onToggleUploadSelect(item.id) },
-                        onOpenUploadNewVersion = { onOpenUploadNewVersion(item.id) },
-                        onMoveFolder = { onOpenMoveFolder(item.id) },
-                    )
+                        UploadCardItem(
+                            item = item,
+                            linkedFolder = linkedFolder,
+                            isTeacher = isTeacher,
+                            teacherBulkMode = teacherBulkMode,
+                            isSelected = isSelected,
+                            onCardClick = {
+                                if (teacherBulkMode) {
+                                    onToggleUploadSelect(item.id)
+                                } else {
+                                    onOpenResource(item.id)
+                                }
+                            },
+                            onOpenDetails = { detailsItem = item },
+                            onToggleSelect = { onToggleUploadSelect(item.id) },
+                            onOpenUploadNewVersion = { onOpenUploadNewVersion(item.id) },
+                            onMoveFolder = { onOpenMoveFolder(item.id) },
+                        )
+                    }
                 }
             }
+        }
+
+        detailsItem?.let { item ->
+            ResourceInfoBottomSheet(
+                item = item,
+                onOpenResource = {
+                    onOpenResource(it)
+                    detailsItem = null
+                },
+                onDismiss = { detailsItem = null },
+            )
         }
     }
 }
@@ -558,6 +604,7 @@ private fun UploadCardItem(
     teacherBulkMode: Boolean,
     isSelected: Boolean,
     onCardClick: () -> Unit,
+    onOpenDetails: () -> Unit,
     onToggleSelect: () -> Unit,
     onOpenUploadNewVersion: () -> Unit,
     onMoveFolder: () -> Unit,
@@ -711,7 +758,7 @@ private fun UploadCardItem(
                 }
             }
 
-            // Quick Move to Folder Action Row
+            // Action Row with Details & Move Folder
             if (!teacherBulkMode) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
@@ -719,11 +766,16 @@ private fun UploadCardItem(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (linkedFolder != null) "In '${linkedFolder.name}'" else "Unassigned folder",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    OutlinedButton(
+                        onClick = onOpenDetails,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Details", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+
                     OutlinedButton(
                         onClick = onMoveFolder,
                         shape = RoundedCornerShape(10.dp),
@@ -1287,7 +1339,6 @@ private fun FolderPickerBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BulkShareBottomSheet(
     availableSessions: List<EntityRef>,
@@ -1297,74 +1348,216 @@ private fun BulkShareBottomSheet(
 ) {
     var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val groupedSessions = remember(availableSessions) {
+        val groups = availableSessions.groupBy { it.code ?: "Sessions" }
+        groups.map { (deptName, items) ->
+            PickerGroup(deptName, items.map { PickerOption(it.id, it.name) })
+        }
+    }
+
+    SearchableMultiSelectSheet(
+        title = "Share $selectedCount uploads to batches",
+        groups = groupedSessions,
+        selectedIds = selectedSessionIds,
+        onSelectionChanged = { selectedSessionIds = it },
+        onApply = { onShare(it.toList()) },
+        onDismiss = onDismiss,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TeacherPromotionRequestsSheet(
+    requests: List<PromotionRequestItem>,
+    onApprove: (String) -> Unit,
+    onDismissRequest: (String, String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var dismissingRequestId by remember { mutableStateOf<String?>(null) }
+    var dismissReason by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "Share $selectedCount uploads to batches",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                text = "Select one or more student batches to grant read and offline access:",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                availableSessions.forEach { session ->
-                    val isChecked = session.id in selectedSessionIds
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Platform Share Requests",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isChecked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selectedSessionIds = if (isChecked) selectedSessionIds - session.id else selectedSessionIds + session.id
-                            },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Text(
+                            text = "${requests.size}",
+                            style = NoteKoiMonoStyle.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                }
+            }
+
+            if (requests.isEmpty()) {
+                NoteKoiEmptyState(
+                    title = "No pending requests",
+                    description = "When Class Representatives request platform-wide publishing for your lecture materials, they will appear here.",
+                    icon = Icons.Outlined.Upgrade,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    items(requests, key = { it.id }) { req ->
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = noteKoiCardContainerColor(),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = session.name,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = { checked ->
-                                    selectedSessionIds = if (checked) selectedSessionIds + session.id else selectedSessionIds - session.id
-                                },
-                            )
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = req.resource?.title ?: "Lecture Resource",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                    ) {
+                                        Text(
+                                            text = "Requested by ${req.requestedBy?.name ?: "CR"} · ${req.session?.name ?: "Batch"}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+
+                                if (!req.note.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "Note: \"${req.note}\"",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(10.dp),
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Button(
+                                        onClick = { onApprove(req.id) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Approve & Promote", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            dismissingRequestId = req.id
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) {
+                                        Text("Dismiss", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-
-            Button(
-                onClick = { onShare(selectedSessionIds.toList()) },
-                enabled = selectedSessionIds.isNotEmpty(),
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp),
-            ) {
-                Text(
-                    text = "Share to ${selectedSessionIds.size} batch(es)",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
         }
+    }
+
+    dismissingRequestId?.let { reqId ->
+        AlertDialog(
+            onDismissRequest = { dismissingRequestId = null },
+            title = { Text("Dismiss Promotion Request", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Provide an optional reason for dismissing this request:", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = dismissReason,
+                        onValueChange = { dismissReason = it },
+                        placeholder = { Text("Reason (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissRequest(reqId, dismissReason.takeIf { it.isNotBlank() })
+                        dismissingRequestId = null
+                        dismissReason = ""
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Confirm Dismiss")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { dismissingRequestId = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

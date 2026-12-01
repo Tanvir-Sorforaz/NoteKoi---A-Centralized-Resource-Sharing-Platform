@@ -38,6 +38,11 @@ import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.MeResponse
 import com.notekoi.core.model.UserType
 import com.notekoi.core.ui.R
+import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.PickerGroup
+import com.notekoi.core.ui.components.PickerOption
+import com.notekoi.core.ui.components.SearchableMultiSelectSheet
+import com.notekoi.core.ui.components.SearchableSingleSelectSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
@@ -688,135 +693,78 @@ fun RegisterSection(
                     )
                 }
 
-                // College Selector
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "College",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // College Selector Field (100+ Scale)
+                var isCollegeSheetOpen by remember { mutableStateOf(false) }
+                NoteKoiSelectorField(
+                    label = "College",
+                    selectedTitle = selectedCollege?.name,
+                    placeholder = "Select College",
+                    onClick = { isCollegeSheetOpen = true },
+                )
+
+                if (isCollegeSheetOpen) {
+                    SearchableSingleSelectSheet(
+                        title = "Select College",
+                        groups = listOf(PickerGroup("Colleges", state.colleges.map { PickerOption(it.id, it.name) })),
+                        selectedId = selectedCollege?.id,
+                        onSelect = { opt ->
+                            val col = EntityRef(opt.id, opt.title)
+                            selectedCollege = col
+                            selectedDepartment = null
+                            selectedSession = null
+                            teacherDepts = emptySet()
+                            onCollegeSelected(opt.id)
+                        },
+                        onDismiss = { isCollegeSheetOpen = false },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        state.colleges.forEach { college ->
-                            val isSelected = selectedCollege?.id == college.id
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedCollege = college
-                                    selectedDepartment = null
-                                    selectedSession = null
-                                    teacherDepts = emptySet()
-                                    onCollegeSelected(college.id)
-                                },
-                                label = { Text(college.name, style = MaterialTheme.typography.labelMedium) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            )
-                        }
-                    }
                 }
 
                 // Student Form Details (Department, Session, RegNo)
                 if (isStudent) {
-                    if (state.departments.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Department",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                state.departments.forEach { dept ->
-                                    val isSelected = selectedDepartment?.id == dept.id
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = {
-                                            selectedDepartment = dept
-                                            selectedSession = null
-                                            onDepartmentSelected(dept.id)
-                                        },
-                                        label = { Text(dept.name, style = MaterialTheme.typography.labelMedium) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isSelected,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                        ),
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    )
-                                }
-                            }
-                        }
+                    var isDepartmentSheetOpen by remember { mutableStateOf(false) }
+                    var isSessionSheetOpen by remember { mutableStateOf(false) }
+
+                    NoteKoiSelectorField(
+                        label = "Department",
+                        selectedTitle = selectedDepartment?.name,
+                        placeholder = if (selectedCollege == null) "Select College first" else "Select Department",
+                        enabled = selectedCollege != null,
+                        onClick = { isDepartmentSheetOpen = true },
+                    )
+
+                    if (isDepartmentSheetOpen && selectedCollege != null) {
+                        SearchableSingleSelectSheet(
+                            title = "Select Department",
+                            groups = listOf(PickerGroup("Departments", state.departments.map { PickerOption(it.id, it.name) })),
+                            selectedId = selectedDepartment?.id,
+                            onSelect = { opt ->
+                                val dept = EntityRef(opt.id, opt.title)
+                                selectedDepartment = dept
+                                selectedSession = null
+                                onDepartmentSelected(opt.id)
+                            },
+                            onDismiss = { isDepartmentSheetOpen = false },
+                        )
                     }
 
-                    if (state.sessions.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Session / Batch",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                state.sessions.forEach { session ->
-                                    val isSelected = selectedSession?.id == session.id
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedSession = session },
-                                        label = { Text(session.name, style = MaterialTheme.typography.labelMedium) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isSelected,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            selectedBorderColor = MaterialTheme.colorScheme.secondary,
-                                        ),
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    )
-                                }
-                            }
-                        }
+                    NoteKoiSelectorField(
+                        label = "Session / Batch",
+                        selectedTitle = selectedSession?.name,
+                        placeholder = if (selectedDepartment == null) "Select Department first" else "Select Session / Batch",
+                        enabled = selectedDepartment != null,
+                        onClick = { isSessionSheetOpen = true },
+                    )
+
+                    if (isSessionSheetOpen && selectedDepartment != null) {
+                        SearchableSingleSelectSheet(
+                            title = "Select Session / Batch",
+                            groups = listOf(PickerGroup("Sessions", state.sessions.map { PickerOption(it.id, it.name) })),
+                            selectedId = selectedSession?.id,
+                            onSelect = { opt ->
+                                selectedSession = EntityRef(opt.id, opt.title)
+                            },
+                            onDismiss = { isSessionSheetOpen = false },
+                        )
                     }
 
                     OutlinedTextField(
@@ -837,72 +785,35 @@ fun RegisterSection(
                     )
                 } else {
                     // Teacher Form Details (Multi-select Departments 1–10)
-                    if (state.departments.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Select departments (1–10)",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Surface(
-                                    color = if (teacherDepts.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(999.dp),
-                                ) {
-                                    Text(
-                                        text = "${teacherDepts.size} selected",
-                                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                        color = if (teacherDepts.isNotEmpty()) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                state.departments.forEach { dept ->
-                                    val isSelected = dept.id in teacherDepts
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = {
-                                            teacherDepts = if (isSelected) teacherDepts - dept.id
-                                            else if (teacherDepts.size < 10) teacherDepts + dept.id
-                                            else teacherDepts
-                                        },
-                                        label = {
-                                            Text(
-                                                text = (if (isSelected) "✓ " else "") + dept.name,
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = isSelected,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            selectedBorderColor = MaterialTheme.colorScheme.primary,
-                                        ),
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    )
-                                }
-                            }
-                        }
+                    var isTeacherDeptsSheetOpen by remember { mutableStateOf(false) }
+
+                    val selectedDeptNames = teacherDepts.mapNotNull { deptId ->
+                        state.departments.find { it.id == deptId }?.name
+                    }
+
+                    NoteKoiSelectorField(
+                        label = "Departments (select 1–10)",
+                        placeholder = if (selectedCollege == null) "Select College first" else "Select Departments",
+                        selectedPills = selectedDeptNames,
+                        enabled = selectedCollege != null,
+                        onRemovePill = { name ->
+                            val dept = state.departments.find { it.name == name }
+                            if (dept != null) teacherDepts = teacherDepts - dept.id
+                        },
+                        onClick = { isTeacherDeptsSheetOpen = true },
+                    )
+
+                    if (isTeacherDeptsSheetOpen && selectedCollege != null) {
+                        SearchableMultiSelectSheet(
+                            title = "Select Departments (1–10)",
+                            groups = listOf(PickerGroup("Departments", state.departments.map { PickerOption(it.id, it.name) })),
+                            selectedIds = teacherDepts,
+                            onSelectionChanged = { set ->
+                                if (set.size <= 10) teacherDepts = set
+                            },
+                            onApply = { teacherDepts = it },
+                            onDismiss = { isTeacherDeptsSheetOpen = false },
+                        )
                     }
                 }
 
@@ -1414,14 +1325,24 @@ fun ResubmitProfileDialog(
         mutableStateOf(user.profile?.departments?.map { it.id }?.toSet() ?: emptySet())
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.loadColleges()
+        val prof = user.profile
+        prof?.college?.id?.let { colId ->
+            viewModel.loadDepartments(colId)
+            prof.department?.id?.let { deptId ->
+                viewModel.loadSessions(deptId)
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ResubmitProfileContent(
             user = user,
-            isLoading = state.isLoading,
-            errorMessage = state.errorMessage,
+            state = state,
             regNo = regNo,
             onRegNoChange = { regNo = it },
             selectedCollege = selectedCollege,
@@ -1431,9 +1352,9 @@ fun ResubmitProfileDialog(
             selectedSession = selectedSession,
             onSessionChange = { selectedSession = it },
             selectedDepartmentIds = selectedDepartmentIds,
-            onToggleDepartmentId = { id ->
-                selectedDepartmentIds = if (id in selectedDepartmentIds) selectedDepartmentIds - id else selectedDepartmentIds + id
-            },
+            onSetDepartmentIds = { selectedDepartmentIds = it },
+            onCollegeSelected = { colId -> viewModel.loadDepartments(colId) },
+            onDepartmentSelected = { deptId -> viewModel.loadSessions(deptId) },
             onSubmit = {
                 viewModel.resubmitProfile(
                     regNo = if (user.type == UserType.STUDENT) regNo else null,
@@ -1452,8 +1373,7 @@ fun ResubmitProfileDialog(
 @Composable
 fun ResubmitProfileContent(
     user: MeResponse,
-    isLoading: Boolean,
-    errorMessage: String?,
+    state: AuthUiState,
     regNo: String,
     onRegNoChange: (String) -> Unit,
     selectedCollege: EntityRef?,
@@ -1463,13 +1383,16 @@ fun ResubmitProfileContent(
     selectedSession: EntityRef?,
     onSessionChange: (EntityRef) -> Unit,
     selectedDepartmentIds: Set<String>,
-    onToggleDepartmentId: (String) -> Unit,
+    onSetDepartmentIds: (Set<String>) -> Unit,
+    onCollegeSelected: (String) -> Unit,
+    onDepartmentSelected: (String) -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isTeacher = user.type == UserType.TEACHER
-    val defaultDepartments = listOf("CSE", "ICT", "Mathematics", "Physics", "Chemistry", "English")
+    val isLoading = state.isLoading
+    val errorMessage = state.errorMessage
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -1588,124 +1511,105 @@ fun ResubmitProfileContent(
                 }
             }
 
-            // College Field
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "College",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // College Field (100+ Scale)
+            var isCollegeSheetOpen by remember { mutableStateOf(false) }
+            NoteKoiSelectorField(
+                label = "College",
+                selectedTitle = selectedCollege?.name ?: user.profile?.college?.name,
+                placeholder = "Select College",
+                onClick = { isCollegeSheetOpen = true },
+            )
+
+            if (isCollegeSheetOpen) {
+                SearchableSingleSelectSheet(
+                    title = "Select College",
+                    groups = listOf(PickerGroup("Colleges", state.colleges.map { PickerOption(it.id, it.name) })),
+                    selectedId = selectedCollege?.id ?: user.profile?.college?.id,
+                    onSelect = { opt ->
+                        val col = EntityRef(opt.id, opt.title)
+                        onCollegeChange(col)
+                        onCollegeSelected(opt.id)
+                    },
+                    onDismiss = { isCollegeSheetOpen = false },
                 )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = selectedCollege?.name ?: user.profile?.college?.name ?: "Select College",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
             }
 
             if (isTeacher) {
                 // Teacher: Departments (select 1–10)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Departments (select 1–10)",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "${selectedDepartmentIds.size} / 10",
-                            style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        defaultDepartments.forEach { dept ->
-                            val has = dept in selectedDepartmentIds
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (has) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (has) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clickable { onToggleDepartmentId(dept) },
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "${if (has) "✓ " else ""}$dept",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (has) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                var isTeacherDeptsSheetOpen by remember { mutableStateOf(false) }
+
+                val selectedDeptNames = selectedDepartmentIds.mapNotNull { deptId ->
+                    state.departments.find { it.id == deptId }?.name ?: user.profile?.departments?.find { it.id == deptId }?.name
+                }
+
+                NoteKoiSelectorField(
+                    label = "Departments (select 1–10)",
+                    placeholder = "Select Departments",
+                    selectedPills = selectedDeptNames,
+                    onRemovePill = { name ->
+                        val deptId = state.departments.find { it.name == name }?.id
+                            ?: user.profile?.departments?.find { it.name == name }?.id
+                        if (deptId != null) onSetDepartmentIds(selectedDepartmentIds - deptId)
+                    },
+                    onClick = { isTeacherDeptsSheetOpen = true },
+                )
+
+                if (isTeacherDeptsSheetOpen) {
+                    SearchableMultiSelectSheet(
+                        title = "Select Departments (1–10)",
+                        groups = listOf(PickerGroup("Departments", state.departments.map { PickerOption(it.id, it.name) })),
+                        selectedIds = selectedDepartmentIds,
+                        onSelectionChanged = { set ->
+                            if (set.size <= 10) onSetDepartmentIds(set)
+                        },
+                        onApply = { onSetDepartmentIds(it) },
+                        onDismiss = { isTeacherDeptsSheetOpen = false },
+                    )
                 }
             } else {
                 // Student: Department & Session + RegNo
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Department",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = selectedDepartment?.name ?: user.profile?.department?.name ?: "CSE",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
-                    }
+                var isDepartmentSheetOpen by remember { mutableStateOf(false) }
+                var isSessionSheetOpen by remember { mutableStateOf(false) }
 
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Session",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = selectedSession?.name ?: user.profile?.session?.name ?: "2023-24",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
-                    }
+                NoteKoiSelectorField(
+                    label = "Department",
+                    selectedTitle = selectedDepartment?.name ?: user.profile?.department?.name,
+                    placeholder = "Select Department",
+                    onClick = { isDepartmentSheetOpen = true },
+                )
+
+                if (isDepartmentSheetOpen) {
+                    SearchableSingleSelectSheet(
+                        title = "Select Department",
+                        groups = listOf(PickerGroup("Departments", state.departments.map { PickerOption(it.id, it.name) })),
+                        selectedId = selectedDepartment?.id ?: user.profile?.department?.id,
+                        onSelect = { opt ->
+                            val dept = EntityRef(opt.id, opt.title)
+                            onDepartmentChange(dept)
+                            onDepartmentSelected(opt.id)
+                        },
+                        onDismiss = { isDepartmentSheetOpen = false },
+                    )
+                }
+
+                NoteKoiSelectorField(
+                    label = "Session / Batch",
+                    selectedTitle = selectedSession?.name ?: user.profile?.session?.name,
+                    placeholder = "Select Session / Batch",
+                    onClick = { isSessionSheetOpen = true },
+                )
+
+                if (isSessionSheetOpen) {
+                    SearchableSingleSelectSheet(
+                        title = "Select Session / Batch",
+                        groups = listOf(PickerGroup("Sessions", state.sessions.map { PickerOption(it.id, it.name) })),
+                        selectedId = selectedSession?.id ?: user.profile?.session?.id,
+                        onSelect = { opt ->
+                            val sess = EntityRef(opt.id, opt.title)
+                            onSessionChange(sess)
+                        },
+                        onDismiss = { isSessionSheetOpen = false },
+                    )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -47,10 +47,15 @@ import com.notekoi.core.database.DownloadedFileEntity
 import com.notekoi.core.model.*
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiStatusBadge
+import com.notekoi.core.ui.components.PickerGroup
+import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ProtectedBadge
+import com.notekoi.core.ui.components.SearchableMultiSelectSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,14 +182,26 @@ fun ResourceDetailScreen(
             }
 
             if (state.isPublishGrantsVisible && state.detail != null) {
+                LaunchedEffect(Unit) { viewModel.loadSessions() }
                 PublishGrantsBottomSheet(
                     detail = state.detail!!,
+                    availableSessions = state.availableSessions,
                     isCr = state.isCr,
                     isActionLoading = state.isActionLoading,
                     onPublish = { aud, sIds -> viewModel.publishResource(aud, sIds) },
                     onPromote = viewModel::promoteResource,
                     onRevokePlatform = viewModel::revokePlatform,
                     onDismiss = { viewModel.setPublishGrantsVisible(false) },
+                )
+            }
+
+            if (state.isPromotionRequestSheetOpen && state.detail != null) {
+                RequestPromotionBottomSheet(
+                    detail = state.detail!!,
+                    isRequested = state.isPromotionRequested,
+                    isActionLoading = state.isActionLoading,
+                    onRequest = { note -> viewModel.createPromotionRequest(note) },
+                    onDismiss = { viewModel.openPromotionRequestSheet(false) },
                 )
             }
 
@@ -227,6 +244,7 @@ fun ResourceDetailContent(
     onOpenPublishGrants: () -> Unit,
     onOpenDeleteDialog: () -> Unit,
     onOpenReportDialog: () -> Unit,
+    onOpenPromotionRequestSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -736,6 +754,45 @@ fun ResourceDetailContent(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+            }
+
+            // CR Request Platform Share to Teacher
+            if (state.isCr && detail != null && detail.uploaderType == UploaderType.TEACHER && detail.state == ResourceState.APPROVED && (detail.audience == AudienceType.PERMITTED || detail.audience == AudienceType.COLLEGE)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenPromotionRequestSheet),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Outlined.Upgrade, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Column {
+                                Text(
+                                    text = if (state.isPromotionRequested) "Platform share requested" else "Request platform share",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Text(
+                                    text = "Ask ${detail.uploader.name} to publish this lecture platform-wide",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                )
+                            }
+                        }
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
             }
@@ -1394,6 +1451,7 @@ fun UploadVersionBottomSheet(
 @Composable
 fun PublishGrantsBottomSheet(
     detail: ResourceDetail,
+    availableSessions: List<EntityRef> = emptyList(),
     isCr: Boolean,
     isActionLoading: Boolean,
     onPublish: (String, List<String>) -> Unit,
@@ -1402,10 +1460,7 @@ fun PublishGrantsBottomSheet(
     onDismiss: () -> Unit,
 ) {
     var selectedAudience by remember { mutableStateOf(detail.audience.name) }
-    val batches = listOf("CSE 2023-24", "CSE 2022-23", "CSE 2021-22")
-    var selectedBatches by remember {
-        mutableStateOf(detail.grants.map { it.sessionName })
-    }
+    var selectedSessionIds by remember { mutableStateOf<Set<String>>(detail.grants.map { it.sessionId }.toSet()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1442,33 +1497,47 @@ fun PublishGrantsBottomSheet(
                 }
             }
 
-            // Permitted batch grants selector
+            // Permitted batch grants selector (100+ Scale)
             if (selectedAudience == "PERMITTED") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Batch grants (for Permitted)", style = MaterialTheme.typography.titleSmall)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        batches.forEach { b ->
-                            val isSelected = selectedBatches.contains(b)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedBatches = if (isSelected) {
-                                        selectedBatches - b
-                                    } else {
-                                        selectedBatches + b
-                                    }
-                                },
-                                label = { Text(b) },
-                                leadingIcon = if (isSelected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            )
+                var isSessionsSheetOpen by remember { mutableStateOf(false) }
+
+                val selectedPills = selectedSessionIds.map { id ->
+                    availableSessions.find { it.id == id }?.name
+                        ?: detail.grants.find { it.sessionId == id }?.sessionName
+                        ?: id
+                }
+
+                NoteKoiSelectorField(
+                    label = "Batch grants (for Permitted)",
+                    placeholder = "Select target sessions",
+                    selectedPills = selectedPills,
+                    onRemovePill = { name ->
+                        val sessId = availableSessions.find { it.name == name }?.id
+                            ?: detail.grants.find { it.sessionName == name }?.sessionId
+                            ?: name
+                        selectedSessionIds = selectedSessionIds - sessId
+                    },
+                    onClick = { isSessionsSheetOpen = true },
+                )
+
+                if (isSessionsSheetOpen) {
+                    val groupedSessions = remember(availableSessions, detail.grants) {
+                        val groups = availableSessions.groupBy { it.code ?: "Sessions" }
+                        groups.map { (deptName, items) ->
+                            PickerGroup(deptName, items.map { PickerOption(it.id, it.name) })
+                        }.ifEmpty {
+                            listOf(PickerGroup("Grants", detail.grants.map { PickerOption(it.sessionId, it.sessionName) }))
                         }
                     }
+
+                    SearchableMultiSelectSheet(
+                        title = "Select Target Sessions",
+                        groups = groupedSessions,
+                        selectedIds = selectedSessionIds,
+                        onSelectionChanged = { selectedSessionIds = it },
+                        onApply = {},
+                        onDismiss = { isSessionsSheetOpen = false },
+                    )
                 }
             }
 
@@ -1490,22 +1559,117 @@ fun PublishGrantsBottomSheet(
                         onClick = onRevokePlatform,
                         enabled = !isActionLoading,
                         shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     ) {
-                        Text("Revoke PLATFORM publication")
+                        Icon(Icons.Outlined.Undo, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Revoke PLATFORM visibility")
                     }
                 }
             }
 
             Button(
-                onClick = { onPublish(selectedAudience, selectedBatches) },
+                onClick = { onPublish(selectedAudience, selectedSessionIds.toList()) },
                 enabled = !isActionLoading,
                 shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
             ) {
-                Text("Save sharing settings")
+                Text("Save visibility & grants", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RequestPromotionBottomSheet(
+    detail: ResourceDetail,
+    isRequested: Boolean,
+    isActionLoading: Boolean,
+    onRequest: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var noteText by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Request Platform Share",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "This request goes directly to ${detail.uploader.name}.",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = "Only the instructor can publish their lecture materials platform-wide across all colleges.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text("Note for instructor (optional)") },
+                placeholder = { Text("e.g. Helpful for students across all colleges preparing for final exams.") },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Button(
+                onClick = { onRequest(noteText.takeIf { it.isNotBlank() }) },
+                enabled = !isActionLoading && !isRequested,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp),
+            ) {
+                Icon(Icons.Outlined.Upgrade, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (isRequested) "Platform share requested" else "Send request to Teacher",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
             }
         }
     }

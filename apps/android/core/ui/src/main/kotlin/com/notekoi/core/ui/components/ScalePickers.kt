@@ -781,52 +781,29 @@ fun PaginatedFooter(
 // Previews
 // ---------------------------------------------------------------------------
 
-private val sampleScaleGroups = (1..6).map { deptIdx ->
-    val deptName = when (deptIdx) {
-        1 -> "Department of Computer Science & Engineering, NoteKoi Demo College"
-        2 -> "Department of Electrical & Electronic Engineering, Rajshahi College"
-        3 -> "Department of Business Administration, Dhaka Government College"
-        4 -> "Department of Physics & Electronics, Chittagong College"
-        5 -> "Department of Chemistry & Materials Science, Sylhet MC College"
-        else -> "Department of Mathematics & Statistics, Comilla Victoria College"
-    }
-    PickerGroup(
-        title = deptName,
-        items = (1..20).map { sessionIdx ->
-            val startYear = 2010 + sessionIdx
-            PickerOption(
-                id = "dept_${deptIdx}_sess_$sessionIdx",
-                title = "Session $startYear-${(startYear + 1) % 100}",
-                subtitle = "Batch $sessionIdx · $deptName",
-                badge = if (sessionIdx % 3 == 0) "Active" else null,
-            )
-        },
-    )
-}
-
-private val samplePreselectedIds = (1..14).map { idx ->
-    val deptIdx = ((idx - 1) % 6) + 1
-    val sessionIdx = ((idx - 1) / 6) + 1
-    "dept_${deptIdx}_sess_$sessionIdx"
-}.toSet()
-
 @androidx.compose.ui.tooling.preview.Preview(
-    name = "100+ Scale Multi-Select Sheet - Light",
+    name = "Selector Field Preview - Light",
     showBackground = true,
     widthDp = 390,
-    heightDp = 844,
 )
 @Composable
-private fun ScalePickersPreview() {
+private fun NoteKoiSelectorFieldPreview() {
     com.notekoi.core.ui.theme.NoteKoiTheme(darkTheme = false) {
-        var selected by remember { mutableStateOf(samplePreselectedIds) }
-        SearchableMultiSelectSheet(
-            title = "Select Academic Sessions",
-            groups = sampleScaleGroups,
-            selectedIds = selected,
-            onSelectionChanged = { selected = it },
-            onApply = {},
-            onDismiss = {},
-        )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NoteKoiSelectorField(
+                label = "College",
+                selectedTitle = "Rajshahi University of Engineering & Technology",
+                onClick = {},
+            )
+            NoteKoiSelectorField(
+                label = "Target Sessions",
+                selectedPills = listOf("CSE 2023-24", "CSE 2022-23", "EEE 2023-24", "ME 2021-22", "Civil 2020-21"),
+                onRemovePill = {},
+                onClick = {},
+            )
+        }
     }
 }
