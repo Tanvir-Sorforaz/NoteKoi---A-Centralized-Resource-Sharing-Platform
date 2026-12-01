@@ -40,6 +40,9 @@ export const globalErrorHandler: ErrorRequestHandler = (error, req, res, next) =
   }
 
   if (error instanceof AppError) {
+    if (error.statusCode === 400) {
+      console.warn(`[400 AppError] ${req.method} ${req.originalUrl}: ${error.message} (${error.code})`);
+    }
     res.status(error.statusCode).json({
       success: false,
       message: error.message,
@@ -50,6 +53,7 @@ export const globalErrorHandler: ErrorRequestHandler = (error, req, res, next) =
   }
 
   if (error instanceof ZodError) {
+    console.warn(`[400 ZodError] ${req.method} ${req.originalUrl}: ${JSON.stringify(error.issues)}`);
     res.status(400).json({
       success: false,
       message: "Validation failed",

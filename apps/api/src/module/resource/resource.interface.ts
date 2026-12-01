@@ -34,6 +34,8 @@ export interface ResourceDetail {
   tags: string[];
   resourceType: string;
   audience: AudienceType;
+  isProtected: boolean;
+  folderId: string | null;
   state: ResourceState;
   uploaderType: UploaderType;
   collegeId: string;
@@ -66,6 +68,8 @@ export interface ResourceListItem {
   tags: string[];
   resourceType: string;
   audience: AudienceType;
+  isProtected: boolean;
+  folderId: string | null;
   state: ResourceState;
   uploaderType: UploaderType;
   collegeId: string;
@@ -82,6 +86,7 @@ export interface ResourceListItem {
   college?: { id: string; name: string };
   department: { id: string; name: string };
   course: { id: string; name: string };
+  session?: { id: string; name: string } | null;
   /** The live version; `null` only for a half-written row. */
   versionNo: number | null;
   latestVersionState: VersionState | null;
@@ -96,4 +101,20 @@ export interface ResourceListResult {
   pageSize: number;
   total: number;
   totalPages: number;
+}
+
+export interface ResourceVersionStat {
+  versionNo: number;
+  views: number;
+  downloads: number;
+}
+
+export interface ResourceStatsResponse {
+  resourceId: string;
+  totalViews: number;
+  uniqueViewers: number;
+  totalDownloads: number;
+  offlineSaves: number;
+  versionStats: ResourceVersionStat[];
+  lastViewedAt: string | null;
 }

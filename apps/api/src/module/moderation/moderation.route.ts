@@ -22,7 +22,7 @@ import {
  * student gets 403 `FORBIDDEN_SCOPE` rather than an empty queue, and a CR that
  * reaches for another batch's resource gets the same 404 as a stranger.
  */
-export const moderationRouter = Router();
+export const moderationRouter: Router = Router();
 
 moderationRouter.post(
   "/escalations",

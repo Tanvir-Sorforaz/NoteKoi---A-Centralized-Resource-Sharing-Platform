@@ -15,7 +15,7 @@ import {
  * Mounted by routes/index.ts at `/api/v1/departments`.
  * Reads are public; writes are Platform Admin only (A.4).
  */
-export const departmentRouter = Router();
+export const departmentRouter: Router = Router();
 
 departmentRouter.get(
   "/",

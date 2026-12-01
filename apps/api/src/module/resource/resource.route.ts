@@ -10,7 +10,11 @@ import {
   browseCoursesQuerySchema,
   browseFilesQuerySchema,
   browseSemestersQuerySchema,
+  bulkPromoteSchema,
   changeResourceVisibilitySchema,
+  completeUploadSchema,
+  downloadResourceQuerySchema,
+  initUploadSchema,
   listOwnResourcesQuerySchema,
   listResourcesQuerySchema,
   editResourceMetadataSchema,
@@ -32,7 +36,21 @@ import {
  * viewer gets their own matrix row, and visibility always comes from
  * `lib/visibility.ts`.
  */
-export const resourceRouter = Router();
+export const resourceRouter: Router = Router();
+
+resourceRouter.post(
+  "/uploads/init",
+  checkUploadAuth,
+  validateRequest({ body: initUploadSchema }),
+  controller.initUploadSession,
+);
+
+resourceRouter.post(
+  "/uploads/complete",
+  checkUploadAuth,
+  validateRequest({ body: completeUploadSchema }),
+  controller.completeUploadSession,
+);
 
 resourceRouter.post(
   "/",
@@ -62,6 +80,13 @@ resourceRouter.post(
   checkAuth,
   validateRequest({ params: resourceIdParamsSchema }),
   controller.promoteResource,
+);
+
+resourceRouter.post(
+  "/promote/bulk",
+  checkAuth,
+  validateRequest({ body: bulkPromoteSchema }),
+  controller.bulkPromoteResources,
 );
 
 resourceRouter.patch(
@@ -164,9 +189,16 @@ resourceRouter.get(
 );
 
 resourceRouter.get(
+  "/:id/stats",
+  checkAuth,
+  validateRequest({ params: resourceIdParamsSchema }),
+  controller.getResourceStats,
+);
+
+resourceRouter.get(
   "/:id/download",
   optionalAuth,
-  validateRequest({ params: resourceIdParamsSchema }),
+  validateRequest({ params: resourceIdParamsSchema, query: downloadResourceQuerySchema }),
   controller.downloadResource,
 );
 

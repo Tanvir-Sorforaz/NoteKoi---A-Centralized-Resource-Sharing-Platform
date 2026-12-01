@@ -1,11 +1,27 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { Request } from "express";
 import type { Readable } from "node:stream";
 import type { Prisma } from "../../../generated/prisma/client.js";
 import type { AudienceType, UploaderType } from "../../../generated/prisma/enums.js";
+import { assertAndroidProtectedClient } from "../../lib/androidClient.js";
 import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { writeAuditLog } from "../../lib/audit.js";
-import { openStoredFile, removeStoredFile, sha256, storeFile, type StoredObject } from "../../lib/drive.js";
+import { sendPushToUsers } from "../../lib/push.js";
+import { config } from "../../config/index.js";
+import {
+  createResumableUploadSession,
+  deleteDriveFile,
+  openStoredFile,
+  removeStoredFile,
+  sha256,
+  storeFile,
+  storageDriver,
+  verifyUploadedDriveFile,
+  type StoredObject,
+  type VerifiedDriveFile,
+} from "../../lib/drive.js";
 import { prisma } from "../../lib/prisma.js";
+import { redis } from "../../lib/redis.js";
 import {
   buildOwnUploadsWhere,
   buildReadableResourceWhere,
@@ -20,6 +36,7 @@ import type {
   ResourceDetail,
   ResourceListItem,
   ResourceListResult,
+  ResourceStatsResponse,
   ResourceUploadResult,
   ResourceVersionHistoryItem,
   ResourceVersionUploadResult,
@@ -34,6 +51,8 @@ import type {
   BrowseFilesQuery,
   BrowseSemestersQuery,
   ChangeResourceVisibilityInput,
+  CompleteUploadInput,
+  InitUploadInput,
   PublishResourceInput,
   ShareResourcesInput,
   UploadResourceInput,
@@ -233,6 +252,8 @@ const resolveUploadContext = async (
       if (!category) throw AppError.badRequest("Choose a category in this semester course", "INVALID_CATEGORY");
       categoryId = category.id;
     }
+  } else if (input.categoryId) {
+    throw AppError.badRequest("Choose a semester course before selecting a category", "INVALID_CATEGORY");
   }
 
   const audience = input.audience ?? policy.defaultAudience;
@@ -281,6 +302,8 @@ const detailSelect = {
   tags: true,
   resourceType: true,
   audience: true,
+  isProtected: true,
+  folderId: true,
   state: true,
   uploaderType: true,
   collegeId: true,
@@ -336,6 +359,8 @@ export const toResourceDetail = (row: DetailRow): ResourceDetail => ({
   tags: parseTags(row.tags),
   resourceType: row.resourceType,
   audience: row.audience,
+  isProtected: row.isProtected,
+  folderId: row.folderId,
   state: row.state,
   uploaderType: row.uploaderType,
   collegeId: row.collegeId,
@@ -371,6 +396,409 @@ const storageUnavailable = (): AppError =>
     "STORAGE_UNAVAILABLE",
   );
 
+const PROTECTED_ALLOWED_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+
+const assertProtectedCompatibleMime = (mimeType: string | null | undefined): void => {
+  if (!mimeType || !PROTECTED_ALLOWED_MIMES.has(mimeType)) {
+    throw AppError.badRequest(
+      "Protected resources only support PDF, PNG, and JPG files",
+      "VALIDATION_ERROR",
+    );
+  }
+};
+
+const canManagePersonalFolders = (auth: AuthUser): boolean =>
+  isPlatformAdmin(auth.roles) || (auth.type === "TEACHER" && auth.profile?.kind === "teacher");
+
+const assertPersonalFolderAllowed = (auth: AuthUser, folderId: string | null | undefined): void => {
+  if (folderId !== undefined && folderId !== null && !canManagePersonalFolders(auth)) {
+    throw AppError.forbidden(
+      "Only teachers and Platform Admins can assign personal folders",
+      "FORBIDDEN_ROLE",
+    );
+  }
+};
+
+const ensureOwnedActiveFolder = async (userId: string, folderId: string): Promise<void> => {
+  const folder = await prisma.folder.findFirst({
+    where: { id: folderId, ownerId: userId, state: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!folder) {
+    throw AppError.badRequest("Select an active personal folder you own", "INVALID_FOLDER");
+  }
+};
+
+export const initUploadSession = async (
+  auth: AuthUser,
+  input: InitUploadInput,
+  origin?: string,
+): Promise<{ mode: "DIRECT_DRIVE" | "MULTIPART_FALLBACK"; uploadSessionId: string; sessionUri?: string }> => {
+  const policy = uploadPolicy(auth);
+
+  let isProtected = Boolean(input.isProtected);
+  if (input.resourceId) {
+    const existing = await prisma.resource.findFirst({
+      where: { id: input.resourceId, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
+      select: { id: true, isProtected: true },
+    });
+    if (!existing) {
+      throw AppError.notFound("Resource not found or not owned by you", "RESOURCE_NOT_FOUND");
+    }
+    if (existing.isProtected) {
+      isProtected = true;
+    }
+  }
+
+  if (isProtected) {
+    assertProtectedCompatibleMime(input.mimeType);
+  }
+
+  const uploadSessionId = randomUUID();
+  const ticketData = {
+    userId: auth.userId,
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    sizeBytes: input.sizeBytes,
+    isProtected,
+    resourceId: input.resourceId ?? null,
+  };
+
+  await redis.set(`notekoi:upload:session:${uploadSessionId}`, JSON.stringify(ticketData), "EX", 3600);
+
+  if (storageDriver() === "GOOGLE_DRIVE") {
+    const sessionUri = await createResumableUploadSession({
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      origin,
+    });
+    return { mode: "DIRECT_DRIVE", uploadSessionId, sessionUri };
+  }
+
+  return { mode: "MULTIPART_FALLBACK", uploadSessionId };
+};
+
+export const completeUploadSession = async (
+  auth: AuthUser,
+  input: CompleteUploadInput,
+): Promise<ResourceDetail> => {
+  const ticketKey = `notekoi:upload:session:${input.uploadSessionId}`;
+  const rawTicket = await redis.getdel(ticketKey);
+
+  if (!rawTicket) {
+    throw AppError.badRequest("Upload session expired or invalid", "SESSION_EXPIRED");
+  }
+
+  const ticket = JSON.parse(rawTicket) as {
+    userId: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    isProtected: boolean;
+    resourceId: string | null;
+  };
+
+  if (ticket.userId !== auth.userId) {
+    throw AppError.badRequest("Unauthorized upload session", "SESSION_UNAUTHORIZED");
+  }
+
+  const isDrive = storageDriver() === "GOOGLE_DRIVE";
+  if (input.folderId !== undefined && input.folderId !== null) {
+    try {
+      assertPersonalFolderAllowed(auth, input.folderId);
+    } catch (err) {
+      if (isDrive && input.driveFileId) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
+  let verifiedFile: VerifiedDriveFile | null = null;
+
+  if (isDrive) {
+    if (!input.driveFileId) {
+      throw AppError.badRequest("driveFileId is required for Direct-to-Drive uploads", "DRIVE_FILE_ID_REQUIRED");
+    }
+
+    try {
+      verifiedFile = await verifyUploadedDriveFile(input.driveFileId);
+    } catch (err) {
+      if (input.driveFileId) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw AppError.badRequest(
+        `Uploaded file verification failed: ${err instanceof Error ? err.message : String(err)}`,
+        "DRIVE_VERIFICATION_FAILED",
+      );
+    }
+
+    if (verifiedFile.size <= 0 || verifiedFile.size > 50 * 1024 * 1024) {
+      await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw AppError.badRequest("Uploaded file size out of bounds (must be >0 and <= 50 MB)", "INVALID_FILE_SIZE");
+    }
+
+    if (ticket.isProtected) {
+      assertProtectedCompatibleMime(verifiedFile.mimeType);
+    }
+  }
+
+  // Branch 1: New Version for Existing Resource
+  if (ticket.resourceId) {
+    const resourceId = ticket.resourceId;
+    const resource = await prisma.resource.findFirst({
+      where: { id: resourceId, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
+      select: {
+        id: true,
+        state: true,
+        isProtected: true,
+        currentVersionId: true,
+        currentVersion: { select: { state: true } },
+      },
+    });
+
+    if (!resource) {
+      if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw resourceNotFound();
+    }
+
+    const policy = uploadPolicy(auth);
+    const contentHash = isDrive && verifiedFile
+      ? (verifiedFile.sha256Checksum ?? verifiedFile.md5Checksum ?? input.driveFileId!)
+      : sha256(Buffer.from(input.driveFileId ?? randomUUID()));
+
+    const existingFile = await prisma.physicalFile.findUnique({
+      where: { contentHash },
+      select: { id: true },
+    });
+
+    const physicalFileId = existingFile?.id ?? randomUUID();
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        if (!existingFile && isDrive && input.driveFileId) {
+          await tx.physicalFile.create({
+            data: {
+              id: physicalFileId,
+              contentHash,
+              sizeBytes: BigInt(verifiedFile?.size ?? ticket.sizeBytes),
+              mimeType: verifiedFile?.mimeType ?? ticket.mimeType,
+              storageProvider: "GOOGLE_DRIVE",
+              driveFileId: input.driveFileId,
+              driveFolderId: config.drive.rootFolderId,
+            },
+          });
+        }
+
+        const latest = await tx.resourceVersion.findFirst({
+          where: { resourceId },
+          orderBy: { versionNo: "desc" },
+          select: { versionNo: true },
+        });
+
+        const nextVersionNo = (latest?.versionNo ?? 0) + 1;
+        const versionState = policy.state;
+
+        const newVersion = await tx.resourceVersion.create({
+          data: {
+            resourceId,
+            versionNo: nextVersionNo,
+            physicalFileId,
+            state: versionState,
+            uploadedById: auth.userId,
+          },
+        });
+
+        if (policy.state === "APPROVED") {
+          await tx.resourceVersion.updateMany({
+            where: { resourceId, versionNo: { lt: nextVersionNo }, state: "APPROVED" },
+            data: { state: "SUPERSEDED" },
+          });
+
+          await tx.resource.update({
+            where: { id: resourceId },
+            data: { currentVersionId: newVersion.id, state: "APPROVED", updatedAt: new Date() },
+          });
+        }
+
+        const updated = await tx.resource.findUniqueOrThrow({ where: { id: resourceId }, select: detailSelect });
+        return toResourceDetail(updated);
+      });
+
+      if (result.uploaderType === "TEACHER" && result.state === "APPROVED") {
+        try {
+          const grants = await prisma.resourceBatchGrant.findMany({
+            where: { resourceId: result.id },
+            select: { sessionId: true },
+          });
+
+          const targetSessionIds = grants.map((g) => g.sessionId);
+          if (result.sessionId) targetSessionIds.push(result.sessionId);
+
+          if (targetSessionIds.length > 0) {
+            const students = await prisma.studentProfile.findMany({
+              where: { sessionId: { in: targetSessionIds }, verificationStatus: "ACTIVE" },
+              select: { userId: true },
+            });
+
+            const studentUserIds = Array.from(new Set(students.map((s) => s.userId)));
+
+            if (studentUserIds.length > 0) {
+              await prisma.notification.createMany({
+                data: studentUserIds.map((userId) => ({
+                  userId,
+                  type: "RESOURCE_UPDATED",
+                  payload: {
+                    resourceId: result.id,
+                    resourceTitle: result.title,
+                  },
+                })),
+              });
+
+              await sendPushToUsers(studentUserIds, {
+                title: "Lecture updated",
+                body: `${result.uploader.name} updated "${result.title}"`,
+                data: { resourceId: result.id, type: "RESOURCE_UPDATED" },
+              });
+            }
+          }
+        } catch (e) {
+          console.error("Failed to send update notification:", e);
+        }
+      }
+
+      return result;
+    } catch (err) {
+      if (input.driveFileId && isDrive) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
+  // Branch 2: Brand New Resource
+  if (!input.title || !input.resourceType || !input.courseId) {
+    if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+    throw AppError.badRequest("title, resourceType, and courseId are required to complete a new resource upload", "VALIDATION_ERROR");
+  }
+
+  const uploadInput: UploadResourceInput = {
+    title: input.title,
+    description: input.description,
+    tags: input.tags,
+    resourceType: input.resourceType,
+    audience: input.audience,
+    isProtected: ticket.isProtected,
+    folderId: input.folderId,
+    courseId: input.courseId,
+    semesterCourseId: input.semesterCourseId,
+    categoryId: input.categoryId,
+    collegeId: input.collegeId,
+    sessionIds: input.sessionIds,
+  };
+
+  if (uploadInput.folderId) {
+    try {
+      assertPersonalFolderAllowed(auth, uploadInput.folderId);
+      await ensureOwnedActiveFolder(auth.userId, uploadInput.folderId);
+    } catch (err) {
+      if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  const context = await resolveUploadContext(auth, uploadInput);
+  const contentHash = isDrive && verifiedFile
+    ? (verifiedFile.sha256Checksum ?? verifiedFile.md5Checksum ?? input.driveFileId!)
+    : sha256(Buffer.from(input.driveFileId ?? randomUUID()));
+
+  const existingFile = await prisma.physicalFile.findUnique({
+    where: { contentHash },
+    select: { id: true },
+  });
+
+  const physicalFileId = existingFile?.id ?? randomUUID();
+  const versionState = context.state === "APPROVED" ? "APPROVED" : "PENDING";
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      if (!existingFile && isDrive && input.driveFileId) {
+        await tx.physicalFile.create({
+          data: {
+            id: physicalFileId,
+            contentHash,
+            sizeBytes: BigInt(verifiedFile?.size ?? ticket.sizeBytes),
+            mimeType: verifiedFile?.mimeType ?? ticket.mimeType,
+            storageProvider: "GOOGLE_DRIVE",
+            driveFileId: input.driveFileId,
+            driveFolderId: config.drive.rootFolderId,
+          },
+        });
+      }
+
+      const resource = await tx.resource.create({
+        data: {
+          uploaderId: auth.userId,
+          uploaderType: context.policy.uploaderType,
+          collegeId: context.collegeId,
+          departmentId: context.departmentId,
+          courseId: context.courseId,
+          semesterCourseId: context.semesterCourseId,
+          categoryId: context.categoryId,
+          sessionId: context.policy.sessionId,
+          title: uploadInput.title,
+          description: uploadInput.description ?? null,
+          tags: uploadInput.tags && uploadInput.tags.length > 0 ? uploadInput.tags.join(",") : null,
+          resourceType: uploadInput.resourceType,
+          audience: context.audience,
+          isProtected: Boolean(ticket.isProtected),
+          folderId: uploadInput.folderId ?? null,
+          state: context.state,
+        },
+        select: { id: true },
+      });
+
+      const version = await tx.resourceVersion.create({
+        data: {
+          resourceId: resource.id,
+          versionNo: 1,
+          physicalFileId,
+          state: versionState,
+          uploadedById: auth.userId,
+        },
+        select: { id: true },
+      });
+
+      await tx.resource.update({
+        where: { id: resource.id },
+        data: { currentVersionId: version.id },
+      });
+
+      if (context.audience === "PERMITTED" && context.sessionIds.length > 0) {
+        await tx.resourceBatchGrant.createMany({
+          data: context.sessionIds.map((sessionId) => ({
+            resourceId: resource.id,
+            sessionId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+            grantedById: auth.userId,
+          })),
+        });
+      }
+
+      return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
+    });
+
+    return toResourceDetail(created);
+  } catch (err) {
+    if (input.driveFileId && isDrive) {
+      await deleteDriveFile(input.driveFileId).catch(() => undefined);
+    }
+    throw err;
+  }
+};
+
 /** S3-B3 — `POST /api/v1/resources` (multipart: fields + `file`). */
 export const uploadResource = async (
   auth: AuthUser,
@@ -379,6 +807,14 @@ export const uploadResource = async (
 ): Promise<ResourceUploadResult> => {
   if (!file) {
     throw AppError.badRequest("Attach the file to upload", "FILE_REQUIRED");
+  }
+
+  if (input.isProtected) {
+    assertProtectedCompatibleMime(file.mimetype);
+  }
+  assertPersonalFolderAllowed(auth, input.folderId);
+  if (input.folderId) {
+    await ensureOwnedActiveFolder(auth.userId, input.folderId);
   }
 
   const context = await resolveUploadContext(auth, input);
@@ -447,6 +883,8 @@ export const uploadResource = async (
           tags: input.tags && input.tags.length > 0 ? input.tags.join(",") : null,
           resourceType: input.resourceType,
           audience: context.audience,
+          isProtected: Boolean(input.isProtected),
+          folderId: input.folderId ?? null,
           state: context.state,
         },
         select: { id: true },
@@ -571,11 +1009,21 @@ export const editResourceMetadata = async (
       uploaderType: true,
       semesterCourseId: true,
       categoryId: true,
+      isProtected: true,
       currentVersionId: true,
+      currentVersion: { select: { physicalFile: { select: { mimeType: true } } } },
     },
   });
 
   if (!owned) throw resourceNotFound();
+
+  if (input.isProtected === true && !owned.isProtected) {
+    assertProtectedCompatibleMime(owned.currentVersion?.physicalFile?.mimeType);
+  }
+  assertPersonalFolderAllowed(auth, input.folderId);
+  if (typeof input.folderId === "string") {
+    await ensureOwnedActiveFolder(auth.userId, input.folderId);
+  }
 
   const nextSemesterCourseId = input.semesterCourseId === undefined ? owned.semesterCourseId : input.semesterCourseId;
   const nextCategoryId = input.categoryId === undefined ? owned.categoryId : input.categoryId;
@@ -623,6 +1071,8 @@ export const editResourceMetadata = async (
         ...(input.description !== undefined ? { description: input.description || null } : {}),
         ...(input.tags !== undefined ? { tags: input.tags.length > 0 ? input.tags.join(",") : null } : {}),
         ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
+        ...(input.isProtected !== undefined ? { isProtected: input.isProtected } : {}),
+        ...(input.folderId !== undefined ? { folderId: input.folderId } : {}),
         ...(placementChanged ? { semesterCourseId: nextSemesterCourseId, categoryId: nextCategoryId, courseId: nextCourseId, state: "PENDING" as const } : {}),
       },
       select: detailSelect,
@@ -645,12 +1095,16 @@ export const uploadResourceVersion = async (
     select: {
       id: true,
       state: true,
+      isProtected: true,
       currentVersionId: true,
       currentVersion: { select: { state: true } },
     },
   });
 
   if (!resource) throw resourceNotFound();
+  if (resource.isProtected) {
+    assertProtectedCompatibleMime(file.mimetype);
+  }
 
   const policy = uploadPolicy(auth);
   const contentHash = sha256(file.buffer);
@@ -1216,6 +1670,72 @@ export const promoteResource = async (auth: AuthUser, id: string): Promise<Resou
   });
 };
 
+export const bulkPromoteStudentResources = async (
+  auth: AuthUser,
+  resourceIds: string[],
+): Promise<{ promotedCount: number; promotedIds: string[] }> => {
+  if (!resourceIds || resourceIds.length === 0 || resourceIds.length > 50) {
+    throw AppError.badRequest("Provide between 1 and 50 resource IDs", "INVALID_RESOURCE_COUNT");
+  }
+
+  const isAdmin = isPlatformAdmin(auth.roles);
+  const crRoles = auth.roles.filter((role) => role.role === "CR" || role.role === "CO_CR");
+
+  if (!isAdmin && crRoles.length === 0) {
+    throw AppError.forbidden("Only an active CR, Co-CR, or Platform Admin can bulk-promote student resources", "FORBIDDEN_ROLE");
+  }
+
+  const resources = await prisma.resource.findMany({
+    where: { id: { in: resourceIds }, deletedAt: null },
+    select: {
+      id: true,
+      uploaderId: true,
+      uploaderType: true,
+      collegeId: true,
+      departmentId: true,
+      sessionId: true,
+      audience: true,
+      state: true,
+    },
+  });
+
+  if (!isAdmin) {
+    const invalid = resources.filter((r) => {
+      const inCrBatch = crRoles.some(
+        (role) =>
+          role.collegeId === r.collegeId &&
+          role.departmentId === r.departmentId &&
+          role.sessionId === r.sessionId,
+      );
+      return !inCrBatch || r.uploaderType !== "STUDENT" || r.state !== "APPROVED" || r.audience !== "COLLEGE";
+    });
+
+    if (invalid.length > 0 || resources.length !== resourceIds.length) {
+      throw AppError.forbidden(
+        "All resources must be student-uploaded, approved college-scoped files belonging strictly to your batch",
+        "INVALID_BULK_TARGET",
+      );
+    }
+  }
+
+  const validIds = resources.map((r) => r.id);
+  const now = new Date();
+
+  await prisma.resource.updateMany({
+    where: { id: { in: validIds } },
+    data: {
+      audience: "PLATFORM",
+      promotedById: auth.userId,
+      promotedAt: now,
+    },
+  });
+
+  return {
+    promotedCount: validIds.length,
+    promotedIds: validIds,
+  };
+};
+
 /** Compatibility endpoint for returning a PLATFORM resource to its owner audience. */
 export const revokePlatformResource = async (auth: AuthUser, id: string): Promise<ResourceDetail> => {
   const resource = await prisma.resource.findFirst({
@@ -1249,6 +1769,8 @@ const listSelect = {
   tags: true,
   resourceType: true,
   audience: true,
+  isProtected: true,
+  folderId: true,
   state: true,
   uploaderType: true,
   collegeId: true,
@@ -1259,6 +1781,7 @@ const listSelect = {
   college: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   course: { select: { id: true, name: true } },
+  session: { select: { id: true, name: true } },
   currentVersion: {
     select: {
       versionNo: true,
@@ -1278,6 +1801,8 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   tags: parseTags(row.tags),
   resourceType: row.resourceType,
   audience: row.audience,
+  isProtected: row.isProtected,
+  folderId: row.folderId,
   state: row.state,
   uploaderType: row.uploaderType,
   collegeId: row.collegeId,
@@ -1288,6 +1813,7 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   college: row.college,
   department: row.department,
   course: row.course,
+  session: row.session,
   versionNo: row.currentVersion?.versionNo ?? null,
   latestVersionState: row.currentVersion?.state ?? null,
   rejectionReason: row.currentVersion?.rejectionReason ?? null,
@@ -1375,6 +1901,14 @@ const buildListFilters = (query: ListResourcesQuery): Prisma.ResourceWhereInput[
   if (query.categoryId) filters.push({ categoryId: query.categoryId });
   if (query.departmentId) filters.push({ departmentId: query.departmentId });
   if (query.collegeId) filters.push({ collegeId: query.collegeId });
+  if (query.sessionId) {
+    filters.push({
+      OR: [
+        { sessionId: query.sessionId },
+        { batchGrants: { some: { sessionId: query.sessionId } } },
+      ],
+    });
+  }
   if (query.audience) filters.push({ audience: query.audience });
   if (query.resourceType) filters.push({ resourceType: query.resourceType });
 
@@ -1486,6 +2020,18 @@ export const listOwnResources = async (
   ];
 
   if (query.state) filters.push({ state: query.state });
+  if (query.audience) filters.push({ audience: query.audience });
+  if (query.folderId) filters.push({ folderId: query.folderId });
+  if (query.search) {
+    filters.push({
+      OR: [
+        { title: { contains: query.search, mode: "insensitive" } },
+        { description: { contains: query.search, mode: "insensitive" } },
+        { tags: { contains: query.search, mode: "insensitive" } },
+        { course: { name: { contains: query.search, mode: "insensitive" } } },
+      ],
+    });
+  }
 
   const where: Prisma.ResourceWhereInput = { AND: filters };
   const [total, rows] = await prisma.$transaction([
@@ -1508,8 +2054,39 @@ export const listOwnResources = async (
   };
 };
 
+const guestViewerKey = (req?: Request): string | null => {
+  if (!req) return null;
+  const ip = req.ip ?? "unknown";
+  const ua = req.header("user-agent") ?? "unknown";
+  return `guest:${createHash("sha256").update(`${ip}:${ua}`).digest("hex").slice(0, 24)}`;
+};
+
+const recordStatEvent = async (input: {
+  resourceId: string;
+  versionNo: number;
+  eventType: "VIEW" | "DOWNLOAD" | "OFFLINE_SAVE";
+  viewerKey: string | null;
+}): Promise<void> => {
+  try {
+    await prisma.resourceStatEvent.create({
+      data: {
+        resourceId: input.resourceId,
+        versionNo: input.versionNo,
+        eventType: input.eventType,
+        viewerKey: input.viewerKey,
+      },
+    });
+  } catch (error) {
+    console.error(`[resource] failed to record ${input.eventType} stat for ${input.resourceId}:`, error);
+  }
+};
+
 /** `GET /api/v1/resources/:id` — detail, with own/CR/moderator visibility. */
-export const getResourceDetail = async (viewer: Viewer, id: string): Promise<ResourceDetail> => {
+export const getResourceDetail = async (
+  viewer: Viewer,
+  id: string,
+  req?: Request,
+): Promise<ResourceDetail> => {
   const row = await prisma.resource.findFirst({
     where: { id, ...buildReadableResourceWhere(viewer) },
     select: detailSelect,
@@ -1526,6 +2103,16 @@ export const getResourceDetail = async (viewer: Viewer, id: string): Promise<Res
       sessionId: row.sessionId ?? "",
       uploaderType: row.uploaderType,
     });
+
+  const currentVersion = row.versions.find((v) => v.id === row.currentVersionId) ?? row.versions.at(-1);
+  if (currentVersion) {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: currentVersion.versionNo,
+      eventType: "VIEW",
+      viewerKey: viewer.userId ?? guestViewerKey(req),
+    });
+  }
 
   return toResourceDetail({
     ...row,
@@ -1563,6 +2150,13 @@ export interface ResourceDownload {
   mimeType: string;
   sizeBytes: number;
   versionNo: number;
+  isProtected: boolean;
+}
+
+export interface ResourceDownloadOptions {
+  versionNo?: number;
+  intent?: "preview" | "offline";
+  req?: Request;
 }
 
 /**
@@ -1570,14 +2164,26 @@ export interface ResourceDownload {
  * The visibility check is the same one the detail page uses, so a REJECTED or
  * PRIVATE row can never be fetched by someone who cannot open it.
  */
-export const openResourceDownload = async (viewer: Viewer, id: string): Promise<ResourceDownload> => {
+export const openResourceDownload = async (
+  viewer: Viewer,
+  id: string,
+  options: ResourceDownloadOptions = {},
+): Promise<ResourceDownload> => {
   const row = await prisma.resource.findFirst({
     where: { id, ...buildReadableResourceWhere(viewer) },
     select: {
+      id: true,
       title: true,
+      isProtected: true,
+      uploaderId: true,
+      uploaderType: true,
+      collegeId: true,
+      departmentId: true,
+      sessionId: true,
       currentVersion: {
         select: {
           versionNo: true,
+          state: true,
           physicalFile: {
             select: {
               id: true,
@@ -1594,9 +2200,57 @@ export const openResourceDownload = async (viewer: Viewer, id: string): Promise<
 
   if (!row) throw AppError.notFound("Resource not found", "RESOURCE_NOT_FOUND");
 
-  const file = row.currentVersion?.physicalFile;
+  if (row.isProtected && options.req) {
+    assertAndroidProtectedClient(options.req, id);
+  } else if (row.isProtected && !options.req) {
+    throw AppError.forbidden(
+      "This protected resource can only be accessed inside the NoteKoi Android app",
+      "PROTECTED_ANDROID_ONLY",
+    );
+  }
 
-  if (!row.currentVersion || !file) {
+  let targetVersion = row.currentVersion;
+
+  if (options.versionNo !== undefined && options.versionNo !== row.currentVersion?.versionNo) {
+    const canSeeNonApproved =
+      viewer.userId === row.uploaderId ||
+      moderatesResource(viewer, {
+        collegeId: row.collegeId,
+        departmentId: row.departmentId,
+        sessionId: row.sessionId ?? "",
+        uploaderType: row.uploaderType,
+      });
+
+    const requestedVersion = await prisma.resourceVersion.findUnique({
+      where: { unique_resource_version: { resourceId: row.id, versionNo: options.versionNo } },
+      select: {
+        versionNo: true,
+        state: true,
+        physicalFile: {
+          select: {
+            id: true,
+            mimeType: true,
+            sizeBytes: true,
+            storageProvider: true,
+            driveFileId: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !requestedVersion ||
+      (!canSeeNonApproved && requestedVersion.state !== "APPROVED" && requestedVersion.state !== "SUPERSEDED")
+    ) {
+      throw AppError.notFound("Requested version not found", "VERSION_NOT_FOUND");
+    }
+
+    targetVersion = requestedVersion;
+  }
+
+  const file = targetVersion?.physicalFile;
+
+  if (!targetVersion || !file) {
     throw AppError.conflict("This resource has no downloadable file", "FILE_NOT_AVAILABLE");
   }
 
@@ -1615,11 +2269,100 @@ export const openResourceDownload = async (viewer: Viewer, id: string): Promise<
     );
   }
 
+  const viewerKey = viewer.userId ?? guestViewerKey(options.req);
+  if (options.intent === "preview") {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: targetVersion.versionNo,
+      eventType: "VIEW",
+      viewerKey,
+    });
+  } else {
+    await recordStatEvent({
+      resourceId: row.id,
+      versionNo: targetVersion.versionNo,
+      eventType: "DOWNLOAD",
+      viewerKey,
+    });
+    if (options.intent === "offline") {
+      await recordStatEvent({
+        resourceId: row.id,
+        versionNo: targetVersion.versionNo,
+        eventType: "OFFLINE_SAVE",
+        viewerKey,
+      });
+    }
+  }
+
   return {
     stream,
     fileName: downloadFileName(row.title, file.mimeType),
     mimeType: file.mimeType,
     sizeBytes: Number(file.sizeBytes),
-    versionNo: row.currentVersion.versionNo,
+    versionNo: targetVersion.versionNo,
+    isProtected: row.isProtected,
+  };
+};
+
+/** `GET /api/v1/resources/:id/stats` — uploader (or PLATFORM_ADMIN) analytics. */
+export const getResourceStats = async (auth: AuthUser, id: string): Promise<ResourceStatsResponse> => {
+  const resource = await prisma.resource.findFirst({
+    where: { id, deletedAt: null, state: { not: "DELETED" } },
+    select: { id: true, uploaderId: true },
+  });
+
+  if (!resource) throw resourceNotFound();
+
+  if (resource.uploaderId !== auth.userId && !isPlatformAdmin(auth.roles)) {
+    throw AppError.forbidden("Only the uploader can view resource statistics", "FORBIDDEN_ROLE");
+  }
+
+  const events = await prisma.resourceStatEvent.findMany({
+    where: { resourceId: id },
+    select: { versionNo: true, eventType: true, viewerKey: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+
+  let totalViews = 0;
+  let totalDownloads = 0;
+  let offlineSaves = 0;
+  let lastViewedAt: string | null = null;
+  const uniqueViewerKeys = new Set<string>();
+  const byVersion = new Map<number, { views: number; downloads: number }>();
+
+  for (const event of events) {
+    const bucket = byVersion.get(event.versionNo) ?? { views: 0, downloads: 0 };
+
+    if (event.eventType === "VIEW") {
+      totalViews += 1;
+      bucket.views += 1;
+      if (event.viewerKey) uniqueViewerKeys.add(event.viewerKey);
+      if (!lastViewedAt) lastViewedAt = event.createdAt.toISOString();
+    } else if (event.eventType === "DOWNLOAD") {
+      totalDownloads += 1;
+      bucket.downloads += 1;
+    } else if (event.eventType === "OFFLINE_SAVE") {
+      offlineSaves += 1;
+    }
+
+    byVersion.set(event.versionNo, bucket);
+  }
+
+  const versionStats = [...byVersion.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([versionNo, counts]) => ({
+      versionNo,
+      views: counts.views,
+      downloads: counts.downloads,
+    }));
+
+  return {
+    resourceId: id,
+    totalViews,
+    uniqueViewers: uniqueViewerKeys.size,
+    totalDownloads,
+    offlineSaves,
+    versionStats,
+    lastViewedAt,
   };
 };

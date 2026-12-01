@@ -79,9 +79,20 @@ export const resetPasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
+export const refreshTokenSchema = z.object({
+  refreshToken: z.string("Refresh token is required").min(16, "Invalid refresh token").max(512, "Invalid refresh token"),
+});
+
+export const logoutSchema = z
+  .object({
+    refreshToken: z.string().min(16).max(512).optional(),
+  })
+  .optional();
+
 export type RegisterSchemaInput = z.infer<typeof registerSchema>;
 export type LoginSchemaInput = z.infer<typeof loginSchema>;
 export type VerifyEmailSchemaInput = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationSchemaInput = z.infer<typeof resendVerificationSchema>;
 export type ForgotPasswordSchemaInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordSchemaInput = z.infer<typeof resetPasswordSchema>;
+export type RefreshTokenSchemaInput = z.infer<typeof refreshTokenSchema>;

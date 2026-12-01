@@ -1,0 +1,86 @@
+# ==============================================================================
+# NoteKoi Android App - .gitignore
+# ==============================================================================
+# This file specifies intentionally untracked files that Git should ignore.
+# Auto-generated build artifacts, machine-specific configurations, sensitive secrets,
+# and OS junk files should not be committed or uploaded to version control.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Built Products & Compiled Outputs
+# ------------------------------------------------------------------------------
+# Output directory generated when building the project (APKs, AABs, classes, etc.)
+build/
+**/build/
+
+# Gradle caching, execution state, and Kotlin incremental compilation files
+.gradle/
+.kotlin/
+**/out/
+
+# C/C++ Native build output directories (if NDK / CMake is used)
+.cxx/
+.externalNativeBuild/
+
+# ------------------------------------------------------------------------------
+# 2. Local Machine & SDK Configuration
+# ------------------------------------------------------------------------------
+# Contains local machine-specific Android SDK/NDK path definitions (sdk.dir)
+# and local developer configurations.
+local.properties
+
+# ------------------------------------------------------------------------------
+# 3. IDE & Editor Files (Android Studio / IntelliJ / VS Code)
+# ------------------------------------------------------------------------------
+# Project metadata, local workspace layout, caches, and IDE user states.
+.idea/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+.vscode/
+
+# ------------------------------------------------------------------------------
+# 4. Keystores & Signing Credentials
+# ------------------------------------------------------------------------------
+# Sensitive cryptographic keystores and password property files used for signing.
+# MUST NOT be committed to public or private version control repositories.
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+key.properties
+signing.properties
+
+# ------------------------------------------------------------------------------
+# 5. Local Secrets & API Configuration
+# ------------------------------------------------------------------------------
+# Private API keys, local credentials, and environment overrides.
+secrets.properties
+*.env
+*.env.local
+
+# ------------------------------------------------------------------------------
+# 6. Profiling, Logs & Captures
+# ------------------------------------------------------------------------------
+# Performance traces, heap dumps, CPU profiler outputs, and crash logs.
+captures/
+profileOutput/
+*.hprof
+*.log
+hs_err_pid*
+
+# ------------------------------------------------------------------------------
+# 7. OS & System Junk Files
+# ------------------------------------------------------------------------------
+# System-generated folder metadata created by macOS, Windows, and Linux.
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db

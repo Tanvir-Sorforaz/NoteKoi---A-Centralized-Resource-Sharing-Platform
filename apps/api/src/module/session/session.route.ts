@@ -15,7 +15,7 @@ import {
  * Mounted by routes/index.ts at `/api/v1/sessions`.
  * Reads are public; writes are Platform Admin only (A.4).
  */
-export const sessionRouter = Router();
+export const sessionRouter: Router = Router();
 
 sessionRouter.get("/", optionalAuth, validateRequest({ query: sessionListQuerySchema }), controller.listSessions);
 sessionRouter.post(

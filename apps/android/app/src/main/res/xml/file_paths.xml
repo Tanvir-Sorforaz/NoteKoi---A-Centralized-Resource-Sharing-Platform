@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="office_previews"
+        path="office_previews/" />
+    <cache-path
+        name="stream_preview"
+        path="stream_preview/" />
+</paths>

@@ -6,6 +6,8 @@ import * as controller from "./auth.controller.js";
 import {
   forgotPasswordSchema,
   loginSchema,
+  logoutSchema,
+  refreshTokenSchema,
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
@@ -13,7 +15,7 @@ import {
 } from "./auth.validation.js";
 
 /** Mounted by routes/index.ts at `/api/v1/auth`. */
-export const authRouter = Router();
+export const authRouter: Router = Router();
 
 authRouter.post(
   "/register",
@@ -43,7 +45,14 @@ authRouter.post(
   controller.login,
 );
 
-authRouter.post("/logout", checkAuth, controller.logout);
+authRouter.post(
+  "/refresh",
+  rateLimiter({ name: "auth:refresh", max: 30, windowSeconds: 15 * 60 }),
+  validateRequest({ body: refreshTokenSchema }),
+  controller.refresh,
+);
+
+authRouter.post("/logout", checkAuth, validateRequest({ body: logoutSchema }), controller.logout);
 
 authRouter.post(
   "/forgot-password",

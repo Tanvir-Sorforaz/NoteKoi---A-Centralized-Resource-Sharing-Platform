@@ -15,6 +15,12 @@ import type {
 
 const PROXY_BODY_LIMIT_BYTES = 4.5 * 1024 * 1024;
 
+interface InitUploadResponseData {
+  mode: "DIRECT_DRIVE" | "MULTIPART_FALLBACK";
+  uploadSessionId: string;
+  sessionUri?: string;
+}
+
 const sendFileForm = async <T>(path: string, form: FormData, file: File): Promise<T> => {
   if (env.uploadApiBaseUrl) {
     const { data: uploadToken } = await apiPost<UploadTokenResult>("/auth/upload-token", {});
@@ -40,7 +46,79 @@ const sendFileForm = async <T>(path: string, form: FormData, file: File): Promis
   return (await apiRequest<T>(path, { method: "POST", body: form })).data;
 };
 
-export const uploadResource = async (input: ResourceUploadInput, file: File): Promise<ResourceUploadResult> => {
+const directUploadToDrive = async (
+  sessionUri: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", sessionUri);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      if (xhr.status === 200 || xhr.status === 201) {
+        try {
+          const res = JSON.parse(xhr.responseText) as { id?: string };
+          if (res.id) resolve(res.id);
+          else reject(new ApiError(xhr.status, "Drive upload response missing file ID"));
+        } catch {
+          reject(new ApiError(xhr.status, "Invalid Drive response JSON"));
+        }
+      } else {
+        reject(new ApiError(xhr.status, `Drive upload failed: ${xhr.statusText}`));
+      }
+    };
+
+    xhr.onerror = () => reject(new ApiError(0, "Network error during Drive upload"));
+    xhr.send(file);
+  });
+};
+
+export const uploadResource = async (
+  input: ResourceUploadInput,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<ResourceUploadResult> => {
+  const mimeType = file.type || "application/octet-stream";
+  const { data: initData } = await apiPost<InitUploadResponseData>("/resources/uploads/init", {
+    fileName: file.name,
+    mimeType,
+    sizeBytes: file.size,
+    isProtected: Boolean(input.isProtected),
+  });
+
+  if (initData.mode === "DIRECT_DRIVE" && initData.sessionUri) {
+    const driveFileId = await directUploadToDrive(initData.sessionUri, file, onProgress);
+    const parsedTags = input.tags
+      ? input.tags.split(",").map((t) => t.trim()).filter((t) => t.length > 0)
+      : undefined;
+
+    const { data: completed } = await apiPost<ResourceUploadResult>("/resources/uploads/complete", {
+      uploadSessionId: initData.uploadSessionId,
+      driveFileId,
+      title: input.title,
+      resourceType: input.resourceType,
+      courseId: input.courseId,
+      semesterCourseId: input.semesterCourseId,
+      categoryId: input.categoryId,
+      audience: input.audience,
+      description: input.description,
+      tags: parsedTags,
+      isProtected: input.isProtected,
+    });
+
+    return completed;
+  }
+
   const form = new FormData();
   form.set("title", input.title);
   form.set("resourceType", input.resourceType);
@@ -97,7 +175,30 @@ export const fetchResourceDetail = (id: string, signal?: AbortSignal): Promise<R
 export const updateResourceMetadata = (id: string, input: ResourceMetadataInput): Promise<ResourceDetail> =>
   apiPatch<ResourceDetail>(`/resources/${id}`, input);
 
-export const uploadResourceVersion = (id: string, file: File): Promise<ResourceVersionUploadResult> => {
+export const uploadResourceVersion = async (
+  id: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<ResourceVersionUploadResult> => {
+  const mimeType = file.type || "application/octet-stream";
+  const { data: initData } = await apiPost<InitUploadResponseData>("/resources/uploads/init", {
+    fileName: file.name,
+    mimeType,
+    sizeBytes: file.size,
+    resourceId: id,
+  });
+
+  if (initData.mode === "DIRECT_DRIVE" && initData.sessionUri) {
+    const driveFileId = await directUploadToDrive(initData.sessionUri, file, onProgress);
+
+    const { data: completed } = await apiPost<ResourceVersionUploadResult>("/resources/uploads/complete", {
+      uploadSessionId: initData.uploadSessionId,
+      driveFileId,
+    });
+
+    return completed;
+  }
+
   const form = new FormData();
   form.set("file", file);
 

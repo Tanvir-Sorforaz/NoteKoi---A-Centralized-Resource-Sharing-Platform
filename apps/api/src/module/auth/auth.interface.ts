@@ -56,6 +56,14 @@ export interface ResetPasswordInput {
   newPassword: string;
 }
 
+export interface RefreshTokenInput {
+  refreshToken: string;
+}
+
+export interface LogoutInput {
+  refreshToken?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Response shapes
 // ---------------------------------------------------------------------------
@@ -110,10 +118,19 @@ export interface MeResponse {
 export interface LoginResponse {
   user: MeResponse;
   token: string;
+  refreshToken: string;
   tokenType: "Bearer";
   /** ISO timestamp of the token expiry. */
   expiresAt: string;
   /** Seconds the cookie/token stays valid. */
+  expiresInSeconds: number;
+}
+
+export interface RefreshResponse {
+  token: string;
+  refreshToken: string;
+  tokenType: "Bearer";
+  expiresAt: string;
   expiresInSeconds: number;
 }
 

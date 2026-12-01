@@ -4,6 +4,13 @@ import { denyAccessToken, signAccessToken } from "../../lib/jwt.js";
 import { sendOtpEmail } from "../../lib/mailer.js";
 import { OTP_RESEND_COOLDOWN_SECONDS, clearOtp, issueOtp, secondsUntilResend, verifyOtp } from "../../lib/otp.js";
 import { prisma } from "../../lib/prisma.js";
+import {
+  consumeRefreshToken,
+  issueRefreshToken,
+  revokeAllUserRefreshTokens,
+  revokeRefreshFamily,
+  revokeRefreshToken,
+} from "../../lib/refreshToken.js";
 import { AppError } from "../../utils/AppError.js";
 import type {
   ForgotPasswordInput,
@@ -11,6 +18,8 @@ import type {
   LoginResponse,
   MeResponse,
   PublicRole,
+  RefreshResponse,
+  RefreshTokenInput,
   RegisterInput,
   RegisterResponse,
   ResendVerificationInput,
@@ -241,11 +250,39 @@ export const login = async (input: LoginInput): Promise<LoginResponse> => {
   }
 
   const signed = signAccessToken(user.id);
+  const { refreshToken } = await issueRefreshToken(user.id);
   const me = await buildMe(user.id);
 
   return {
     user: me,
     token: signed.token,
+    refreshToken,
+    tokenType: "Bearer",
+    expiresAt: new Date(signed.expiresAt * 1000).toISOString(),
+    expiresInSeconds: signed.ttlSeconds,
+  };
+};
+
+/** Rotates a refresh token and issues a fresh access token + refresh token pair. */
+export const refresh = async (input: RefreshTokenInput): Promise<RefreshResponse> => {
+  const { userId, familyId } = await consumeRefreshToken(input.refreshToken);
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, accountStatus: true },
+  });
+
+  if (!user || user.accountStatus === "SUSPENDED") {
+    await revokeRefreshFamily(familyId);
+    throw AppError.unauthorized("Your session has been revoked", "TOKEN_REVOKED");
+  }
+
+  const signed = signAccessToken(user.id);
+  const { refreshToken } = await issueRefreshToken(user.id, familyId);
+
+  return {
+    token: signed.token,
+    refreshToken,
     tokenType: "Bearer",
     expiresAt: new Date(signed.expiresAt * 1000).toISOString(),
     expiresInSeconds: signed.ttlSeconds,
@@ -253,10 +290,13 @@ export const login = async (input: LoginInput): Promise<LoginResponse> => {
 };
 
 /** S1-B10 — revokes the presented token for its remaining lifetime (D8). */
-export const logout = async (auth: AuthUser): Promise<SimpleMessageResponse> => {
+export const logout = async (auth: AuthUser, refreshToken?: string): Promise<SimpleMessageResponse> => {
   const remainingSeconds = auth.tokenExpiresAt - Math.floor(Date.now() / 1000);
 
   await denyAccessToken(auth.jti, remainingSeconds);
+  if (refreshToken) {
+    await revokeRefreshToken(refreshToken);
+  }
 
   return { message: "Signed out." };
 };
@@ -303,6 +343,7 @@ export const resetPassword = async (input: ResetPasswordInput): Promise<SimpleMe
 
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
   await clearOtp("reset-password", user.id);
+  await revokeAllUserRefreshTokens(user.id);
 
   return { message: "Password updated. Sign in with your new password." };
 };

@@ -9,8 +9,22 @@ export const resourceIdParamsSchema = z.object({
   id: z.uuid("Select a valid resource"),
 });
 
+export const bulkPromoteSchema = z.object({
+  resourceIds: z.array(z.string().uuid("Invalid resource ID")).min(1, "Provide at least 1 resource ID").max(50, "At most 50 resources can be promoted at once"),
+});
+
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
+
+const booleanInput = z.preprocess((value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return value;
+}, z.boolean());
 
 /** Multipart repeats the field (`sessionIds=a&sessionIds=b`), JSON clients send an array. */
 const uuidList = z.preprocess((value) => {
@@ -52,6 +66,8 @@ export const uploadResourceSchema = z
     tags: tagsInput,
     resourceType: z.enum(RESOURCE_TYPES, "Select a resource type"),
     audience: z.enum(AUDIENCES, "Select an audience").optional(),
+    isProtected: booleanInput.optional(),
+    folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
     courseId: z.uuid("Select a valid course"),
     semesterCourseId: z.preprocess(emptyToUndefined, z.uuid("Select a valid semester course").optional()),
     categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
@@ -83,6 +99,8 @@ export const editResourceMetadataSchema = z
       return tagsInput.parse(value);
     }, z.array(z.string().trim().min(1).max(32)).max(10).optional()),
     resourceType: z.enum(RESOURCE_TYPES).optional(),
+    isProtected: z.boolean().optional(),
+    folderId: z.union([z.uuid("Select a valid folder"), z.null()]).optional(),
     semesterCourseId: z.union([z.uuid(), z.null()]).optional(),
     categoryId: z.union([z.uuid(), z.null()]).optional(),
   })
@@ -162,6 +180,7 @@ export const listResourcesQuerySchema = z.object({
   categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
   departmentId: z.preprocess(emptyToUndefined, z.uuid("Select a valid department").optional()),
   collegeId: z.preprocess(emptyToUndefined, z.uuid("Select a valid college").optional()),
+  sessionId: z.preprocess(emptyToUndefined, z.uuid("Select a valid session").optional()),
   audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES, "Select a resource type").optional()),
   keyword: z.preprocess(
@@ -199,6 +218,67 @@ export const listOwnResourcesQuerySchema = listResourcesQuerySchema.extend({
     emptyToUndefined,
     z.enum(["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "DELETED"]).optional(),
   ),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
+  folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1, "Type something to search").max(100, "The search text is too long").optional(),
+  ),
 });
 
+export const downloadResourceQuerySchema = z.object({
+  versionNo: z.coerce.number().int().min(1).optional(),
+  intent: z.enum(["preview", "offline"]).optional(),
+});
+
+export type DownloadResourceQuery = z.infer<typeof downloadResourceQuerySchema>;
 export type ListOwnResourcesQuery = z.infer<typeof listOwnResourcesQuerySchema>;
+
+const FORBIDDEN_PROTECTED_EXTS = [".doc", ".docx", ".ppt", ".pptx"];
+const PROTECTED_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+
+export const initUploadSchema = z
+  .object({
+    fileName: z.string().trim().min(1, "File name is required").max(255, "File name is too long"),
+    mimeType: z.string().trim().min(1, "MIME type is required"),
+    sizeBytes: z.coerce
+      .number()
+      .int()
+      .positive("File size must be positive")
+      .max(50 * 1024 * 1024, "File size must not exceed 50 MB"),
+    isProtected: booleanInput.optional().default(false),
+    resourceId: z.preprocess(emptyToUndefined, z.uuid("Select a valid resource").optional()),
+  })
+  .superRefine((value, ctx) => {
+    const ext = value.fileName.toLowerCase();
+    const hasForbiddenExt = FORBIDDEN_PROTECTED_EXTS.some((e) => ext.endsWith(e));
+    if (value.isProtected && (hasForbiddenExt || !PROTECTED_MIMES.has(value.mimeType))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["isProtected"],
+        message: "Protected resources only support PDF, PNG, and JPG files",
+      });
+    }
+  });
+
+export type InitUploadInput = z.infer<typeof initUploadSchema>;
+
+export const completeUploadSchema = z.object({
+  uploadSessionId: z.uuid("Select a valid upload session"),
+  driveFileId: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  changelog: z.preprocess(emptyToUndefined, z.string().trim().max(1000).optional()),
+  title: z.preprocess(emptyToUndefined, z.string().trim().min(3, "Title must be at least 3 characters").max(200).optional()),
+  description: z.preprocess(emptyToUndefined, z.string().trim().max(2000).optional()),
+  tags: tagsInput,
+  resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES).optional()),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES).optional()),
+  isProtected: booleanInput.optional(),
+  folderId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  courseId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  semesterCourseId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  categoryId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  collegeId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+  sessionIds: uuidList,
+});
+
+export type CompleteUploadInput = z.infer<typeof completeUploadSchema>;
