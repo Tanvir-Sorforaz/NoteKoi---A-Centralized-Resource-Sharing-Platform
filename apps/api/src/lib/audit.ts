@@ -39,7 +39,7 @@ export const writeAuditLog = async (writer: AuditWriter, entry: AuditEntry): Pro
 export interface AuditLogView {
   id: string;
   actorId: string;
-  actor: { id: string; name: string; email: string };
+  actor: { id: string; name: string; email: string; roles: string[] };
   action: string;
   targetType: string;
   targetId: string;
@@ -60,15 +60,24 @@ export const listAuditLogs = async (input: {
   page: number;
   pageSize: number;
   action?: string;
+  actor?: string;
   actorId?: string;
   targetType?: string;
   targetId?: string;
+  fromDate?: string;
+  toDate?: string;
 }): Promise<AuditLogListResult> => {
+  const createdAt: Prisma.DateTimeFilter = {
+    ...(input.fromDate ? { gte: new Date(`${input.fromDate}T00:00:00.000Z`) } : {}),
+    ...(input.toDate ? { lt: new Date(new Date(`${input.toDate}T00:00:00.000Z`).getTime() + 86_400_000) } : {}),
+  };
   const where: Prisma.AuditLogWhereInput = {
     ...(input.action ? { action: { contains: input.action, mode: "insensitive" } } : {}),
+    ...(input.actor ? { actor: { name: { contains: input.actor, mode: "insensitive" } } } : {}),
     ...(input.actorId ? { actorId: input.actorId } : {}),
     ...(input.targetType ? { targetType: input.targetType } : {}),
     ...(input.targetId ? { targetId: input.targetId } : {}),
+    ...(input.fromDate || input.toDate ? { createdAt } : {}),
   };
 
   const [total, rows] = await prisma.$transaction([
@@ -81,7 +90,17 @@ export const listAuditLogs = async (input: {
       select: {
         id: true,
         actorId: true,
-        actor: { select: { id: true, name: true, email: true } },
+        actor: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            roles: {
+              where: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+              select: { role: true },
+            },
+          },
+        },
         action: true,
         targetType: true,
         targetId: true,
@@ -96,7 +115,7 @@ export const listAuditLogs = async (input: {
     items: rows.map((row) => ({
       id: row.id,
       actorId: row.actorId,
-      actor: row.actor,
+      actor: { ...row.actor, roles: row.actor.roles.map((role) => role.role) },
       action: row.action,
       targetType: row.targetType,
       targetId: row.targetId,

@@ -5,16 +5,23 @@ export interface GovernanceActionResult {
   requestId?: string;
 }
 
+export type ReportStatus = "PENDING" | "RESOLVED" | "DISMISSED";
+export type EscalationStatus = "OPEN" | "RESOLVED" | "DISMISSED";
+export type ResourceModerationAction =
+  | { action: "REMOVE"; note: string }
+  | { action: "VISIBILITY"; audience: "PRIVATE" | "COLLEGE" | "PLATFORM"; note: string };
+
 export interface ReportQueueItem {
   id: string;
   resourceId: string;
   reason: string;
   status: "PENDING" | "RESOLVED" | "DISMISSED";
   createdAt: string;
-  reporter: { id: string; name: string; email: string };
+  reporter: { id: string; name: string; email: string; role: string };
   resource: {
     id: string;
     title: string;
+    resourceType: string;
     audience: string;
     uploaderType: string;
     uploader: { id: string; name: string };
@@ -55,15 +62,21 @@ export interface EscalationQueueItem {
   reason: string;
   status: "OPEN" | "RESOLVED" | "DISMISSED";
   createdAt: string;
+  resolvedAt: string | null;
+  escalatedBy: { id: string; name: string; role: string };
   assignedTo: { id: string; name: string } | null;
   resource: {
     id: string;
     title: string;
+    resourceType: string;
     audience: string;
+    uploaderType: string;
     uploader: { id: string; name: string };
     course: { id: string; name: string };
     session: { id: string; name: string } | null;
   };
+  report: { id: string; reason: string; status: string } | null;
+  deletionRequest: { id: string; reason: string; status: string } | null;
 }
 
 export interface AuditLogItem {

@@ -7,6 +7,7 @@ import type {
   RoleAssignment,
   RoleListParams,
   RoleRevocation,
+  ReplaceCrInput,
   StudentDirectoryItem,
   StudentVerificationItem,
   TeacherDepartmentsResult,
@@ -68,6 +69,9 @@ export const fetchRoles = (params: RoleListParams = {}, signal?: AbortSignal): P
 
 export const appointCr = async (input: AppointCrInput): Promise<RoleAssignment> =>
   (await apiPost<RoleAssignment>("/users/roles", input)).data;
+
+export const replaceCr = async (roleId: string, input: ReplaceCrInput): Promise<RoleAssignment> =>
+  (await apiPost<RoleAssignment>(`/users/roles/${roleId}/replace`, input)).data;
 
 export const appointSubAdmin = async (input: AppointSubAdminInput): Promise<RoleAssignment> =>
   (await apiPost<RoleAssignment>("/users/roles/sub-admin", input)).data;

@@ -81,6 +81,7 @@ export interface UploadTokenResult {
 }
 
 export interface ResourceListFilters {
+  audience?: ResourceAudience;
   collegeId?: string;
   departmentId?: string;
   courseId?: string;

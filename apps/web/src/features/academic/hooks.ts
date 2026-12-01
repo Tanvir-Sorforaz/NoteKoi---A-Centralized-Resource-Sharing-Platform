@@ -156,10 +156,11 @@ export const useDepartmentDetail = (departmentId: string) =>
     enabled: departmentId.length > 0,
   });
 
-export const useSessionList = (params: SessionListParams = {}) =>
+export const useSessionList = (params: SessionListParams = {}, enabled = true) =>
   useQuery<SessionView[]>({
     queryKey: academicKeys.sessionList(params),
     queryFn: ({ signal }) => fetchSessionList(params, signal),
+    enabled,
     staleTime: 30_000,
   });
 

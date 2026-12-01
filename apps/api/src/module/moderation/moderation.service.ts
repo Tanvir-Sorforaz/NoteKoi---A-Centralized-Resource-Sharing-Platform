@@ -16,6 +16,7 @@ import type {
 import type {
   CreateEscalationInput,
   DecideEscalationInput,
+  EscalationResourceActionInput,
   ListEscalationsQuery,
   ModerationQueueQuery,
   ModerationHistoryQuery,
@@ -501,13 +502,15 @@ const escalationSelect = {
   status: true,
   createdAt: true,
   resolvedAt: true,
-  escalatedBy: { select: { id: true, name: true } },
+  escalatedBy: { select: { id: true, name: true, type: true, roles: { where: { revokedAt: null }, select: { role: true, expiresAt: true }, take: 10 } } },
   assignedTo: { select: { id: true, name: true } },
   resource: {
     select: {
       id: true,
       title: true,
+      resourceType: true,
       audience: true,
+      uploaderType: true,
       uploader: { select: { id: true, name: true } },
       course: { select: { id: true, name: true } },
       session: { select: { id: true, name: true } },
@@ -528,7 +531,11 @@ const toEscalationView = (row: EscalationRow): EscalationView => ({
   status: row.status,
   createdAt: row.createdAt.toISOString(),
   resolvedAt: row.resolvedAt?.toISOString() ?? null,
-  escalatedBy: row.escalatedBy,
+  escalatedBy: {
+    id: row.escalatedBy.id,
+    name: row.escalatedBy.name,
+    role: row.escalatedBy.roles.find((role) => !role.expiresAt || role.expiresAt > new Date())?.role ?? row.escalatedBy.type,
+  },
   assignedTo: row.assignedTo,
   resource: row.resource,
   report: row.report,
@@ -689,6 +696,7 @@ export const decideEscalation = async (
 ): Promise<EscalationView> => {
   const canResolve = isPlatformAdmin(auth.roles) || subAdminColleges(auth).length > 0;
   if (!canResolve) throw AppError.forbidden("Only a Sub Admin or Platform Admin can resolve escalations", "FORBIDDEN_SCOPE");
+  if (subAdminColleges(auth).length > 0 && !input.note) throw AppError.badRequest("A decision note is required", "DECISION_NOTE_REQUIRED");
 
   const escalation = await prisma.moderationEscalation.findFirst({
     where: { id, ...(isPlatformAdmin(auth.roles) ? {} : { assignedToId: auth.userId }) },
@@ -737,6 +745,14 @@ export const decideEscalation = async (
           data: { state: "DELETED", deletedById: auth.userId, deletedAt: resolvedAt },
         });
         if (deleted.count === 0) throw AppError.conflict("The resource is no longer available", "RESOURCE_NOT_DELETABLE");
+        await writeAuditLog(tx, {
+          actorId: auth.userId,
+          action: "RESOURCE_SOFT_DELETED",
+          targetType: "RESOURCE",
+          targetId: escalation.resourceId,
+          justification: input.note ?? null,
+          metadata: { from: "APPROVED", to: "DELETED" },
+        });
       }
 
       await notifyUsers(tx, {
@@ -757,6 +773,94 @@ export const decideEscalation = async (
     });
     if (changed.count === 0) throw AppError.conflict("This escalation has already been decided", "ESCALATION_ALREADY_DECIDED");
 
+    await writeAuditLog(tx, {
+      actorId: auth.userId,
+      action: "ESCALATION_DECIDED",
+      targetType: "MODERATION_ESCALATION",
+      targetId: id,
+      justification: input.note ?? null,
+      metadata: { from: "OPEN", to: finalStatus, decision: input.decision },
+    });
+
+    return toEscalationView(await tx.moderationEscalation.findUniqueOrThrow({ where: { id }, select: escalationSelect }));
+  });
+};
+
+export const actOnEscalatedResource = async (
+  auth: AuthUser,
+  id: string,
+  input: EscalationResourceActionInput,
+): Promise<EscalationView> => {
+  if (subAdminColleges(auth).length === 0) {
+    throw AppError.forbidden("Only a Sub Admin can take this escalation action", "FORBIDDEN_ROLE");
+  }
+  const escalation = await prisma.moderationEscalation.findFirst({
+    where: { id, status: "OPEN", assignedToId: auth.userId, reportId: { not: null } },
+    select: {
+      id: true,
+      resourceId: true,
+      reportId: true,
+      status: true,
+      resource: { select: { collegeId: true, uploaderType: true, audience: true, state: true, currentVersion: { select: { state: true } } } },
+    },
+  });
+  if (!escalation) throw escalationNotFound();
+  if (!subAdminColleges(auth).includes(escalation.resource.collegeId)) throw escalationNotFound();
+  if (escalation.resource.uploaderType !== "STUDENT" || escalation.resource.state !== "APPROVED" || escalation.resource.currentVersion?.state !== "APPROVED") {
+    throw AppError.conflict("Only approved student files can be moderated from a report escalation", "RESOURCE_NOT_APPROVED");
+  }
+  if (input.action === "VISIBILITY" && input.audience === escalation.resource.audience) {
+    throw AppError.conflict("The file already has this visibility", "RESOURCE_VISIBILITY_UNCHANGED");
+  }
+
+  const resolvedAt = new Date();
+  return prisma.$transaction(async (tx) => {
+    if (input.action === "REMOVE") {
+      const deleted = await tx.resource.updateMany({
+        where: { id: escalation.resourceId, state: "APPROVED", deletedAt: null },
+        data: { state: "DELETED", deletedAt: resolvedAt, deletedById: auth.userId },
+      });
+      if (deleted.count === 0) throw AppError.conflict("The file is no longer available", "RESOURCE_NOT_DELETABLE");
+      await tx.resourceBatchGrant.deleteMany({ where: { resourceId: escalation.resourceId } });
+      await writeAuditLog(tx, {
+        actorId: auth.userId,
+        action: "RESOURCE_SOFT_DELETED",
+        targetType: "RESOURCE",
+        targetId: escalation.resourceId,
+        justification: input.note,
+        metadata: { from: "APPROVED", to: "DELETED", audience: escalation.resource.audience },
+      });
+    } else {
+      await tx.resource.update({ where: { id: escalation.resourceId }, data: { audience: input.audience } });
+      await tx.resourceBatchGrant.deleteMany({ where: { resourceId: escalation.resourceId } });
+      await writeAuditLog(tx, {
+        actorId: auth.userId,
+        action: "RESOURCE_VISIBILITY_CHANGED",
+        targetType: "RESOURCE",
+        targetId: escalation.resourceId,
+        justification: input.note,
+        metadata: { from: escalation.resource.audience, to: input.audience },
+      });
+    }
+
+    const reportChanged = await tx.report.updateMany({
+      where: { id: escalation.reportId!, status: "PENDING" },
+      data: { status: "RESOLVED", resolvedById: auth.userId, resolvedAt },
+    });
+    if (reportChanged.count === 0) throw AppError.conflict("The report was already decided", "REPORT_ALREADY_DECIDED");
+    const escalationChanged = await tx.moderationEscalation.updateMany({
+      where: { id, status: "OPEN" },
+      data: { status: "RESOLVED", resolvedAt },
+    });
+    if (escalationChanged.count === 0) throw AppError.conflict("This escalation has already been decided", "ESCALATION_ALREADY_DECIDED");
+    await writeAuditLog(tx, {
+      actorId: auth.userId,
+      action: "ESCALATION_DECIDED",
+      targetType: "MODERATION_ESCALATION",
+      targetId: id,
+      justification: input.note,
+      metadata: { from: "OPEN", to: "RESOLVED", action: input.action, reportId: escalation.reportId },
+    });
     return toEscalationView(await tx.moderationEscalation.findUniqueOrThrow({ where: { id }, select: escalationSelect }));
   });
 };

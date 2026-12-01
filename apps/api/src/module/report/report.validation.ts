@@ -15,5 +15,16 @@ export const listReportsQuerySchema = z.object({
   pageSize: z.preprocess((value) => (value === undefined || value === "" ? undefined : value), z.coerce.number().int().min(1).max(50).default(20)),
 });
 
+export const reportDecisionSchema = z.object({
+  note: z.string().trim().min(5, "Add a decision note of at least 5 characters").max(500).optional(),
+}).default({});
+
+export const reportActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("REMOVE"), note: z.string().trim().min(5).max(500) }),
+  z.object({ action: z.literal("VISIBILITY"), audience: z.enum(["PRIVATE", "COLLEGE", "PLATFORM"]), note: z.string().trim().min(5).max(500) }),
+]);
+
 export type FileReportInput = z.infer<typeof fileReportSchema>;
 export type ListReportsQuery = z.infer<typeof listReportsQuerySchema>;
+export type ReportDecisionInput = z.infer<typeof reportDecisionSchema>;
+export type ReportActionInput = z.infer<typeof reportActionSchema>;

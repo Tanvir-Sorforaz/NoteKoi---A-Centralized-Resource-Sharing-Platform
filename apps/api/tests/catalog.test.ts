@@ -211,6 +211,14 @@ describeWithDatabase("global semester and course catalog API", () => {
     const newCourse = await prisma.course.findUniqueOrThrow({ where: { id: newCourseEntry.body.data.courseId } });
     expect(newCourse).toMatchObject({ departmentId: cseId, name: `New catalog course ${runId}` });
     expect((await api().delete(`/api/v1/catalog/${newCourseEntry.body.data.id}`).set("Cookie", admin.cookie)).status).toBe(200);
+
+    const catalogAudit = await prisma.auditLog.findMany({
+      where: { actorId: admin.userId, action: { startsWith: "CATALOG_ENTRY_" } },
+      select: { action: true },
+    });
+    expect(catalogAudit.map((entry) => entry.action)).toEqual(expect.arrayContaining([
+      "CATALOG_ENTRY_CREATED", "CATALOG_ENTRY_RENAMED", "CATALOG_ENTRY_REMOVED",
+    ]));
   });
 
   it("lets teachers link only catalog entries in their departments and blocks removal with files", async () => {

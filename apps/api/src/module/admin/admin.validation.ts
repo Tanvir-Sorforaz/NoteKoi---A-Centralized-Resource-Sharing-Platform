@@ -25,11 +25,17 @@ export const adminDeleteResourceSchema = z.object({ justification }).strict();
 
 export const auditLogQuerySchema = z.object({
   action: z.string().trim().min(1).max(100).optional(),
+  actor: z.string().trim().min(1).max(100).optional(),
   actorId: z.uuid("Select a valid actor").optional(),
   targetType: z.string().trim().min(1).max(100).optional(),
   targetId: z.uuid("Select a valid target").optional(),
+  fromDate: z.iso.date().optional(),
+  toDate: z.iso.date().optional(),
   page: z.preprocess((value) => (value === undefined || value === "" ? undefined : value), z.coerce.number().int().min(1).default(1)),
   pageSize: z.preprocess((value) => (value === undefined || value === "" ? undefined : value), z.coerce.number().int().min(1).max(100).default(20)),
+}).refine((value) => !value.fromDate || !value.toDate || value.fromDate <= value.toDate, {
+  message: "Start date must be on or before end date",
+  path: ["fromDate"],
 });
 
 export type AdminUpdateResourceInput = z.infer<typeof adminUpdateResourceSchema>;

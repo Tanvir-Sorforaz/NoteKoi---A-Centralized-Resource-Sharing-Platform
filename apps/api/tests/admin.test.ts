@@ -175,9 +175,23 @@ describeWithDatabase("admin governance (S5-B4)", () => {
     const audit = await api().get("/api/v1/admin/audit-logs").set("Cookie", fixtures.platformAdminCookie);
     expect(audit.status).toBe(200);
     expect(audit.body.data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ action: "PLATFORM_RESOURCE_OVERRIDE", justification: "Legal review requires correcting this resource's metadata." }),
+      expect.objectContaining({ action: "PLATFORM_RESOURCE_OVERRIDE", justification: "Legal review requires correcting this resource's metadata.", actor: expect.objectContaining({ roles: expect.arrayContaining(["PLATFORM_ADMIN"]) }) }),
       expect.objectContaining({ action: "PLATFORM_RESOURCE_SOFT_DELETE", targetId: fixtures.resourceId }),
     ]));
+
+    const ranged = await api().get("/api/v1/admin/audit-logs")
+      .set("Cookie", fixtures.platformAdminCookie)
+      .query({ fromDate: "2000-01-01", toDate: "2999-12-31", pageSize: 25 });
+    expect(ranged.status).toBe(200);
+    expect(ranged.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: "PLATFORM_RESOURCE_OVERRIDE" }),
+    ]));
+    const actorFiltered = await api().get("/api/v1/admin/audit-logs")
+      .set("Cookie", fixtures.platformAdminCookie)
+      .query({ actor: "Admin Platform", fromDate: "2000-01-01", toDate: "2999-12-31" });
+    expect(actorFiltered.status).toBe(200);
+    expect(actorFiltered.body.data.length).toBeGreaterThan(0);
+    expect(actorFiltered.body.data.every((entry: { actor: { name: string } }) => entry.actor.name.includes("Admin Platform"))).toBe(true);
   });
 
   it("rejects missing justification and bad override fields", async () => {
@@ -200,6 +214,7 @@ describeWithDatabase("admin governance (S5-B4)", () => {
       .patch(`/api/v1/admin/resources/${fixtures.resourceId}`)
       .send({ justification: "A sufficiently long override justification.", title: "Guest override" });
     expect(response.status).toBe(401);
+    expect((await api().get("/api/v1/admin/audit-logs")).status).toBe(401);
   });
 
   it("rejects wrong roles", async () => {
@@ -209,6 +224,57 @@ describeWithDatabase("admin governance (S5-B4)", () => {
       .send({ justification: "A sufficiently long override justification.", title: "Student override" });
     expect(student.status).toBe(403);
     expect(student.body.code).toBe("FORBIDDEN_ROLE");
+    expect((await api().get("/api/v1/admin/audit-logs").set("Cookie", fixtures.studentCookie)).status).toBe(403);
+  });
+
+  it("rejects invalid audit date ranges", async () => {
+    const invalidDate = await api().get("/api/v1/admin/audit-logs")
+      .set("Cookie", fixtures.platformAdminCookie)
+      .query({ fromDate: "not-a-date" });
+    expect(invalidDate.status).toBe(400);
+
+    const reversedRange = await api().get("/api/v1/admin/audit-logs")
+      .set("Cookie", fixtures.platformAdminCookie)
+      .query({ fromDate: "2026-02-01", toDate: "2026-01-01" });
+    expect(reversedRange.status).toBe(400);
+  });
+
+  it("audits college, department, adoption, and session mutations with the actor", async () => {
+    const college = await api().post("/api/v1/colleges").set("Cookie", fixtures.platformAdminCookie).send({ name: `Audited College ${runId}` });
+    expect(college.status).toBe(201);
+    const collegeId = String(college.body.data.id);
+    const department = await api().post("/api/v1/departments").set("Cookie", fixtures.platformAdminCookie).send({ name: `Audited Department ${runId}` });
+    expect(department.status).toBe(201);
+    const departmentId = String(department.body.data.id);
+
+    expect((await api().post(`/api/v1/colleges/${collegeId}/departments`).set("Cookie", fixtures.platformAdminCookie).send({ departmentId })).status).toBe(201);
+    expect((await api().delete(`/api/v1/colleges/${collegeId}/departments/${departmentId}`).set("Cookie", fixtures.platformAdminCookie)).status).toBe(200);
+    const session = await api().post("/api/v1/sessions").set("Cookie", fixtures.platformAdminCookie).send({ departmentId, name: `Audited Session ${runId}` });
+    expect(session.status).toBe(201);
+    const sessionId = String(session.body.data.id);
+    expect((await api().patch(`/api/v1/sessions/${sessionId}`).set("Cookie", fixtures.platformAdminCookie).send({ name: `Renamed Session ${runId}` })).status).toBe(200);
+    expect((await api().delete(`/api/v1/sessions/${sessionId}`).set("Cookie", fixtures.platformAdminCookie)).status).toBe(200);
+    expect((await api().patch(`/api/v1/departments/${departmentId}`).set("Cookie", fixtures.platformAdminCookie).send({ name: `Renamed Department ${runId}` })).status).toBe(200);
+    expect((await api().delete(`/api/v1/departments/${departmentId}`).set("Cookie", fixtures.platformAdminCookie)).status).toBe(200);
+    expect((await api().patch(`/api/v1/colleges/${collegeId}`).set("Cookie", fixtures.platformAdminCookie).send({ name: `Renamed College ${runId}` })).status).toBe(200);
+    expect((await api().delete(`/api/v1/colleges/${collegeId}`).set("Cookie", fixtures.platformAdminCookie)).status).toBe(200);
+
+    const logs = await prisma.auditLog.findMany({ where: { actorId: fixtures.platformAdminId }, select: { action: true, targetId: true } });
+    const expected = [
+      ["COLLEGE_CREATED", collegeId], ["COLLEGE_UPDATED", collegeId], ["COLLEGE_DEACTIVATED", collegeId],
+      ["DEPARTMENT_CREATED", departmentId], ["DEPARTMENT_UPDATED", departmentId], ["DEPARTMENT_DEACTIVATED", departmentId],
+      ["COLLEGE_DEPARTMENT_ADOPTED", departmentId], ["COLLEGE_DEPARTMENT_DROPPED", departmentId],
+      ["SESSION_CREATED", sessionId], ["SESSION_UPDATED", sessionId], ["SESSION_DEACTIVATED", sessionId],
+    ];
+    for (const [action, targetId] of expected) expect(logs).toContainEqual({ action, targetId });
+  });
+
+  it("keeps academic mutation routes authenticated, Platform Admin-only, and validated", async () => {
+    expect((await api().post("/api/v1/colleges").send({ name: "Unauthenticated" })).status).toBe(401);
+    expect((await api().post("/api/v1/departments").set("Cookie", fixtures.studentCookie).send({ name: "Wrong role" })).status).toBe(403);
+    expect((await api().post("/api/v1/sessions").set("Cookie", fixtures.subAdminCookie).send({ departmentId: fixtures.departmentId, name: "Wrong scope" })).status).toBe(403);
+    const invalid = await api().post("/api/v1/colleges").set("Cookie", fixtures.platformAdminCookie).send({ name: " " });
+    expect(invalid.status).toBe(400);
   });
 
   it("does not grant platform-admin scope to a Sub Admin", async () => {

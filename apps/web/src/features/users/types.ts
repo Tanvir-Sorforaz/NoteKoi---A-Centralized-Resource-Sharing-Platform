@@ -138,6 +138,11 @@ export interface AppointCrInput {
   reason?: string;
 }
 
+export interface ReplaceCrInput {
+  userId: string;
+  reason?: string;
+}
+
 export interface AppointSubAdminInput {
   userId: string;
   collegeId: string;
