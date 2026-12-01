@@ -114,6 +114,13 @@ enum class EscalationStatus {
 }
 
 @Serializable
+enum class PromotionRequestStatus {
+    PENDING,
+    APPROVED,
+    DISMISSED,
+}
+
+@Serializable
 enum class NotificationType {
     RESOURCE_APPROVED,
     RESOURCE_REJECTED,
@@ -121,4 +128,8 @@ enum class NotificationType {
     RESOURCE_DELETED,
     DELETION_APPROVED,
     DELETION_DENIED,
+    RESOURCE_UPDATED,
+    PROMOTION_REQUESTED,
+    PROMOTION_APPROVED,
+    PROMOTION_DISMISSED,
 }

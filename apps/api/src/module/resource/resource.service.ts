@@ -6,6 +6,7 @@ import type { AudienceType, UploaderType } from "../../../generated/prisma/enums
 import { assertAndroidProtectedClient } from "../../lib/androidClient.js";
 import { isClassRepresentative, isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { writeAuditLog } from "../../lib/audit.js";
+import { sendPushToUsers } from "../../lib/push.js";
 import { config } from "../../config/index.js";
 import {
   createResumableUploadSession,
@@ -599,6 +600,48 @@ export const completeUploadSession = async (
         const updated = await tx.resource.findUniqueOrThrow({ where: { id: resourceId }, select: detailSelect });
         return toResourceDetail(updated);
       });
+
+      if (result.uploaderType === "TEACHER" && result.state === "APPROVED") {
+        try {
+          const grants = await prisma.resourceBatchGrant.findMany({
+            where: { resourceId: result.id },
+            select: { sessionId: true },
+          });
+
+          const targetSessionIds = grants.map((g) => g.sessionId);
+          if (result.sessionId) targetSessionIds.push(result.sessionId);
+
+          if (targetSessionIds.length > 0) {
+            const students = await prisma.studentProfile.findMany({
+              where: { sessionId: { in: targetSessionIds }, verificationStatus: "ACTIVE" },
+              select: { userId: true },
+            });
+
+            const studentUserIds = Array.from(new Set(students.map((s) => s.userId)));
+
+            if (studentUserIds.length > 0) {
+              await prisma.notification.createMany({
+                data: studentUserIds.map((userId) => ({
+                  userId,
+                  type: "RESOURCE_UPDATED",
+                  payload: {
+                    resourceId: result.id,
+                    resourceTitle: result.title,
+                  },
+                })),
+              });
+
+              await sendPushToUsers(studentUserIds, {
+                title: "Lecture updated",
+                body: `${result.uploader.name} updated "${result.title}"`,
+                data: { resourceId: result.id, type: "RESOURCE_UPDATED" },
+              });
+            }
+          }
+        } catch (e) {
+          console.error("Failed to send update notification:", e);
+        }
+      }
 
       return result;
     } catch (err) {
@@ -1592,6 +1635,72 @@ export const promoteResource = async (auth: AuthUser, id: string): Promise<Resou
   });
 };
 
+export const bulkPromoteStudentResources = async (
+  auth: AuthUser,
+  resourceIds: string[],
+): Promise<{ promotedCount: number; promotedIds: string[] }> => {
+  if (!resourceIds || resourceIds.length === 0 || resourceIds.length > 50) {
+    throw AppError.badRequest("Provide between 1 and 50 resource IDs", "INVALID_RESOURCE_COUNT");
+  }
+
+  const isAdmin = isPlatformAdmin(auth.roles);
+  const crRoles = auth.roles.filter((role) => role.role === "CR" || role.role === "CO_CR");
+
+  if (!isAdmin && crRoles.length === 0) {
+    throw AppError.forbidden("Only an active CR, Co-CR, or Platform Admin can bulk-promote student resources", "FORBIDDEN_ROLE");
+  }
+
+  const resources = await prisma.resource.findMany({
+    where: { id: { in: resourceIds }, deletedAt: null },
+    select: {
+      id: true,
+      uploaderId: true,
+      uploaderType: true,
+      collegeId: true,
+      departmentId: true,
+      sessionId: true,
+      audience: true,
+      state: true,
+    },
+  });
+
+  if (!isAdmin) {
+    const invalid = resources.filter((r) => {
+      const inCrBatch = crRoles.some(
+        (role) =>
+          role.collegeId === r.collegeId &&
+          role.departmentId === r.departmentId &&
+          role.sessionId === r.sessionId,
+      );
+      return !inCrBatch || r.uploaderType !== "STUDENT" || r.state !== "APPROVED" || r.audience !== "COLLEGE";
+    });
+
+    if (invalid.length > 0 || resources.length !== resourceIds.length) {
+      throw AppError.forbidden(
+        "All resources must be student-uploaded, approved college-scoped files belonging strictly to your batch",
+        "INVALID_BULK_TARGET",
+      );
+    }
+  }
+
+  const validIds = resources.map((r) => r.id);
+  const now = new Date();
+
+  await prisma.resource.updateMany({
+    where: { id: { in: validIds } },
+    data: {
+      audience: "PLATFORM",
+      promotedById: auth.userId,
+      promotedAt: now,
+    },
+  });
+
+  return {
+    promotedCount: validIds.length,
+    promotedIds: validIds,
+  };
+};
+
 /** Compatibility endpoint for returning a PLATFORM resource to its owner audience. */
 export const revokePlatformResource = async (auth: AuthUser, id: string): Promise<ResourceDetail> => {
   const resource = await prisma.resource.findFirst({
@@ -1637,6 +1746,7 @@ const listSelect = {
   college: { select: { id: true, name: true } },
   department: { select: { id: true, name: true } },
   course: { select: { id: true, name: true } },
+  session: { select: { id: true, name: true } },
   currentVersion: {
     select: {
       versionNo: true,
@@ -1668,6 +1778,7 @@ const toListItem = (row: ListRow): ResourceListItem => ({
   college: row.college,
   department: row.department,
   course: row.course,
+  session: row.session,
   versionNo: row.currentVersion?.versionNo ?? null,
   latestVersionState: row.currentVersion?.state ?? null,
   rejectionReason: row.currentVersion?.rejectionReason ?? null,

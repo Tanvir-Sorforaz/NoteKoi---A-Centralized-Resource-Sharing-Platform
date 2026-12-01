@@ -8,6 +8,7 @@ export interface SessionView {
   createdAt: string;
   departmentId: string;
   departmentName: string;
+  department?: { id: string; name: string };
   studentCount: number;
 }
 
@@ -19,4 +20,6 @@ export interface SessionListQuery {
   departmentId?: string;
   status: "active" | "all";
   search?: string;
+  page?: number;
+  pageSize?: number;
 }

@@ -74,6 +74,7 @@ data class ResourceListItem(
     val college: EntityRef? = null,
     val department: EntityRef,
     val course: EntityRef,
+    val session: EntityRef? = null,
     val versionNo: Int? = null,
     val latestVersionState: VersionState? = null,
     val rejectionReason: String? = null,
@@ -135,6 +136,10 @@ data class NotificationItem(
         NotificationType.RESOURCE_DELETED -> "Resource removed"
         NotificationType.DELETION_APPROVED -> "Deletion request approved"
         NotificationType.DELETION_DENIED -> "Deletion request denied"
+        NotificationType.RESOURCE_UPDATED -> "Lecture updated"
+        NotificationType.PROMOTION_REQUESTED -> "Promotion requested"
+        NotificationType.PROMOTION_APPROVED -> "Promotion approved"
+        NotificationType.PROMOTION_DISMISSED -> "Promotion request dismissed"
     }
 
     fun displayBody(): String {
@@ -146,6 +151,10 @@ data class NotificationItem(
             NotificationType.RESOURCE_DELETED -> "$title was deleted."
             NotificationType.DELETION_APPROVED -> "Deletion approved for $title."
             NotificationType.DELETION_DENIED -> "Deletion denied for $title${payload.reason?.let { ": $it" } ?: "."}"
+            NotificationType.RESOURCE_UPDATED -> "$title has been updated to a new version."
+            NotificationType.PROMOTION_REQUESTED -> "${payload.sessionName ?: "A batch"} requested platform promotion for $title."
+            NotificationType.PROMOTION_APPROVED -> "$title is now promoted to Platform-wide access!"
+            NotificationType.PROMOTION_DISMISSED -> "Promotion request for $title was dismissed${payload.reason?.let { ": $it" } ?: "."}"
         }
     }
 }
@@ -180,4 +189,50 @@ data class SemesterDetailResponse(
     val number: Int,
     val name: String,
     val courses: List<SemesterCourseItem> = emptyList(),
+)
+
+@Serializable
+data class PromotionRequestItem(
+    val id: String,
+    val resourceId: String,
+    val requestedById: String,
+    val teacherId: String,
+    val sessionId: String,
+    val note: String? = null,
+    val status: PromotionRequestStatus,
+    val decisionReason: String? = null,
+    val decidedAt: String? = null,
+    val createdAt: String,
+    val updatedAt: String,
+    val resource: ResourceListItem? = null,
+    val requestedBy: EntityRef? = null,
+    val teacher: EntityRef? = null,
+    val session: EntityRef? = null,
+)
+
+@Serializable
+data class CreatePromotionRequestBody(
+    val note: String? = null,
+)
+
+@Serializable
+data class DismissPromotionRequestBody(
+    val reason: String? = null,
+)
+
+@Serializable
+data class BulkPromoteRequest(
+    val resourceIds: List<String>,
+)
+
+@Serializable
+data class BulkPromoteResponse(
+    val promotedCount: Int,
+    val promotedIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class RegisterPushTokenRequest(
+    val token: String,
+    val platform: String = "ANDROID",
 )

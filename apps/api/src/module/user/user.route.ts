@@ -7,8 +7,10 @@ import {
   appointCrSchema,
   appointSubAdminSchema,
   batchStudentsQuerySchema,
+  deletePushTokenSchema,
   peopleListQuerySchema,
   profileIdParamsSchema,
+  pushTokenSchema,
   rejectVerificationSchema,
   resubmitProfileSchema,
   revokeRoleSchema,
@@ -44,6 +46,16 @@ userRouter.patch(
   "/me/resubmit",
   validateRequest({ body: resubmitProfileSchema }),
   controller.resubmitProfile,
+);
+userRouter.post(
+  "/me/push-token",
+  validateRequest({ body: pushTokenSchema }),
+  controller.registerPushToken,
+);
+userRouter.delete(
+  "/me/push-token",
+  validateRequest({ body: deletePushTokenSchema }),
+  controller.deletePushToken,
 );
 
 userRouter.get(

@@ -47,6 +47,7 @@ model Resource {
   moderationEscalations ModerationEscalation[]
   comments              Comment[]
   statEvents            ResourceStatEvent[]
+  promotionRequests     PromotionRequest[]
 
   @@unique([id, collegeId, departmentId], name: "unique_resource_id_college_department")
   @@index([collegeId, departmentId, sessionId], name: "idx_resource_college_department_session")

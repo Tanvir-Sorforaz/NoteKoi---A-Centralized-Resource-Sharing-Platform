@@ -136,10 +136,14 @@ fun InboxScreen(
                 when (notification.type) {
                     NotificationType.RESOURCE_APPROVED,
                     NotificationType.RESOURCE_REJECTED,
-                    NotificationType.RESOURCE_DELETED -> onOpenMySpace()
+                    NotificationType.RESOURCE_DELETED,
+                    NotificationType.RESOURCE_UPDATED -> onOpenMySpace()
                     NotificationType.DELETION_APPROVED,
                     NotificationType.DELETION_DENIED -> onOpenReview()
-                    NotificationType.RESOURCE_SHARED -> onOpenMySpace()
+                    NotificationType.RESOURCE_SHARED,
+                    NotificationType.PROMOTION_REQUESTED,
+                    NotificationType.PROMOTION_APPROVED,
+                    NotificationType.PROMOTION_DISMISSED -> onOpenMySpace()
                 }
             }
         },
@@ -272,6 +276,26 @@ private fun NotificationCard(
             Icons.Outlined.Security,
             MaterialTheme.colorScheme.primary,
             MaterialTheme.colorScheme.primaryContainer,
+        )
+        NotificationType.RESOURCE_UPDATED -> Triple(
+            Icons.Outlined.Update,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.primaryContainer,
+        )
+        NotificationType.PROMOTION_REQUESTED -> Triple(
+            Icons.Outlined.Upgrade,
+            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.secondaryContainer,
+        )
+        NotificationType.PROMOTION_APPROVED -> Triple(
+            Icons.Outlined.Verified,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.primaryContainer,
+        )
+        NotificationType.PROMOTION_DISMISSED -> Triple(
+            Icons.Outlined.Block,
+            MaterialTheme.colorScheme.error,
+            MaterialTheme.colorScheme.errorContainer,
         )
     }
 

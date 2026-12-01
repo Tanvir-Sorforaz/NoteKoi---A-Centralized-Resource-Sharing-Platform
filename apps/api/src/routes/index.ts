@@ -11,6 +11,7 @@ import { moderationRouter } from "../module/moderation/moderation.route.js";
 import { notificationRouter } from "../module/notification/notification.route.js";
 import { reportRouter } from "../module/report/report.route.js";
 import { resourceRouter } from "../module/resource/resource.route.js";
+import { promotionRouter, resourcePromotionRouter } from "../module/promotion/promotion.route.js";
 import { sessionRouter } from "../module/session/session.route.js";
 import { semesterRouter } from "../module/semester/semester.route.js";
 import { userRouter } from "../module/user/user.route.js";
@@ -42,6 +43,8 @@ apiRouter.use("/api/v1/folders", folderRouter);
 
 // Slice 3 modules (resources and files).
 apiRouter.use("/api/v1/resources", resourceRouter);
+apiRouter.use("/api/v1/resources", resourcePromotionRouter);
+apiRouter.use("/api/v1/promotion-requests", promotionRouter);
 apiRouter.use("/api/v1/notifications", notificationRouter);
 apiRouter.use("/api/v1/moderation", moderationRouter);
 apiRouter.use("/api/v1/reports", reportRouter);

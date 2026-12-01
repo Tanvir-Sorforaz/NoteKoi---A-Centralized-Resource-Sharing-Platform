@@ -5,12 +5,12 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -37,19 +37,20 @@ import com.notekoi.core.network.LogoutRequest
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.UpdateProfileRequest
 import com.notekoi.core.network.UpdateStudentProfileRequest
+import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
 import com.notekoi.core.ui.components.NoteKoiUploadFab
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import com.notekoi.feature.admin.AdminScreen
 import com.notekoi.feature.auth.AuthFlowScreen
-import com.notekoi.feature.auth.ProfileSettingsBottomSheet
 import com.notekoi.feature.auth.ResubmitProfileDialog
 import com.notekoi.feature.auth.SessionRevokedDialog
 import com.notekoi.feature.auth.SignOutConfirmDialog
 import com.notekoi.feature.home.HomeScreen
 import com.notekoi.feature.inbox.InboxScreen
 import com.notekoi.feature.inbox.InboxViewModel
+import com.notekoi.feature.inbox.ProfileScreen
 import com.notekoi.feature.library.LibraryScreen
 import com.notekoi.feature.myspace.MySpaceScreen
 import com.notekoi.feature.myspace.SavedOfflineScreen
@@ -64,10 +65,10 @@ enum class RootTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     LIBRARY("Library", Icons.AutoMirrored.Outlined.MenuBook),
     MY_SPACE("My Space", Icons.Outlined.FolderOpen),
-    INBOX("Inbox", Icons.Outlined.Inbox),
-    REVIEW("Review", Icons.AutoMirrored.Outlined.FactCheck),
-    ADMIN("Admin", Icons.Outlined.AdminPanelSettings),
+    MANAGE("Manage", Icons.Outlined.AdminPanelSettings),
+    PROFILE("Profile", Icons.Outlined.AccountCircle),
     SAVED_OFFLINE("Saved offline", Icons.Outlined.DownloadDone),
+    ACCOUNT("Account", Icons.Outlined.Login),
 }
 
 @AndroidEntryPoint
@@ -152,12 +153,21 @@ fun NoteKoiAppShell(
     var openResourceId by remember { mutableStateOf<String?>(null) }
     var showUploadDialog by remember { mutableStateOf(false) }
     var showResubmitDialog by remember { mutableStateOf(false) }
-    var showProfileDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showInboxOverlay by remember { mutableStateOf(false) }
 
     val inboxViewModel: InboxViewModel = hiltViewModel()
     val inboxState by inboxViewModel.uiState.collectAsStateWithLifecycle()
     val unreadCount = inboxState.unreadCount
+
+    val auth = session as? SessionState.Authenticated
+    val isOffline = auth?.isOffline == true
+
+    LaunchedEffect(auth?.user?.id, isOffline) {
+        if (auth != null && !isOffline) {
+            inboxViewModel.load()
+        }
+    }
 
     if (showAuthScreen && session !is SessionState.Authenticated) {
         AuthFlowScreen(
@@ -177,29 +187,69 @@ fun NoteKoiAppShell(
 
     val tabs = remember(session) {
         when (session) {
-            is SessionState.Guest, is SessionState.Revoked -> listOf(RootTab.LIBRARY, RootTab.SAVED_OFFLINE)
+            is SessionState.Guest, is SessionState.Revoked -> listOf(
+                RootTab.LIBRARY,
+                RootTab.SAVED_OFFLINE,
+                RootTab.ACCOUNT,
+            )
             is SessionState.Authenticated -> {
-                val base = mutableListOf(RootTab.HOME, RootTab.LIBRARY, RootTab.MY_SPACE, RootTab.INBOX)
                 val roleTypes = session.user.roles.map { it.role }
-                when {
-                    session.user.type == UserType.PLATFORM_ADMIN -> base.add(RootTab.ADMIN)
+                val hasManageRole = session.user.type == UserType.PLATFORM_ADMIN ||
                     UserRoleType.SUB_ADMIN in roleTypes ||
-                        UserRoleType.CR in roleTypes ||
-                        UserRoleType.CO_CR in roleTypes -> base.add(RootTab.REVIEW)
+                    UserRoleType.CR in roleTypes ||
+                    UserRoleType.CO_CR in roleTypes
+
+                if (hasManageRole) {
+                    listOf(RootTab.HOME, RootTab.LIBRARY, RootTab.MY_SPACE, RootTab.MANAGE, RootTab.PROFILE)
+                } else {
+                    listOf(RootTab.HOME, RootTab.LIBRARY, RootTab.MY_SPACE, RootTab.PROFILE)
                 }
-                base
             }
         }
     }
 
     var selectedTab by remember(tabs) { mutableStateOf(tabs.first()) }
     var mySpaceInitialTab by remember { mutableIntStateOf(0) }
-    val auth = session as? SessionState.Authenticated
-    val isOffline = auth?.isOffline == true
     val isGuest = auth == null
     val isActiveUser = auth != null &&
         (auth.user.type == UserType.PLATFORM_ADMIN ||
             auth.user.profile?.verificationStatus == ProfileVerificationStatus.ACTIVE)
+
+    if (showInboxOverlay) {
+        BackHandler { showInboxOverlay = false }
+        Scaffold(
+            topBar = {
+                NoteKoiSubScreenTopBar(
+                    title = "Inbox",
+                    subtitle = if (unreadCount > 0) "$unreadCount unread" else "Notifications",
+                    onBack = { showInboxOverlay = false },
+                )
+            },
+        ) { innerPad ->
+            Box(modifier = Modifier.padding(innerPad)) {
+                InboxScreen(
+                    onOpenResource = {
+                        openResourceId = it
+                        showInboxOverlay = false
+                    },
+                    onOpenMySpace = {
+                        mySpaceInitialTab = 0
+                        selectedTab = RootTab.MY_SPACE
+                        showInboxOverlay = false
+                    },
+                    onOpenReview = {
+                        selectedTab = RootTab.MANAGE
+                        showInboxOverlay = false
+                    },
+                    onBrowseLibrary = {
+                        selectedTab = RootTab.LIBRARY
+                        showInboxOverlay = false
+                    },
+                )
+            }
+        }
+        return
+    }
 
     if (session is SessionState.Revoked) {
         SessionRevokedDialog(
@@ -230,21 +280,6 @@ fun NoteKoiAppShell(
         )
     }
 
-    if (showProfileDialog && auth != null) {
-        ProfileSettingsBottomSheet(
-            user = auth.user,
-            savedFiles = savedFiles,
-            onUpdateDisplayName = onUpdateDisplayName,
-            onToggleCrossCollege = onToggleCrossCollege,
-            onClearPreviewCache = onClearPreviewCache,
-            onSignOutClick = {
-                showProfileDialog = false
-                showSignOutConfirm = true
-            },
-            onDismiss = { showProfileDialog = false },
-        )
-    }
-
     if (showSignOutConfirm) {
         SignOutConfirmDialog(
             onConfirmSignOut = {
@@ -265,17 +300,47 @@ fun NoteKoiAppShell(
         ?.joinToString("")
         ?.ifEmpty { "NK" } ?: "NK"
 
+    val topAppBarSubtitle = remember(auth) {
+        if (auth == null) {
+            "Guest · Public Platform"
+        } else {
+            val user = auth.user
+            val profile = user.profile
+            val collegeName = profile?.college?.name ?: "NoteKoi College"
+            when {
+                user.type == UserType.PLATFORM_ADMIN -> "Platform Admin · Global"
+                UserRoleType.SUB_ADMIN in user.roles.map { it.role } -> "Sub Admin · $collegeName"
+                user.type == UserType.TEACHER -> "Teacher · $collegeName"
+                UserRoleType.CR in user.roles.map { it.role } || UserRoleType.CO_CR in user.roles.map { it.role } -> {
+                    val sessionName = profile?.session?.name ?: ""
+                    if (sessionName.isNotBlank()) "CR · $collegeName · $sessionName" else "CR · $collegeName"
+                }
+                else -> {
+                    val sessionName = profile?.session?.name ?: ""
+                    if (sessionName.isNotBlank()) "$collegeName · $sessionName" else collegeName
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             NoteKoiTopAppBar(
                 title = selectedTab.label,
+                subtitle = topAppBarSubtitle,
                 isOffline = isOffline,
                 isGuest = isGuest,
                 userInitials = userInitials,
+                unreadNotificationCount = unreadCount,
+                onNotificationClick = { showInboxOverlay = true },
                 onSearchClick = null,
                 onProfileOrSignInClick = {
-                    if (isGuest) showAuthScreen = true else showProfileDialog = true
+                    if (isGuest) {
+                        showAuthScreen = true
+                    } else if (RootTab.PROFILE in tabs) {
+                        selectedTab = RootTab.PROFILE
+                    }
                 },
             )
         },
@@ -298,33 +363,18 @@ fun NoteKoiAppShell(
                         tabs.forEach { tab ->
                             NavigationBarItem(
                                 selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                icon = {
-                                    if (tab == RootTab.INBOX && unreadCount > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(
-                                                    containerColor = MaterialTheme.colorScheme.primary,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                                ) {
-                                                    Text(
-                                                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                                                        style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                                    )
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = tab.label,
-                                            )
-                                        }
+                                onClick = {
+                                    if (tab == RootTab.ACCOUNT) {
+                                        showAuthScreen = true
                                     } else {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = tab.label,
-                                        )
+                                        selectedTab = tab
                                     }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                    )
                                 },
                                 label = {
                                     Text(
@@ -354,28 +404,14 @@ fun NoteKoiAppShell(
                     tabs.forEach { tab ->
                         NavigationRailItem(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            icon = {
-                                if (tab == RootTab.INBOX && unreadCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            ) {
-                                                Text(
-                                                    text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                                                    style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                                )
-                                            }
-                                        },
-                                    ) {
-                                        Icon(tab.icon, contentDescription = tab.label)
-                                    }
+                            onClick = {
+                                if (tab == RootTab.ACCOUNT) {
+                                    showAuthScreen = true
                                 } else {
-                                    Icon(tab.icon, contentDescription = tab.label)
+                                    selectedTab = tab
                                 }
                             },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) },
                         )
                     }
@@ -391,8 +427,12 @@ fun NoteKoiAppShell(
                         onOpenResubmit = { showResubmitDialog = true },
                         onOpenResource = { openResourceId = it },
                         onOpenLibrary = { selectedTab = RootTab.LIBRARY },
-                        onOpenReview = { selectedTab = RootTab.REVIEW },
-                        onOpenAdmin = { selectedTab = RootTab.ADMIN },
+                        onOpenReview = {
+                            if (RootTab.MANAGE in tabs) selectedTab = RootTab.MANAGE
+                        },
+                        onOpenAdmin = {
+                            if (RootTab.MANAGE in tabs) selectedTab = RootTab.MANAGE
+                        },
                     )
                     RootTab.LIBRARY -> LibraryScreen(onOpenResource = { openResourceId = it })
                     RootTab.MY_SPACE -> MySpaceScreen(
@@ -407,18 +447,27 @@ fun NoteKoiAppShell(
                             }
                         },
                     )
-                    RootTab.INBOX -> InboxScreen(
-                        onOpenResource = { openResourceId = it },
-                        onOpenMySpace = {
-                            mySpaceInitialTab = 0
-                            selectedTab = RootTab.MY_SPACE
-                        },
-                        onOpenReview = { selectedTab = RootTab.REVIEW },
-                        onBrowseLibrary = { selectedTab = RootTab.LIBRARY },
-                    )
-                    RootTab.REVIEW -> ReviewScreen(onOpenResource = { openResourceId = it })
-                    RootTab.ADMIN -> AdminScreen()
-                    RootTab.SAVED_OFFLINE -> SavedOfflineScreen(
+                    RootTab.MANAGE -> {
+                        if (auth?.user?.type == UserType.PLATFORM_ADMIN) {
+                            AdminScreen()
+                        } else {
+                            ReviewScreen(onOpenResource = { openResourceId = it })
+                        }
+                    }
+                    RootTab.PROFILE -> {
+                        if (auth != null) {
+                            ProfileScreen(
+                                user = auth.user,
+                                savedFiles = savedFiles,
+                                onUpdateDisplayName = onUpdateDisplayName,
+                                onToggleCrossCollege = onToggleCrossCollege,
+                                onClearPreviewCache = onClearPreviewCache,
+                                onSignOutClick = { showSignOutConfirm = true },
+                                onOpenResubmitDialog = { showResubmitDialog = true },
+                            )
+                        }
+                    }
+                    RootTab.SAVED_OFFLINE, RootTab.ACCOUNT -> SavedOfflineScreen(
                         onOpenOfflineFile = { openResourceId = it.resourceId },
                     )
                 }

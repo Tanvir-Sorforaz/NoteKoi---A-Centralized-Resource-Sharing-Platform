@@ -86,6 +86,7 @@ export interface ResourceListItem {
   college?: { id: string; name: string };
   department: { id: string; name: string };
   course: { id: string; name: string };
+  session?: { id: string; name: string } | null;
   /** The live version; `null` only for a half-written row. */
   versionNo: number | null;
   latestVersionState: VersionState | null;

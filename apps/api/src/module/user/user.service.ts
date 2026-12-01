@@ -1311,3 +1311,17 @@ export const appointSubAdmin = async (
 
   return toRoleAssignment(created);
 };
+
+export async function registerPushToken(userId: string, token: string, platform: string = "ANDROID") {
+  return prisma.devicePushToken.upsert({
+    where: { token },
+    create: { userId, token, platform },
+    update: { userId, platform, updatedAt: new Date() },
+  });
+}
+
+export async function deletePushToken(userId: string, token: string) {
+  return prisma.devicePushToken.deleteMany({
+    where: { userId, token },
+  });
+}

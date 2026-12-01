@@ -340,6 +340,56 @@ interface NoteKoiApi {
     @Headers("No-Auth: true")
     suspend fun listDepartmentSessions(@Path("id") departmentId: String): ApiEnvelope<List<EntityRef>>
 
+    @GET("/api/v1/sessions")
+    suspend fun listSessions(
+        @Query("departmentId") departmentId: String? = null,
+        @Query("status") status: String? = null,
+        @Query("search") search: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<EntityRef>>
+
+    // Promotion Requests & Bulk Promote
+    @POST("/api/v1/resources/{id}/promotion-requests")
+    suspend fun createPromotionRequest(
+        @Path("id") resourceId: String,
+        @Body body: CreatePromotionRequestBody = CreatePromotionRequestBody(),
+    ): ApiEnvelope<PromotionRequestItem>
+
+    @GET("/api/v1/promotion-requests")
+    suspend fun listPromotionRequests(
+        @Query("status") status: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<PromotionRequestItem>>
+
+    @POST("/api/v1/promotion-requests/{id}/approve")
+    suspend fun approvePromotionRequest(
+        @Path("id") requestId: String,
+    ): ApiEnvelope<PromotionRequestItem>
+
+    @POST("/api/v1/promotion-requests/{id}/dismiss")
+    suspend fun dismissPromotionRequest(
+        @Path("id") requestId: String,
+        @Body body: DismissPromotionRequestBody = DismissPromotionRequestBody(),
+    ): ApiEnvelope<PromotionRequestItem>
+
+    @POST("/api/v1/resources/promote/bulk")
+    suspend fun bulkPromoteResources(
+        @Body body: BulkPromoteRequest,
+    ): ApiEnvelope<BulkPromoteResponse>
+
+    // Push Notifications
+    @POST("/api/v1/users/me/push-token")
+    suspend fun registerPushToken(
+        @Body body: RegisterPushTokenRequest,
+    ): ApiEnvelope<Unit>
+
+    @DELETE("/api/v1/users/me/push-token")
+    suspend fun deletePushToken(
+        @Query("token") token: String,
+    ): ApiEnvelope<Unit>
+
     @GET("/api/v1/courses")
     @Headers("No-Auth: true")
     suspend fun listCourses(): ApiEnvelope<List<EntityRef>>

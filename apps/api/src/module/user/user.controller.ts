@@ -168,3 +168,23 @@ export const revokeRole: RequestHandler = async (req, res) => {
 
   sendResponse(res, { message: "Role revoked", data: result });
 };
+
+export const registerPushToken: RequestHandler = async (req, res) => {
+  const userId = requireAuth(req).userId;
+  const { token, platform } = req.body;
+  const data = await userService.registerPushToken(userId, token, platform);
+  sendResponse(res, {
+    statusCode: 201,
+    message: "Push token registered",
+    data,
+  });
+};
+
+export const deletePushToken: RequestHandler = async (req, res) => {
+  const userId = requireAuth(req).userId;
+  const { token } = req.body;
+  await userService.deletePushToken(userId, token);
+  sendResponse(res, {
+    message: "Push token removed",
+  });
+};

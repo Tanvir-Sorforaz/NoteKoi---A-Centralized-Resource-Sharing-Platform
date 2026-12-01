@@ -52,18 +52,22 @@ import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiResourceCard
+import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
+import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
 @Composable
 fun LibraryScreen(
     onOpenResource: (String) -> Unit,
     onProfileClick: () -> Unit = {},
+    showTopBar: Boolean = false,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
     val user = (session as? SessionState.Authenticated)?.user
+    val isGuest = state.roleMode == LibraryRoleMode.GUEST
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.actionMessage) {
@@ -74,6 +78,16 @@ fun LibraryScreen(
     }
 
     Scaffold(
+        topBar = {
+            if (showTopBar) {
+                NoteKoiTopAppBar(
+                    title = "Library",
+                    isGuest = isGuest,
+                    userInitials = user?.name?.take(2)?.uppercase() ?: "NK",
+                    onProfileOrSignInClick = onProfileClick,
+                )
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
@@ -508,6 +522,7 @@ fun LibraryContent(
                 )
             }
             else -> {
+                var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -524,8 +539,23 @@ fun LibraryContent(
                         }
                     }
                     items(state.items, key = { it.id }) { item ->
-                        LibraryResourceItemCard(item = item, onClick = { onOpenResource(item.id) })
+                        LibraryResourceItemCard(
+                            item = item,
+                            onClick = { onOpenResource(item.id) },
+                            onDetailsClick = { detailsItem = item },
+                        )
                     }
+                }
+
+                detailsItem?.let { item ->
+                    ResourceInfoBottomSheet(
+                        item = item,
+                        onOpenResource = {
+                            onOpenResource(it)
+                            detailsItem = null
+                        },
+                        onDismiss = { detailsItem = null },
+                    )
                 }
             }
         }
@@ -552,60 +582,27 @@ fun CourseDetailContent(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Course Top Bar with Back Navigation
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back to courses",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.padding(end = 8.dp),
-            ) {
-                Text(
-                    text = course.department ?: "COURSE",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-
-            Text(
-                text = course.displayName(),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            if (isCr) {
-                TextButton(
-                    onClick = onOpenManageCategories,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Manage")
+        NoteKoiSubScreenTopBar(
+            title = course.displayName(),
+            subtitle = course.departmentName ?: course.department ?: "Course",
+            onBack = onBack,
+            actions = {
+                if (isCr) {
+                    TextButton(
+                        onClick = onOpenManageCategories,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Manage")
+                    }
                 }
-            }
-        }
+            },
+        )
 
         // Subtitle / Teacher info
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
@@ -736,14 +733,30 @@ fun CourseDetailContent(
                 )
             }
             else -> {
+                var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(resources, key = { it.id }) { item ->
-                        LibraryResourceItemCard(item = item, onClick = { onOpenResource(item.id) })
+                        LibraryResourceItemCard(
+                            item = item,
+                            onClick = { onOpenResource(item.id) },
+                            onDetailsClick = { detailsItem = item },
+                        )
                     }
+                }
+
+                detailsItem?.let { item ->
+                    ResourceInfoBottomSheet(
+                        item = item,
+                        onOpenResource = {
+                            onOpenResource(it)
+                            detailsItem = null
+                        },
+                        onDismiss = { detailsItem = null },
+                    )
                 }
             }
         }
@@ -754,30 +767,11 @@ fun CourseDetailContent(
 fun LibraryResourceItemCard(
     item: ResourceListItem,
     onClick: () -> Unit,
+    onDetailsClick: (() -> Unit)? = null,
 ) {
-    val badge = when (item.mimeType) {
-        "application/pdf" -> "PDF"
-        "image/png", "image/jpeg" -> "IMG"
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
-        "application/vnd.ms-powerpoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "PPTX"
-        else -> item.resourceType.take(4)
-    }
-    val sizeText = item.sizeBytes?.let { bytes ->
-        val mb = bytes / (1024.0 * 1024.0)
-        if (mb >= 1.0) String.format("%.1f MB", mb) else "${(bytes / 1024).coerceAtLeast(1)} KB"
-    } ?: ""
-    val versionText = item.versionNo?.let { "v$it" } ?: "v1"
-    val monoMeta = if (sizeText.isNotEmpty()) "$versionText · $sizeText" else versionText
-
     NoteKoiResourceCard(
-        title = item.title,
-        courseName = item.course.name,
-        uploaderName = item.uploader.name,
-        fileTypeBadge = badge,
-        monoMeta = monoMeta,
-        isProtected = item.isProtected,
+        item = item,
+        onDetailsClick = onDetailsClick,
         onClick = onClick,
     )
 }

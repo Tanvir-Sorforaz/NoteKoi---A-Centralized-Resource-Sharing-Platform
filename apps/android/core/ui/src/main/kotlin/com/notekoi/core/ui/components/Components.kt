@@ -24,8 +24,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.notekoi.core.model.AudienceType
+import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.ui.R
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
+import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 
 /**
  * Branded NoteKoi Logo Header for Auth, Onboarding, and Dialogs.
@@ -71,35 +74,240 @@ fun NoteKoiLogoHeader(
 }
 
 /**
- * Top App Bar matching NoteKoi Emerald Campus & Warm Paper design mockup:
- * - Outfit Bold 21sp title
- * - Optional back navigation button (48dp min touch target)
- * - Offline pill chip (cloud_off icon + "Offline" text)
- * - Search icon button (48dp min touch target)
- * - Guest "Sign in" pill or Circular Monogram Avatar (48dp touch target, 36dp inner circle)
+ * Top App Bar with explicit NoteKoi Top Branding & Institutional Scope Context:
+ * - Left: Crisp 32.dp logo mark + Outfit Bold Title & Institutional Scope Context Subtitle
+ * - Right: Offline pill, Inbox Notification Bell (wrapped in BadgedBox), and Profile Monogram Avatar / Sign in button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteKoiTopAppBar(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     isOffline: Boolean = false,
     isGuest: Boolean = false,
     userInitials: String = "NK",
+    unreadNotificationCount: Int = 0,
+    onNotificationClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     onProfileOrSignInClick: () -> Unit,
 ) {
-    TopAppBar(
-        modifier = modifier,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        navigationIcon = {
-            if (onBackClick != null) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            navigationIcon = {
+                if (onBackClick != null) {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 12.dp, end = 8.dp)
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp)),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.notekoi_logo_mark),
+                            contentDescription = "NoteKoi Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(scaleX = 1.25f, scaleY = 1.25f),
+                        )
+                    }
+                }
+            },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (title == "Home" || title.isBlank()) "NoteKoi" else title,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isOffline) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudOff,
+                                        contentDescription = "Offline mode",
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Offline",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            actions = {
+                if (onSearchClick != null) {
+                    IconButton(
+                        onClick = onSearchClick,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search resources",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (!isGuest && onNotificationClick != null) {
+                    IconButton(
+                        onClick = onNotificationClick,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        if (unreadNotificationCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ) {
+                                        Text(
+                                            text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
+                                            style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = "Inbox Notifications",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsNone,
+                                contentDescription = "Inbox Notifications",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (isGuest) {
+                    Button(
+                        onClick = onProfileOrSignInClick,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sign in", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onProfileOrSignInClick),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                        ) {
+                            Text(
+                                text = userInitials.take(2).uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            },
+        )
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    }
+}
+
+/**
+ * Branded Sub-Screen Top Bar for drill-down screens.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NoteKoiSubScreenTopBar(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            navigationIcon = {
                 IconButton(
-                    onClick = onBackClick,
+                    onClick = onBack,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Icon(
@@ -108,103 +316,33 @@ fun NoteKoiTopAppBar(
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-            }
-        },
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isOffline) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = RoundedCornerShape(999.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CloudOff,
-                                contentDescription = "Offline mode",
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Offline",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        actions = {
-            if (onSearchClick != null) {
-                IconButton(
-                    onClick = onSearchClick,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search resources",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-            if (isGuest) {
-                Button(
-                    onClick = onProfileOrSignInClick,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Login,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sign in", style = MaterialTheme.typography.labelLarge)
-                }
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onProfileOrSignInClick),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                    ) {
+                    if (!subtitle.isNullOrBlank()) {
                         Text(
-                            text = userInitials.take(2).uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-            }
-        },
-    )
+            },
+            actions = actions,
+        )
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    }
 }
 
 /**
@@ -299,15 +437,7 @@ fun NoteKoiActionStatusCard(
 }
 
 /**
- * Continue Reading Card (Horizontal Carousel Card):
- * - Width: 238dp
- * - Shape: 22dp rounded corners
- * - Background: surfaceContainer (or surfaceContainerLow)
- * - 1dp hairline border with outlineVariant
- * - Mono course code + version/ext header
- * - Outfit Bold 15sp title (maxLines = 2)
- * - Icon+text badges (Amethyst Protected pill + status pill)
- * - 48dp+ tap target
+ * Continue Reading Card (Horizontal Carousel Card)
  */
 @Composable
 fun NoteKoiContinueReadingCard(
@@ -323,7 +453,7 @@ fun NoteKoiContinueReadingCard(
 ) {
     val meta = if (versionLabel.isNotBlank()) versionLabel else pageLabel
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = noteKoiCardContainerColor(),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
@@ -378,15 +508,7 @@ fun NoteKoiContinueReadingCard(
 }
 
 /**
- * Course Card:
- * - Shape: 20dp rounded corners
- * - Background: surfaceContainer
- * - 1dp hairline border with outlineVariant
- * - Mono course code pill (primaryContainer) + file count in mono
- * - Outfit SemiBold title
- * - Teacher subtitle in DM Sans
- * - ChevronRight icon (22dp)
- * - 48dp+ touch target
+ * Course Card
  */
 @Composable
 fun NoteKoiCourseCard(
@@ -398,7 +520,7 @@ fun NoteKoiCourseCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = noteKoiCardContainerColor(),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
@@ -465,17 +587,9 @@ fun NoteKoiCourseCard(
 }
 
 /**
- * Resource Card:
- * - Shape: 20dp rounded corners
- * - Background: surfaceContainer
- * - 1dp hairline border with outlineVariant
- * - Mono file-type badge (tertiaryContainer if protected, else secondaryContainer)
- * - Course code in emerald primary
- * - ProtectedBadge (Amethyst tertiary pill) & NoteKoiStatusBadge (icon + text)
- * - Outfit Bold 15sp title
- * - Metadata row: uploader name + mono metadata
- * - Rejection reason banner in errorContainer if present
- * - 48dp+ touch target
+ * Universal Resource Card with Provenance Tagging & Explicit Details Button:
+ * Displays Origin Pill (College), Audience pill, File Type badge, Title, Mono Academic Metadata,
+ * Uploader name & role tag, Protected badge, and explicit >= 48dp Details CTA.
  */
 @Composable
 fun NoteKoiResourceCard(
@@ -485,14 +599,19 @@ fun NoteKoiResourceCard(
     fileTypeBadge: String,
     monoMeta: String,
     isProtected: Boolean,
+    modifier: Modifier = Modifier,
     statusLabel: String? = null,
     statusIcon: ImageVector? = null,
     rejectionReason: String? = null,
+    collegeName: String? = null,
+    isCrossCollege: Boolean = false,
+    audienceLabel: String? = null,
+    uploaderRoleTag: String? = null,
+    onDetailsClick: (() -> Unit)? = null,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = noteKoiCardContainerColor(),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
@@ -504,47 +623,89 @@ fun NoteKoiResourceCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Provenance Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Origin Pill
+                Surface(
+                    color = if (isCrossCollege) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (isCrossCollege) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = RoundedCornerShape(999.dp),
                 ) {
-                    Surface(
-                        color = if (isProtected) MaterialTheme.colorScheme.tertiaryContainer
-                        else MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = if (isProtected) MaterialTheme.colorScheme.onTertiaryContainer
-                        else MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = RoundedCornerShape(8.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Outlined.School,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = fileTypeBadge,
-                            style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            text = collegeName ?: "NoteKoi Platform",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = courseName,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
+
+                // Audience / Status Badges
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (isProtected) {
-                        ProtectedBadge()
+                    if (!audienceLabel.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = audienceLabel,
+                                style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     if (statusLabel != null && statusIcon != null) {
                         NoteKoiStatusBadge(label = statusLabel, icon = statusIcon)
                     }
                 }
+            }
+
+            // Middle Content: File Badge + Course + Title
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = if (isProtected) MaterialTheme.colorScheme.tertiaryContainer
+                    else MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = if (isProtected) MaterialTheme.colorScheme.onTertiaryContainer
+                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = fileTypeBadge,
+                        style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = courseName,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Text(
@@ -554,16 +715,34 @@ fun NoteKoiResourceCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
+            // Academic Path & Uploader Meta
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "by $uploaderName",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "by $uploaderName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!uploaderRoleTag.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        ) {
+                            Text(
+                                text = uploaderRoleTag,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = monoMeta,
                     style = NoteKoiMonoStyle,
@@ -585,7 +764,338 @@ fun NoteKoiResourceCard(
                     )
                 }
             }
+
+            // Bottom Action Row (Uploader protection + Details button)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    if (isProtected) {
+                        ProtectedBadge()
+                    }
+                }
+
+                if (onDetailsClick != null) {
+                    OutlinedButton(
+                        onClick = onDetailsClick,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Details",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+/**
+ * Overloaded NoteKoiResourceCard accepting a ResourceListItem directly.
+ */
+@Composable
+fun NoteKoiResourceCard(
+    item: ResourceListItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    currentCollegeId: String? = null,
+    onDetailsClick: (() -> Unit)? = null,
+) {
+    val fileBadge = when (item.mimeType) {
+        "application/pdf" -> "PDF"
+        "image/png" -> "PNG"
+        "image/jpeg" -> "JPG"
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "PPTX"
+        else -> item.resourceType.take(4).uppercase()
+    }
+
+    val sizeText = item.sizeBytes?.let { bytes ->
+        val mb = bytes / (1024.0 * 1024.0)
+        if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb) else "${(bytes / 1024).coerceAtLeast(1)} KB"
+    } ?: ""
+    val versionText = item.versionNo?.let { "v$it" } ?: "v1"
+    val monoMeta = if (sizeText.isNotEmpty()) "$versionText · $sizeText" else versionText
+
+    val isCross = currentCollegeId != null && item.collegeId != currentCollegeId
+    val audienceText = when (item.audience) {
+        AudienceType.PLATFORM -> "Platform"
+        AudienceType.COLLEGE -> "College"
+        AudienceType.PERMITTED -> "Batch Shared"
+        AudienceType.PRIVATE -> "Private"
+    }
+
+    NoteKoiResourceCard(
+        title = item.title,
+        courseName = item.course.name,
+        uploaderName = item.uploader.name,
+        fileTypeBadge = fileBadge,
+        monoMeta = monoMeta,
+        isProtected = item.isProtected,
+        rejectionReason = item.rejectionReason,
+        collegeName = item.college?.name ?: "NoteKoi College",
+        isCrossCollege = isCross,
+        audienceLabel = audienceText,
+        uploaderRoleTag = item.uploaderType.name.replace("_", " "),
+        onDetailsClick = onDetailsClick,
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Resource Provenance & Metadata Details Sheet:
+ * Displays Origin Card, Ownership & Governance Card, File Metadata Card, and Primary Open CTA.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ResourceInfoBottomSheet(
+    item: ResourceListItem,
+    onOpenResource: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val fileBadge = when (item.mimeType) {
+        "application/pdf" -> "PDF"
+        "image/png" -> "PNG"
+        "image/jpeg" -> "JPG"
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "PPTX"
+        else -> item.resourceType.take(4).uppercase()
+    }
+
+    val sizeText = item.sizeBytes?.let { bytes ->
+        val mb = bytes / (1024.0 * 1024.0)
+        if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb) else "${(bytes / 1024).coerceAtLeast(1)} KB"
+    } ?: "Unknown size"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        color = if (item.isProtected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (item.isProtected) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = fileBadge,
+                            style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                }
+            }
+
+            // Badges row
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Text(
+                        text = "Audience: ${item.audience.name}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+                if (item.isProtected) {
+                    ProtectedBadge()
+                }
+            }
+
+            // 1. Where It Belongs (Origin Card)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Where It Belongs (Provenance)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    ProvenanceKeyValueRow("Institution / College", item.college?.name ?: "NoteKoi Platform")
+                    ProvenanceKeyValueRow("Department", item.department.name)
+                    item.semester?.let { ProvenanceKeyValueRow("Session / Semester", it) }
+                    ProvenanceKeyValueRow("Course", item.course.name)
+                    item.category?.let { ProvenanceKeyValueRow("Category", it) }
+                }
+            }
+
+            // 2. Ownership & Security Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Ownership & Security",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    ProvenanceKeyValueRow("Uploaded by", "${item.uploader.name} (${item.uploaderType.name})")
+                    ProvenanceKeyValueRow("Status", item.state.name)
+                    ProvenanceKeyValueRow(
+                        "Security Level",
+                        if (item.isProtected) "AES-256-GCM In-app encrypted vault" else "Standard public download",
+                    )
+                }
+            }
+
+            // 3. File Metadata Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "File Metadata",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    ProvenanceKeyValueRow("Version", "v${item.versionNo ?: 1}")
+                    ProvenanceKeyValueRow("Format / MIME", item.mimeType ?: "Unknown")
+                    ProvenanceKeyValueRow("File Size", sizeText)
+                }
+            }
+
+            // Bottom CTA Buttons (>= 48.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        onOpenResource(item.id)
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 52.dp),
+                ) {
+                    Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Open Resource",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onSecondaryAction()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 52.dp),
+                    ) {
+                        Text(secondaryActionLabel)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProvenanceKeyValueRow(key: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = key,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -757,4 +1267,92 @@ fun NoteKoiErrorState(
         onAction = onRetry,
         modifier = modifier,
     )
+}
+
+// ---------------------------------------------------------------------------
+// Previews
+// ---------------------------------------------------------------------------
+
+private val samplePreviewResourceItem = ResourceListItem(
+    id = "res_preview_1",
+    title = "Distributed Systems & Consensus Protocols (Raft & Paxos)",
+    description = "Comprehensive lecture slides covering state machine replication.",
+    tags = listOf("CSE", "Distributed Systems"),
+    resourceType = "SLIDES",
+    audience = AudienceType.PLATFORM,
+    isProtected = true,
+    state = com.notekoi.core.model.ResourceState.APPROVED,
+    uploaderType = com.notekoi.core.model.UploaderType.TEACHER,
+    collegeId = "col_2",
+    createdAt = "2026-11-20T10:00:00Z",
+    updatedAt = "2026-11-25T14:30:00Z",
+    uploader = com.notekoi.core.model.EntityRef("u_teacher_1", "Dr. Farhana Ahmed"),
+    college = com.notekoi.core.model.EntityRef("col_2", "Dhaka Government College"),
+    department = com.notekoi.core.model.EntityRef("d_cse", "Computer Science & Engineering"),
+    course = com.notekoi.core.model.EntityRef("c_301", "CSE-301 Distributed Systems"),
+    versionNo = 2,
+    mimeType = "application/pdf",
+    sizeBytes = 4_500_000L,
+)
+
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Resource Card & Provenance Details - Light (Warm Paper)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
+@Composable
+private fun ResourceCardAndDetailsLightPreview() {
+    com.notekoi.core.ui.theme.NoteKoiTheme(darkTheme = false) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NoteKoiResourceCard(
+                item = samplePreviewResourceItem,
+                currentCollegeId = "col_1",
+                onDetailsClick = {},
+                onClick = {},
+            )
+
+            ResourceInfoBottomSheet(
+                item = samplePreviewResourceItem,
+                onOpenResource = {},
+                onDismiss = {},
+            )
+        }
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Resource Card & Provenance Details - Dark (Pine Charcoal)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
+@Composable
+private fun ResourceCardAndDetailsDarkPreview() {
+    com.notekoi.core.ui.theme.NoteKoiTheme(darkTheme = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NoteKoiResourceCard(
+                item = samplePreviewResourceItem,
+                currentCollegeId = "col_1",
+                onDetailsClick = {},
+                onClick = {},
+            )
+
+            ResourceInfoBottomSheet(
+                item = samplePreviewResourceItem,
+                onOpenResource = {},
+                onDismiss = {},
+            )
+        }
+    }
 }

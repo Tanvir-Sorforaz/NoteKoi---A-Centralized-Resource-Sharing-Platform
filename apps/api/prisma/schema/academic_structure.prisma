@@ -60,6 +60,7 @@ model Session {
   roles           UserRole[]
   resources       Resource[]
   batchGrants     ResourceBatchGrant[]
+  promotionRequests PromotionRequest[]
 
   @@unique([departmentId, name], name: "unique_session_department_name")
   @@unique([id, departmentId], name: "unique_session_id_department_id")

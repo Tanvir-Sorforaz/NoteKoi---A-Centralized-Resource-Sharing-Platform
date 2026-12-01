@@ -9,6 +9,10 @@ export const resourceIdParamsSchema = z.object({
   id: z.uuid("Select a valid resource"),
 });
 
+export const bulkPromoteSchema = z.object({
+  resourceIds: z.array(z.string().uuid("Invalid resource ID")).min(1, "Provide at least 1 resource ID").max(50, "At most 50 resources can be promoted at once"),
+});
+
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 

@@ -102,6 +102,11 @@ val NoteKoiDarkExtendedColors = NoteKoiExtendedColors(
 
 val LocalNoteKoiColors = staticCompositionLocalOf { NoteKoiLightExtendedColors }
 
+@Composable
+fun noteKoiCardContainerColor(): Color =
+    if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer
+    else MaterialTheme.colorScheme.surfaceContainerLowest
+
 val NoteKoiShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
