@@ -1,4 +1,5 @@
 import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
+import { writeAuditLog } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import type {
@@ -92,7 +93,7 @@ export const getDepartment = async (departmentId: string): Promise<DepartmentDet
 };
 
 /** S2-B1 — `POST /departments` (departments are global, adopted per college). */
-export const createDepartment = async (input: CreateDepartmentInput): Promise<DepartmentView> => {
+export const createDepartment = async (auth: AuthUser, input: CreateDepartmentInput): Promise<DepartmentView> => {
   const existing = await prisma.department.findFirst({
     where: { name: { equals: input.name, mode: "insensitive" } },
     select: { id: true },
@@ -102,13 +103,16 @@ export const createDepartment = async (input: CreateDepartmentInput): Promise<De
     throw AppError.conflict("A department with this name already exists", "DEPARTMENT_NAME_TAKEN");
   }
 
-  const department = await prisma.department.create({ data: { name: input.name }, select: departmentSelect });
-
-  return toView(department);
+  return prisma.$transaction(async (tx) => {
+    const department = await tx.department.create({ data: { name: input.name }, select: departmentSelect });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "DEPARTMENT_CREATED", targetType: "DEPARTMENT", targetId: department.id });
+    return toView(department);
+  });
 };
 
 /** S2-B1 — `PATCH /departments/:id` (rename / re-activate). */
 export const updateDepartment = async (
+  auth: AuthUser,
   departmentId: string,
   input: UpdateDepartmentInput,
 ): Promise<DepartmentView> => {
@@ -129,33 +133,37 @@ export const updateDepartment = async (
     }
   }
 
-  const updated = await prisma.department.update({
-    where: { id: departmentId },
-    data: { name: input.name, isActive: input.isActive },
-    select: departmentSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.department.update({
+      where: { id: departmentId },
+      data: { name: input.name, isActive: input.isActive },
+      select: departmentSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: input.isActive === true ? "DEPARTMENT_REACTIVATED" : "DEPARTMENT_UPDATED", targetType: "DEPARTMENT", targetId: departmentId, metadata: { name: input.name ?? null, isActive: input.isActive ?? null } });
+    return toView(updated);
   });
-
-  return toView(updated);
 };
 
 /**
  * S2-B1 — `DELETE /departments/:id`.
  * Soft delete: sessions/courses/profiles stay, but registration stops using it.
  */
-export const deactivateDepartment = async (departmentId: string): Promise<DepartmentView> => {
+export const deactivateDepartment = async (auth: AuthUser, departmentId: string): Promise<DepartmentView> => {
   const department = await prisma.department.findUnique({ where: { id: departmentId }, select: { id: true } });
 
   if (!department) {
     throw AppError.notFound("Department not found", "DEPARTMENT_NOT_FOUND");
   }
 
-  const updated = await prisma.department.update({
-    where: { id: departmentId },
-    data: { isActive: false },
-    select: departmentSelect,
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.department.update({
+      where: { id: departmentId },
+      data: { isActive: false },
+      select: departmentSelect,
+    });
+    await writeAuditLog(tx, { actorId: auth.userId, action: "DEPARTMENT_DEACTIVATED", targetType: "DEPARTMENT", targetId: departmentId });
+    return toView(updated);
   });
-
-  return toView(updated);
 };
 
 /** S1-B13 — active sessions of a department, for the register form. */

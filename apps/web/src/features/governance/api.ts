@@ -1,5 +1,5 @@
-import { apiDelete, apiGet, apiPatch, apiPost, toQueryString } from "@/lib/api";
-import type { DeletionQueueItem, GovernanceActionResult, ReportQueueItem, EscalationQueueItem, AuditLogItem } from "./types";
+import { apiDelete, apiGet, apiPatch, apiPost, apiRequest, toQueryString } from "@/lib/api";
+import type { DeletionQueueItem, GovernanceActionResult, ReportQueueItem, EscalationQueueItem, AuditLogItem, ReportStatus, EscalationStatus, ResourceModerationAction } from "./types";
 
 export const fileResourceReport = async (resourceId: string, reason: string): Promise<unknown> =>
   (await apiPost<unknown>("/reports", { resourceId, reason })).data;
@@ -10,11 +10,28 @@ export const requestResourceDeletion = async (resourceId: string, reason?: strin
 export const fetchPendingReports = (signal?: AbortSignal): Promise<ReportQueueItem[]> =>
   apiGet<ReportQueueItem[]>(`/reports${toQueryString({ status: "PENDING", pageSize: 50 })}`, signal);
 
-export const resolveReport = (id: string): Promise<unknown> =>
-  apiPost<unknown>(`/reports/${id}/resolve`, {}).then((response) => response.data);
+export const fetchReports = (status: ReportStatus, signal?: AbortSignal): Promise<ReportQueueItem[]> =>
+  apiGet<ReportQueueItem[]>(`/reports${toQueryString({ status, pageSize: 50 })}`, signal);
 
-export const dismissReport = (id: string): Promise<unknown> =>
-  apiPost<unknown>(`/reports/${id}/dismiss`, {}).then((response) => response.data);
+const fetchQueueTotal = async (path: string): Promise<number> => {
+  const response = await apiRequest<unknown[]>(path);
+  return typeof response.meta.total === "number" ? response.meta.total : response.data.length;
+};
+
+export const fetchReportTotal = (status: ReportStatus): Promise<number> =>
+  fetchQueueTotal(`/reports${toQueryString({ status, pageSize: 1 })}`);
+
+export const fetchEscalationTotal = (status: EscalationStatus): Promise<number> =>
+  fetchQueueTotal(`/moderation/escalations${toQueryString({ status, pageSize: 1 })}`);
+
+export const resolveReport = (id: string, note?: string): Promise<unknown> =>
+  apiPost<unknown>(`/reports/${id}/resolve`, note ? { note } : {}).then((response) => response.data);
+
+export const dismissReport = (id: string, note?: string): Promise<unknown> =>
+  apiPost<unknown>(`/reports/${id}/dismiss`, note ? { note } : {}).then((response) => response.data);
+
+export const actOnReport = (id: string, input: ResourceModerationAction): Promise<unknown> =>
+  apiPost<unknown>(`/reports/${id}/action`, input).then((response) => response.data);
 
 export const fetchPendingDeletionRequests = (signal?: AbortSignal): Promise<DeletionQueueItem[]> =>
   apiGet<DeletionQueueItem[]>(`/deletions/requests${toQueryString({ status: "PENDING", pageSize: 50 })}`, signal);
@@ -39,11 +56,14 @@ export const escalateReport = (reportId: string, reason: string): Promise<unknow
 export const escalateDeletionRequest = (deletionRequestId: string, reason: string): Promise<unknown> =>
   apiPost<unknown>("/moderation/escalations", { deletionRequestId, reason }).then((response) => response.data);
 
-export const fetchEscalations = (signal?: AbortSignal): Promise<EscalationQueueItem[]> =>
-  apiGet<EscalationQueueItem[]>(`/moderation/escalations${toQueryString({ status: "OPEN", pageSize: 50 })}`, signal);
+export const fetchEscalations = (status: EscalationStatus = "OPEN", signal?: AbortSignal): Promise<EscalationQueueItem[]> =>
+  apiGet<EscalationQueueItem[]>(`/moderation/escalations${toQueryString({ status, pageSize: 50 })}`, signal);
 
-export const decideEscalation = (id: string, decision: "RESOLVED" | "DISMISSED" | "APPROVED" | "DENIED"): Promise<unknown> =>
-  apiPost<unknown>(`/moderation/escalations/${id}/decide`, { decision }).then((response) => response.data);
+export const decideEscalation = (id: string, decision: "RESOLVED" | "DISMISSED" | "APPROVED" | "DENIED", note?: string): Promise<unknown> =>
+  apiPost<unknown>(`/moderation/escalations/${id}/decide`, { decision, ...(note ? { note } : {}) }).then((response) => response.data);
+
+export const actOnEscalatedResource = (id: string, input: ResourceModerationAction): Promise<unknown> =>
+  apiPost<unknown>(`/moderation/escalations/${id}/resource-action`, input).then((response) => response.data);
 
 export const revokePlatformResource = (id: string): Promise<unknown> =>
   apiPost<unknown>(`/resources/${id}/revoke-platform`, {}).then((response) => response.data);

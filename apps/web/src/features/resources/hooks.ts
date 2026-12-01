@@ -128,8 +128,8 @@ export const useDeleteResourceAsCr = () => {
 
 export const useChangeResourceVisibility = () => {
   const queryClient = useQueryClient();
-  return useMutation<ResourceDetail, unknown, { id: string; audience: "PRIVATE" | "COLLEGE" | "PERMITTED" | "PLATFORM"; sessionIds?: string[] }>({
-    mutationFn: ({ id, audience, sessionIds }) => changeResourceVisibility(id, audience, sessionIds),
+  return useMutation<ResourceDetail, unknown, { id: string; audience: "PRIVATE" | "COLLEGE" | "PERMITTED" | "PLATFORM"; sessionIds?: string[]; reason?: string }>({
+    mutationFn: ({ id, audience, sessionIds, reason }) => changeResourceVisibility(id, audience, sessionIds, reason),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: resourceKeys.all });
     },

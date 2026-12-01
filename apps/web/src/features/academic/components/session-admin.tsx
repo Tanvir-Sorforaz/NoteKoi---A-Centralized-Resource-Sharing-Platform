@@ -25,11 +25,11 @@ import { sessionFormSchema, type SessionFormValues } from "../schemas";
 import type { SessionView } from "../types";
 
 /** S2-F2 — Platform Admin sessions, always scoped to one department. */
-export function SessionAdmin() {
+export function SessionAdmin({ compact = false }: { compact?: boolean }) {
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [status, setStatus] = useState<"active" | "all">("active");
   const departments = useDepartmentList({ status: "all" });
-  const sessions = useSessionList({ departmentId: departmentFilter || undefined, status });
+  const sessions = useSessionList({ departmentId: departmentFilter, status }, departmentFilter.length > 0);
   const createSession = useCreateSession();
 
   const {
@@ -65,10 +65,7 @@ export function SessionAdmin() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Sessions"
-        description="A session (batch) belongs to exactly one department. Deactivating keeps every student attached to it."
-      />
+      {compact ? null : <PageHeader title="Sessions" description="A session (batch) belongs to exactly one department. Deactivating keeps every student attached to it." />}
 
       <Card>
         <CardHeader>
@@ -110,7 +107,7 @@ export function SessionAdmin() {
             value={departmentFilter}
             onChange={(event) => setDepartmentFilter(event.target.value)}
           >
-            <option value="">All departments</option>
+            <option value="">Department *</option>
             {departments.data?.map((department) => (
               <option key={department.id} value={department.id}>
                 {department.name}
@@ -130,7 +127,8 @@ export function SessionAdmin() {
         </div>
       </div>
 
-      {sessions.isPending ? <LoadingState label="Loading sessions…" /> : null}
+      {!departmentFilter ? <EmptyState title="Select a department" description="A department is required to view its sessions." /> : null}
+      {sessions.isPending && departmentFilter ? <LoadingState label="Loading sessions…" /> : null}
       {sessions.isError ? (
         <ErrorState
           title="Could not load sessions"
@@ -138,7 +136,7 @@ export function SessionAdmin() {
           onRetry={() => void sessions.refetch()}
         />
       ) : null}
-      {sessions.data && sessions.data.length === 0 ? (
+      {sessions.data && sessions.data.length === 0 && departmentFilter ? (
         <EmptyState title="No session found" description="Create the first session above." />
       ) : null}
 

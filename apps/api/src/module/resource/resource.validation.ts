@@ -137,6 +137,7 @@ export const publishResourceSchema = z
 export const changeResourceVisibilitySchema = z.object({
   audience: z.enum(["PRIVATE", "COLLEGE", "PERMITTED", "PLATFORM"]),
   sessionIds: uuidList,
+  reason: z.string().trim().min(5, "Give the visibility change a reason").max(500).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.audience === "PERMITTED" && (!value.sessionIds || value.sessionIds.length === 0)) {
     ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "Pick at least one batch to share a PERMITTED resource with" });

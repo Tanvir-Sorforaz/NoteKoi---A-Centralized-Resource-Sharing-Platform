@@ -127,8 +127,11 @@ export const listAuditLogs = async (auth: AuthUser, query: AuditLogQuery): Promi
     page: query.page,
     pageSize: query.pageSize,
     action: query.action,
+    actor: query.actor,
     actorId: query.actorId,
     targetType: query.targetType,
     targetId: query.targetId,
+    fromDate: query.fromDate,
+    toDate: query.toDate,
   });
 };

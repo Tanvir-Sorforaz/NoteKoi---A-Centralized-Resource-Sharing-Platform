@@ -235,7 +235,7 @@ describeWithDatabase("governance workflows (S5-B3)", () => {
     const resolved = await api()
       .post(`/api/v1/moderation/escalations/${escalation.body.data.id}/decide`)
       .set("Cookie", fixtures.subAdmin.cookie)
-      .send({ decision: "RESOLVED" });
+      .send({ decision: "RESOLVED", note: "Reviewed the report and resolved it." });
     expect(resolved.status).toBe(200);
     expect(resolved.body.data.status).toBe("RESOLVED");
     expect(await prisma.report.findUniqueOrThrow({ where: { id: report.body.data.id }, select: { status: true } })).toMatchObject({ status: "RESOLVED" });
@@ -260,10 +260,109 @@ describeWithDatabase("governance workflows (S5-B3)", () => {
     const decided = await api()
       .post(`/api/v1/moderation/escalations/${escalation.body.data.id}/decide`)
       .set("Cookie", fixtures.subAdmin.cookie)
-      .send({ decision: "APPROVED" });
+      .send({ decision: "APPROVED", note: "Approved the verified deletion request." });
     expect(decided.status).toBe(200);
     expect(decided.body.data.status).toBe("RESOLVED");
     expect(await prisma.resource.findUniqueOrThrow({ where: { id: resourceId }, select: { state: true } })).toMatchObject({ state: "DELETED" });
+  });
+
+  it("requires a note and audits scoped report visibility actions while retaining them in Done", async () => {
+    const resourceId = await uploadTeacherResource(fixtures.teacher.cookie, `Teacher report action ${runId}`, "PLATFORM");
+    await approveCrOwnedResource(resourceId);
+    const report = await api().post("/api/v1/reports").set("Cookie", fixtures.peer.cookie)
+      .send({ resourceId, reason: "The published teacher notes include outdated contact information." });
+    expect(report.status).toBe(201);
+
+    const path = `/api/v1/reports/${report.body.data.id}`;
+    expect((await api().post(`${path}/action`).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(401);
+    expect((await api().post(`${path}/action`).set("Cookie", fixtures.peer.cookie).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(403);
+    expect((await api().post(`${path}/action`).set("Cookie", fixtures.subAdminB.cookie).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(404);
+    expect((await api().post(`${path}/action`).set("Cookie", fixtures.subAdmin.cookie).send({ action: "VISIBILITY", audience: "PERMITTED", note: "Change visibility." })).status).toBe(400);
+    const missingNote = await api().post(`${path}/resolve`).set("Cookie", fixtures.subAdmin.cookie);
+    expect(missingNote.status).toBe(400);
+    expect(missingNote.body.code).toBe("DECISION_NOTE_REQUIRED");
+
+    const changed = await api().post(`${path}/action`).set("Cookie", fixtures.subAdmin.cookie)
+      .send({ action: "VISIBILITY", audience: "PRIVATE", note: "The file should no longer be publicly visible." });
+    expect(changed.status).toBe(200);
+    expect(changed.body.data.status).toBe("RESOLVED");
+    expect((await prisma.resource.findUniqueOrThrow({ where: { id: resourceId }, select: { audience: true } })).audience).toBe("PRIVATE");
+    const done = await api().get("/api/v1/reports").query({ status: "RESOLVED" }).set("Cookie", fixtures.subAdmin.cookie);
+    expect(done.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: report.body.data.id })]));
+    const reportAudit = await prisma.auditLog.findFirst({ where: { targetId: report.body.data.id, action: "REPORT_RESOLVED" } });
+    expect(reportAudit?.justification).toBe("The file should no longer be publicly visible.");
+  });
+
+  it("soft-deletes a reported teacher file and audits the decision", async () => {
+    const resourceId = await uploadTeacherResource(fixtures.teacher.cookie, `Teacher report removal ${runId}`, "PLATFORM");
+    await approveCrOwnedResource(resourceId);
+    const report = await api().post("/api/v1/reports").set("Cookie", fixtures.peer.cookie)
+      .send({ resourceId, reason: "The file contains material that should be removed." });
+    expect(report.status).toBe(201);
+    const removed = await api().post(`/api/v1/reports/${report.body.data.id}/action`).set("Cookie", fixtures.subAdmin.cookie)
+      .send({ action: "REMOVE", note: "The file contains restricted material." });
+    expect(removed.status).toBe(200);
+    expect((await prisma.resource.findUniqueOrThrow({ where: { id: resourceId }, select: { state: true, deletedAt: true } })).state).toBe("DELETED");
+    expect(await prisma.auditLog.findFirst({ where: { targetId: resourceId, action: "RESOURCE_SOFT_DELETED" } })).not.toBeNull();
+  });
+
+  it("lets only the assigned Sub Admin change visibility on a report escalation", async () => {
+    const resourceId = await uploadStudentResource(fixtures.student.cookie, `Escalated visibility ${runId}`);
+    await approveStudentResource(resourceId);
+    const report = await api().post("/api/v1/reports").set("Cookie", fixtures.peer.cookie)
+      .send({ resourceId, reason: "The student upload includes incorrect identifying information." });
+    expect(report.status).toBe(201);
+    const escalation = await api().post("/api/v1/moderation/escalations").set("Cookie", fixtures.cr.cookie)
+      .send({ reportId: report.body.data.id, reason: "Please review the student's identifying information." });
+    expect(escalation.status).toBe(201);
+    const path = `/api/v1/moderation/escalations/${escalation.body.data.id}/resource-action`;
+    expect((await api().post(path).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(401);
+    expect((await api().post(path).set("Cookie", fixtures.cr.cookie).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(403);
+    expect((await api().post(path).set("Cookie", fixtures.subAdminB.cookie).send({ action: "REMOVE", note: "Remove this file." })).status).toBe(404);
+    const changed = await api().post(path).set("Cookie", fixtures.subAdmin.cookie)
+      .send({ action: "VISIBILITY", audience: "PLATFORM", note: "Keep the file available to all colleges." });
+    expect(changed.status).toBe(200);
+    expect(changed.body.data.status).toBe("RESOLVED");
+    expect((await prisma.resource.findUniqueOrThrow({ where: { id: resourceId }, select: { audience: true } })).audience).toBe("PLATFORM");
+  });
+
+  it("limits teacher-file COLLEGE visibility to the owning college Sub Admin and audits the reason", async () => {
+    const resourceId = await uploadTeacherResource(fixtures.teacher.cookie, `Sub Admin college visibility ${runId}`, "PLATFORM");
+    await approveCrOwnedResource(resourceId);
+    const path = `/api/v1/resources/${resourceId}/visibility`;
+    expect((await api().patch(path).send({ audience: "COLLEGE" })).status).toBe(401);
+    expect((await api().patch(path).set("Cookie", fixtures.peer.cookie).send({ audience: "COLLEGE" })).status).toBe(403);
+    expect((await api().patch(path).set("Cookie", fixtures.subAdminB.cookie).send({ audience: "COLLEGE", reason: "Limit the file." })).status).toBe(403);
+    expect((await api().patch(path).set("Cookie", fixtures.subAdmin.cookie).send({ audience: "UNKNOWN", reason: "Limit the file." })).status).toBe(400);
+
+    const changed = await api().patch(path).set("Cookie", fixtures.subAdmin.cookie)
+      .send({ audience: "COLLEGE", reason: "Restrict access to this college." });
+    expect(changed.status).toBe(200);
+    expect(changed.body.data.audience).toBe("COLLEGE");
+    const audit = await prisma.auditLog.findFirst({ where: { targetId: resourceId, action: "RESOURCE_VISIBILITY_CHANGED" }, orderBy: { createdAt: "desc" } });
+    expect(audit?.justification).toBe("Restrict access to this college.");
+
+    const madePrivate = await api().patch(path).set("Cookie", fixtures.subAdmin.cookie)
+      .send({ audience: "PRIVATE", reason: "Keep the file private." });
+    expect(madePrivate.status).toBe(200);
+    expect(madePrivate.body.data.audience).toBe("PRIVATE");
+  });
+
+  it("filters routine Sub Admin browsing to Everyone files across colleges", async () => {
+    const publicOwn = await uploadTeacherResource(fixtures.teacher.cookie, `Platform own college ${runId}`, "PLATFORM");
+    const publicOther = await uploadTeacherResource(fixtures.teacherB.cookie, `Platform other college ${runId}`, "PLATFORM");
+    const privateOwn = await uploadTeacherResource(fixtures.teacher.cookie, `Private own college ${runId}`, "PRIVATE");
+    await Promise.all([publicOwn, publicOther, privateOwn].map(approveCrOwnedResource));
+
+    const allPlatform = await api().get("/api/v1/resources").set("Cookie", fixtures.subAdmin.cookie).query({ audience: "PLATFORM", pageSize: 50 });
+    expect(allPlatform.status).toBe(200);
+    expect(allPlatform.body.data.map((resource: { id: string }) => resource.id)).toEqual(expect.arrayContaining([publicOwn, publicOther]));
+    expect(allPlatform.body.data.map((resource: { id: string }) => resource.id)).not.toContain(privateOwn);
+
+    const otherCollege = await api().get("/api/v1/resources").set("Cookie", fixtures.subAdmin.cookie)
+      .query({ audience: "PLATFORM", collegeId: fixtures.collegeB, pageSize: 50 });
+    expect(otherCollege.body.data.map((resource: { id: string }) => resource.id)).toContain(publicOther);
+    expect(otherCollege.body.data.map((resource: { id: string }) => resource.id)).not.toContain(publicOwn);
   });
 
   it("allows a CR to promote a scoped student COLLEGE file, but not their own upload", async () => {

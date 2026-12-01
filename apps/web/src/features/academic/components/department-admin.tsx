@@ -1,210 +1,141 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { toast } from "sonner";
-import { FormField } from "@/components/form-field";
 import { PageHeader } from "@/components/page-header";
-import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/api";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { useCreateDepartment, useDeactivateDepartment, useDepartmentList, useUpdateDepartment } from "../hooks";
-import { departmentFormSchema, type DepartmentFormValues } from "../schemas";
+import { useAdoptCollegeDepartment, useCollegeList, useCreateDepartment, useDeactivateDepartment, useDepartmentDetail, useDepartmentList, useDropCollegeDepartment, useUpdateDepartment } from "../hooks";
 import type { DepartmentView } from "../types";
+import { SessionAdminPanel } from "./session-admin-panel";
+import styles from "./admin-panel.module.css";
 
-/** S2-F2 — Platform Admin department catalogue (global names, soft delete). */
-export function DepartmentAdmin() {
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<"active" | "all">("active");
-  const debouncedSearch = useDebouncedValue(search);
-  const departments = useDepartmentList({ status, search: debouncedSearch || undefined });
+export function DepartmentAdmin({ initialTab = "departments" }: { initialTab?: "departments" | "sessions" }) {
+  const [tab, setTab] = useState(initialTab);
+  const [status, setStatus] = useState<"active" | "all">("all");
+  const departments = useDepartmentList({ status });
+  const [dialog, setDialog] = useState<"create" | DepartmentView | null>(null);
+  const [manageTarget, setManageTarget] = useState<DepartmentView | null>(null);
   const createDepartment = useCreateDepartment();
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<DepartmentFormValues>({
-    resolver: zodResolver(departmentFormSchema),
-    defaultValues: { name: "" },
-  });
-
-  const onSubmit = handleSubmit(async (values) => {
-    try {
-      await createDepartment.mutateAsync({ name: values.name });
-      reset({ name: "" });
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-  });
+  const updateDepartment = useUpdateDepartment();
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Departments"
-        description="Department names are global and unique: colleges adopt them instead of creating their own copy. Deactivating hides a department from public lists without deleting anything."
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Add a department</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form className="flex flex-col items-start gap-3 sm:flex-row sm:items-end" onSubmit={onSubmit} noValidate>
-            <div className="w-full sm:max-w-sm">
-              <FormField id="department-name" label="Department name" error={errors.name?.message}>
-                <Input id="department-name" placeholder="e.g. Computer Science" {...register("name")} />
-              </FormField>
-            </div>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Creating…" : "Create department"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchInput value={search} onChange={setSearch} label="Search departments" placeholder="Search departments…" />
-        <div className="w-full sm:w-48">
-          <Select
-            aria-label="Show active or all departments"
-            value={status}
-            onChange={(event) => setStatus(event.target.value === "all" ? "all" : "active")}
-          >
-            <option value="active">Active only</option>
-            <option value="all">Include deactivated</option>
-          </Select>
-        </div>
+    <div className={styles.page}>
+      <div className={styles.heading}>
+        <PageHeader title="Departments" />
+        {tab === "departments" ? <Button type="button" onClick={() => setDialog("create")}><Plus aria-hidden="true" /> New department</Button> : null}
+      </div>
+      <div className={styles.tabs} role="tablist" aria-label="Department administration">
+        <button type="button" role="tab" aria-selected={tab === "departments"} className={tab === "departments" ? styles.activeTab : ""} onClick={() => setTab("departments")}>Departments</button>
+        <button type="button" role="tab" aria-selected={tab === "sessions"} className={tab === "sessions" ? styles.activeTab : ""} onClick={() => setTab("sessions")}>Sessions</button>
       </div>
 
-      {departments.isPending ? <LoadingState label="Loading departments…" /> : null}
-      {departments.isError ? (
-        <ErrorState
-          title="Could not load departments"
-          description={departments.error instanceof Error ? departments.error.message : undefined}
-          onRetry={() => void departments.refetch()}
-        />
-      ) : null}
-      {departments.data && departments.data.length === 0 ? (
-        <EmptyState title="No department found" description="Create the first department above." />
-      ) : null}
+      {tab === "sessions" ? <SessionAdminPanel /> : <>
+        <div className={styles.toolbar}>
+          <label className={styles.filter}><span>Status</span><Select aria-label="Filter departments by status" value={status} onChange={(event) => setStatus(event.target.value === "active" ? "active" : "all")}><option value="active">Active</option><option value="all">All departments</option></Select></label>
+        </div>
+        {departments.isPending ? <LoadingState label="Loading departments…" /> : null}
+        {departments.isError ? <ErrorState title="Could not load departments" description={getErrorMessage(departments.error)} onRetry={() => void departments.refetch()} /> : null}
+        {departments.data?.length === 0 ? <EmptyState title="No departments found" description="Create a global department to get started." /> : null}
+        {departments.data && departments.data.length > 0 ? <>
+          <div className={styles.table} role="table" aria-label="Departments">
+            <div className={styles.tableHead} role="row" style={{ "--admin-columns": "minmax(0, .9fr) minmax(0, 1.8fr) 100px minmax(0, 230px)" } as React.CSSProperties}><span role="columnheader">Department</span><span role="columnheader">Colleges using it</span><span role="columnheader">Status</span><span role="columnheader">Actions</span></div>
+            {departments.data.map((department) => <DepartmentRow key={department.id} department={department} onRename={() => setDialog(department)} onManage={() => setManageTarget(department)} />)}
+          </div>
+          <div className={styles.mobileCards}>{departments.data.map((department) => <DepartmentCard key={department.id} department={department} onRename={() => setDialog(department)} onManage={() => setManageTarget(department)} />)}</div>
+        </> : null}
+      </>}
 
-      <ul className="flex flex-col gap-3">
-        {departments.data?.map((department) => (
-          <li key={department.id}>
-            <DepartmentAdminRow department={department} />
-          </li>
-        ))}
-      </ul>
+      {dialog ? <DepartmentNameDialog department={dialog === "create" ? null : dialog} onClose={() => setDialog(null)} onSave={async (name) => {
+        try {
+          if (dialog === "create") await createDepartment.mutateAsync({ name });
+          else await updateDepartment.mutateAsync({ departmentId: dialog.id, input: { name } });
+          setDialog(null);
+        } catch (error) { throw new Error(getErrorMessage(error)); }
+      }} /> : null}
+      {manageTarget ? <ManageCollegesDialog department={manageTarget} onClose={() => setManageTarget(null)} /> : null}
     </div>
   );
 }
 
-function DepartmentAdminRow({ department }: { department: DepartmentView }) {
-  const updateDepartment = useUpdateDepartment();
-  const deactivateDepartment = useDeactivateDepartment();
-  const [isEditing, setIsEditing] = useState(false);
-  const [name, setName] = useState(department.name);
-  const isBusy = updateDepartment.isPending || deactivateDepartment.isPending;
-
-  const saveName = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    const trimmed = name.trim();
-
-    if (trimmed === department.name) {
-      setIsEditing(false);
-      return;
-    }
-
+function DepartmentActions({ department, onRename, onManage }: { department: DepartmentView; onRename: () => void; onManage: () => void }) {
+  const update = useUpdateDepartment();
+  const deactivate = useDeactivateDepartment();
+  const [error, setError] = useState("");
+  const toggle = async () => {
+    setError("");
     try {
-      await updateDepartment.mutateAsync({ departmentId: department.id, input: { name: trimmed } });
-      setIsEditing(false);
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
+      if (department.isActive) await deactivate.mutateAsync(department.id);
+      else await update.mutateAsync({ departmentId: department.id, input: { isActive: true } });
+    } catch (reason) { setError(getErrorMessage(reason)); }
   };
-
-  const toggleActive = async () => {
-    try {
-      if (department.isActive) {
-        await deactivateDepartment.mutateAsync(department.id);
-      } else {
-        await updateDepartment.mutateAsync({ departmentId: department.id, input: { isActive: true } });
-      }
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    }
-  };
-
-  return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            {isEditing ? (
-              <form className="flex flex-wrap items-center gap-2" onSubmit={saveName}>
-                <Input
-                  aria-label="Department name"
-                  className="h-9 w-64"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-                <Button type="submit" size="sm" disabled={isBusy}>
-                  Save
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setName(department.name);
-                    setIsEditing(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-              </form>
-            ) : (
-              <p className="font-medium">{department.name}</p>
-            )}
-            <p className="text-sm text-muted-foreground">
-              {department.collegeCount} college{department.collegeCount === 1 ? "" : "s"} ·{" "}
-              {department.sessionCount} session{department.sessionCount === 1 ? "" : "s"} ·{" "}
-              {department.courseCount} course{department.courseCount === 1 ? "" : "s"} ·{" "}
-              {department.studentCount} student{department.studentCount === 1 ? "" : "s"}
-            </p>
-          </div>
-          <Badge variant={department.isActive ? "success" : "warning"}>
-            {department.isActive ? "Active" : "Deactivated"}
-          </Badge>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {!isEditing ? (
-            <Button size="sm" variant="outline" onClick={() => setIsEditing(true)} disabled={isBusy}>
-              Rename
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant={department.isActive ? "destructive" : "secondary"}
-            onClick={toggleActive}
-            disabled={isBusy}
-          >
-            {department.isActive ? "Deactivate" : "Reactivate"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <div className={styles.actionStack}>
+    <Button size="sm" variant="outline" onClick={onRename}>Rename</Button>
+    <Button size="sm" variant="outline" onClick={onManage}>Manage colleges</Button>
+    {department.isActive ? <Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => void toggle()} disabled={deactivate.isPending}>Deactivate</Button> : <Button size="sm" variant="outline" onClick={() => void toggle()} disabled={update.isPending}>Reactivate</Button>}
+    {error ? <span className={styles.inlineError} role="alert">{error}</span> : null}
+  </div>;
 }
 
+function DepartmentRow({ department, onRename, onManage }: { department: DepartmentView; onRename: () => void; onManage: () => void }) {
+  const detail = useDepartmentDetail(department.id);
+  return <div className={styles.tableRow} role="row" style={{ "--admin-columns": "minmax(0, .9fr) minmax(0, 1.8fr) 100px minmax(0, 230px)" } as React.CSSProperties}>
+    <span className={styles.primaryCell} role="cell">{department.name}</span>
+    <span className={styles.chipList} role="cell">{detail.data?.colleges.length ? detail.data.colleges.map((college) => <span className={styles.neutralChip} key={college.id}>{college.name}</span>) : <span className={styles.muted}>None</span>}</span>
+    <span role="cell"><span className={department.isActive ? styles.successChip : styles.neutralChip}>{department.isActive ? "Active" : "Inactive"}</span></span>
+    <span role="cell"><DepartmentActions department={department} onRename={onRename} onManage={onManage} /></span>
+  </div>;
+}
+
+function DepartmentCard({ department, onRename, onManage }: { department: DepartmentView; onRename: () => void; onManage: () => void }) {
+  const detail = useDepartmentDetail(department.id);
+  return <article className={styles.mobileCard}>
+    <h2>{department.name}</h2>
+    <div className={styles.chipList}>{detail.data?.colleges.length ? detail.data.colleges.map((college) => <span className={styles.neutralChip} key={college.id}>{college.name}</span>) : <span className={styles.muted}>No college uses it</span>}</div>
+    <span className={department.isActive ? styles.successChip : styles.neutralChip}>{department.isActive ? "Active" : "Inactive"}</span>
+    <DepartmentActions department={department} onRename={onRename} onManage={onManage} />
+  </article>;
+}
+
+function DepartmentNameDialog({ department, onClose, onSave }: { department: DepartmentView | null; onClose: () => void; onSave: (name: string) => Promise<void> }) {
+  const [name, setName] = useState(department?.name ?? "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (typeof document === "undefined") return null;
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!name.trim()) { setError("Enter a department name."); return; }
+    setBusy(true); setError("");
+    try { await onSave(name.trim()); } catch (reason) { setError(getErrorMessage(reason)); } finally { setBusy(false); }
+  };
+  return createPortal(<div className={styles.dialogBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}><section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="department-dialog-title">
+    <header className={styles.dialogHeader}><h2 id="department-dialog-title">{department ? "Rename department" : "New department"}</h2><Button type="button" variant="ghost" size="icon" aria-label="Close dialog" onClick={onClose}><X /></Button></header>
+    <form className={styles.dialogForm} onSubmit={(event) => void submit(event)}><label className={styles.dialogField}>Department name<Input autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={120} /></label>{error ? <p className={styles.dialogError} role="alert">{error}</p> : null}<div className={styles.dialogActions}><Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save"}</Button></div></form>
+  </section></div>, document.body);
+}
+
+function ManageCollegesDialog({ department, onClose }: { department: DepartmentView; onClose: () => void }) {
+  const detail = useDepartmentDetail(department.id);
+  const colleges = useCollegeList({ status: "all" });
+  const adopt = useAdoptCollegeDepartment();
+  const drop = useDropCollegeDepartment();
+  const [error, setError] = useState("");
+  if (typeof document === "undefined") return null;
+  const adopted = new Set(detail.data?.colleges.map((college) => college.id) ?? []);
+  const toggleCollege = async (collegeId: string, checked: boolean) => {
+    setError("");
+    try {
+      if (checked) await adopt.mutateAsync({ collegeId, departmentId: department.id });
+      else await drop.mutateAsync({ collegeId, departmentId: department.id });
+    } catch (reason) { setError(getErrorMessage(reason)); }
+  };
+  const busy = adopt.isPending || drop.isPending;
+  return createPortal(<div className={styles.dialogBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}><section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="manage-colleges-title">
+    <header className={styles.dialogHeader}><h2 id="manage-colleges-title">Manage colleges</h2><Button type="button" variant="ghost" size="icon" aria-label="Close dialog" onClick={onClose}><X /></Button></header>
+    <div className={styles.dialogForm}><p className="text-sm text-muted-foreground">Choose which colleges offer {department.name}.</p>{detail.isPending || colleges.isPending ? <LoadingState label="Loading colleges…" /> : null}{detail.isError || colleges.isError ? <p className={styles.dialogError} role="alert">Could not load college adoptions.</p> : null}<div className={styles.collegeChecklist}>{colleges.data?.map((college) => <label className={styles.checklistRow} key={college.id}><input type="checkbox" checked={adopted.has(college.id)} disabled={busy || detail.isPending} onChange={(event) => void toggleCollege(college.id, event.target.checked)} /><span>{college.name}</span>{college.isActive ? null : <span className={styles.neutralChip}>Inactive</span>}</label>)}</div>{error ? <p className={styles.dialogError} role="alert">{error}</p> : null}<div className={styles.dialogActions}><Button type="button" variant="outline" onClick={onClose}>Done</Button></div></div>
+  </section></div>, document.body);
+}

@@ -17,7 +17,7 @@ import styles from "./catalog-admin.module.css";
 
 const CREATE_COURSE = "__create_course__";
 const DIVIDER = "__divider__";
-const REMOVE_REASON = "Only an empty course can be removed. Delete its files first.";
+const removeReason = (count: number) => `Only an empty course can be removed. This one has ${count} files: delete them first.`;
 
 export function CatalogAdmin() {
   const [semesterId, setSemesterId] = useState("");
@@ -42,6 +42,8 @@ export function CatalogAdmin() {
 
   const existingCourseIds = new Set((entries.data ?? []).map((entry) => entry.courseId));
   const unusedCourses = (courses.data ?? []).filter((course) => !existingCourseIds.has(course.id));
+  const selectedSemesterName = semesters.data?.find((semester) => semester.id === semesterId)?.name;
+  const selectedDepartmentName = departments.data?.find((department) => department.id === departmentId)?.name;
   const selectedCourse = courseChoice === CREATE_COURSE ? null : unusedCourses.find((course) => course.id === courseChoice);
   const canAdd = Boolean(semesterId && departmentId && courseChoice && (courseChoice !== CREATE_COURSE || newCourseName.trim())) && !addCatalogEntry.isPending;
 
@@ -97,28 +99,27 @@ export function CatalogAdmin() {
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Courses" />
+      <div className={styles.heading}>
+        <PageHeader title="Courses" />
+        <Button type="button" onClick={openAdd} disabled={!semesterId || !departmentId}><Plus aria-hidden="true" /> Add course</Button>
+      </div>
 
-      <div className={styles.toolbar}>
+      <div className={`${styles.toolbar} ${styles.filterCard}`}>
         <label className={styles.filter}>
-          <span>Semester</span>
+          <span>Semester <span className={styles.required}>*</span></span>
           <Select aria-label="Filter by semester" value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
             <option value="">Select a semester</option>
             {semesters.data?.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
           </Select>
         </label>
         <label className={styles.filter}>
-          <span>Department</span>
+          <span>Department <span className={styles.required}>*</span></span>
           <Select aria-label="Filter by department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
             <option value="">Select a department</option>
             {departments.data?.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
           </Select>
         </label>
-        <div className={styles.toolbarSpacer} />
-        <Button type="button" onClick={openAdd} disabled={!semesterId || !departmentId}>
-          <Plus aria-hidden="true" />
-          Add course
-        </Button>
+        <p className={styles.filterNote}>Both are required. These courses appear for every college&apos;s students and teachers in that department.</p>
       </div>
 
       {!semesterId || !departmentId ? <EmptyState title="Select a semester and department" /> : null}
@@ -127,18 +128,19 @@ export function CatalogAdmin() {
       {entries.data && entries.data.length === 0 && semesterId && departmentId ? <EmptyState title="No courses in this semester and department" /> : null}
 
       {entries.data && entries.data.length > 0 ? (
+        <>
         <div className={styles.table} role="table" aria-label="Semester course catalog">
           <div className={styles.tableHead} role="row">
             <span role="columnheader">Course</span>
             <span role="columnheader">Teachers</span>
             <span role="columnheader">Files</span>
-            <span role="columnheader"><span className="sr-only">Actions</span></span>
+            <span role="columnheader">Actions</span>
           </div>
           {entries.data.map((entry) => (
             <div className={styles.tableRow} role="row" key={entry.id}>
               <span className={styles.courseName} role="cell">{entry.courseName}</span>
-              <span className={styles.teachers} role="cell">{entry.teacherNames.length ? entry.teacherNames.join(", ") : <span className={styles.muted}>No teacher yet</span>}</span>
-              <span className={styles.fileCount} role="cell">{entry.fileCount}</span>
+              <span className={styles.teachers} role="cell">{entry.teacherNames.length ? entry.teacherNames.map((name) => <span className={styles.teacherChip} key={name}>{name}</span>) : <span className={styles.muted}>No teacher yet</span>}</span>
+              <span className={styles.fileCount} role="cell">{entry.fileCount > 0 ? <span className={styles.neutralChip}>{entry.fileCount} files</span> : <span className={styles.successChip}>Empty</span>}</span>
               <span className={styles.actions} role="cell">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -148,9 +150,9 @@ export function CatalogAdmin() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => openRename(entry)}>Rename</DropdownMenuItem>
-                    <DropdownMenuItem className="danger-action" disabled={entry.fileCount > 0} title={entry.fileCount > 0 ? REMOVE_REASON : undefined} onSelect={() => setRemoveTarget(entry)}>
+                    <DropdownMenuItem className="danger-action" disabled={entry.fileCount > 0} title={entry.fileCount > 0 ? removeReason(entry.fileCount) : undefined} onSelect={() => setRemoveTarget(entry)}>
                       <span>Remove</span>
-                      {entry.fileCount > 0 ? <small>{REMOVE_REASON}</small> : null}
+                      {entry.fileCount > 0 ? <small>{removeReason(entry.fileCount)}</small> : null}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -158,10 +160,18 @@ export function CatalogAdmin() {
             </div>
           ))}
         </div>
+        <div className={styles.mobileCards}>
+          {entries.data.map((entry) => <article className={styles.mobileCard} key={entry.id}>
+            <div className={styles.mobileCourseHeader}><h2>{entry.courseName}</h2><DropdownMenu><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" aria-label={`Actions for ${entry.courseName}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => openRename(entry)}>Rename</DropdownMenuItem><DropdownMenuItem className="danger-action" disabled={entry.fileCount > 0} onSelect={() => setRemoveTarget(entry)}><span>Remove</span>{entry.fileCount > 0 ? <small>{removeReason(entry.fileCount)}</small> : null}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+            <div className={styles.mobileTeachers}>{entry.teacherNames.length ? entry.teacherNames.map((name) => <span className={styles.teacherChip} key={name}>{name}</span>) : <span className={styles.muted}>No teacher yet</span>}</div>
+            <span>{entry.fileCount ? <span className={styles.neutralChip}>{entry.fileCount} files</span> : <span className={styles.successChip}>Empty</span>}</span>
+          </article>)}
+        </div>
+        </>
       ) : null}
 
       {addOpen ? (
-        <CatalogDialog title="Add course" onClose={() => setAddOpen(false)} busy={addCatalogEntry.isPending}>
+        <CatalogDialog title="Add course" subtitle={[selectedSemesterName, selectedDepartmentName].filter(Boolean).join(", ")} onClose={() => setAddOpen(false)} busy={addCatalogEntry.isPending}>
           <form onSubmit={saveNewCourse} className={styles.dialogForm}>
             <label className={styles.dialogField}>
               <span>Course</span>
@@ -170,7 +180,7 @@ export function CatalogAdmin() {
                 {unusedCourses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
                 {unusedCourses.length === 0 ? <option value="__none__" disabled>All courses are already in this semester</option> : null}
                 <option value={DIVIDER} disabled>────────────</option>
-                <option value={CREATE_COURSE} style={{ color: "#3B4CCA", fontWeight: 600 }}>+ Create new course</option>
+                <option value={CREATE_COURSE} className={styles.createCourseOption}>+ Create new course</option>
               </Select>
             </label>
             {courseChoice === CREATE_COURSE ? (
@@ -184,7 +194,7 @@ export function CatalogAdmin() {
               <Button type="button" variant="outline" onClick={() => setAddOpen(false)} disabled={addCatalogEntry.isPending}>Cancel</Button>
               <Button type="submit" disabled={!canAdd || courses.isPending}>
                 {addCatalogEntry.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-                {addCatalogEntry.isPending ? "Adding…" : "Add course"}
+                {addCatalogEntry.isPending ? "Saving…" : "Save"}
               </Button>
             </div>
           </form>
@@ -229,7 +239,7 @@ export function CatalogAdmin() {
   );
 }
 
-function CatalogDialog({ title, children, onClose, busy }: { title: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
+function CatalogDialog({ title, subtitle, children, onClose, busy }: { title: string; subtitle?: string; children: React.ReactNode; onClose: () => void; busy: boolean }) {
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className={styles.dialogBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
@@ -238,6 +248,7 @@ function CatalogDialog({ title, children, onClose, busy }: { title: string; chil
           <h2>{title}</h2>
           <Button type="button" variant="ghost" size="icon" className={styles.dialogClose} aria-label="Close dialog" onClick={onClose} disabled={busy}><X aria-hidden="true" /></Button>
         </div>
+        {subtitle ? <p className={styles.dialogSubtitle}>{subtitle}</p> : null}
         {children}
       </section>
     </div>,
