@@ -55,7 +55,7 @@ import com.notekoi.feature.library.LibraryScreen
 import com.notekoi.feature.myspace.MySpaceScreen
 import com.notekoi.feature.myspace.SavedOfflineScreen
 import com.notekoi.feature.resource.ResourceDetailScreen
-import com.notekoi.feature.review.ReviewScreen
+import com.notekoi.feature.review.ReviewDestinationHost
 import com.notekoi.feature.upload.ProgressiveUploadDialog
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -455,13 +455,14 @@ fun NoteKoiAppShell(
                 Box(modifier = Modifier.fillMaxSize()) {
                     val currentAuthorityDest = activeAuthorityDestination
                     if (currentAuthorityDest != null) {
-                        if (currentAuthorityDest.tier == AuthorityTier.PLATFORM_ADMIN) {
+                        val reviewDest = reviewDestinationFor(currentAuthorityDest)
+                        if (currentAuthorityDest.tier == AuthorityTier.PLATFORM_ADMIN || reviewDest == null) {
                             AdminScreen(initialSection = adminSectionIndexFor(currentAuthorityDest))
                         } else {
-                            ReviewScreen(
+                            ReviewDestinationHost(
+                                destination = reviewDest,
                                 onOpenResource = { openResourceId = it },
-                                initialSection = reviewSectionIndexFor(currentAuthorityDest),
-                                forceSubAdmin = currentAuthorityDest.tier == AuthorityTier.SUB_ADMIN,
+                                onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
                             )
                         }
                     } else {

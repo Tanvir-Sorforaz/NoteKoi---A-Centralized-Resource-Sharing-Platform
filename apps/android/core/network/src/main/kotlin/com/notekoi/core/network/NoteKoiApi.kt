@@ -94,6 +94,8 @@ data class VerificationCandidateItem(
     val email: String,
     val regNo: String? = null,
     val verificationStatus: String,
+    val rejectedReason: String? = null,
+    val college: EntityRef? = null,
     val departments: List<EntityRef> = emptyList(),
     val department: EntityRef? = null,
     val session: EntityRef? = null,
@@ -107,7 +109,9 @@ data class ReportItem(
     val reason: String,
     val status: String,
     val createdAt: String,
+    val resolvedAt: String? = null,
     val reporter: EntityRef? = null,
+    val resolvedBy: EntityRef? = null,
     val resource: ReportResourceRef? = null,
 )
 
@@ -115,8 +119,11 @@ data class ReportItem(
 data class ReportResourceRef(
     val id: String,
     val title: String,
+    val audience: AudienceType? = null,
+    val uploaderType: UploaderType? = null,
     val course: EntityRef? = null,
     val uploader: EntityRef? = null,
+    val session: EntityRef? = null,
 )
 
 @Serializable
@@ -126,7 +133,9 @@ data class DeletionRequestItem(
     val reason: String,
     val status: String,
     val createdAt: String,
+    val decidedAt: String? = null,
     val requester: EntityRef? = null,
+    val decidedBy: EntityRef? = null,
     val resource: DeletionResourceRef? = null,
 )
 
@@ -136,21 +145,81 @@ data class DeletionResourceRef(
     val title: String,
     val course: EntityRef? = null,
     val uploader: EntityRef? = null,
+    val session: EntityRef? = null,
 )
+
+@Serializable
+data class ModerationQueueItem(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val tags: String? = null,
+    val resourceType: String,
+    val audience: AudienceType = AudienceType.COLLEGE,
+    val state: ResourceState,
+    val versionNo: Int? = null,
+    val versionState: VersionState? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long? = null,
+    val createdAt: String,
+    val uploader: EntityRef,
+    val course: EntityRef,
+    val session: EntityRef? = null,
+    val semester: String? = null,
+    val category: String? = null,
+    val isProtected: Boolean = false,
+    val college: EntityRef? = null,
+    val department: EntityRef? = null,
+) {
+    fun toResourceListItem(
+        fallbackCollegeId: String = "",
+        fallbackDepartment: EntityRef = EntityRef("", "Department"),
+    ): ResourceListItem = ResourceListItem(
+        id = id,
+        title = title,
+        description = description,
+        tags = tags?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+        resourceType = resourceType,
+        audience = audience,
+        isProtected = isProtected,
+        state = state,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = college?.id ?: fallbackCollegeId,
+        sessionId = session?.id,
+        semester = semester,
+        category = category,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        uploader = uploader,
+        college = college,
+        department = department ?: fallbackDepartment,
+        course = course,
+        session = session,
+        versionNo = versionNo,
+        latestVersionState = versionState,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes,
+    )
+}
 
 @Serializable
 data class ModerationHistoryItem(
     val id: String,
     val title: String,
     val description: String? = null,
+    val tags: String? = null,
     val resourceType: String,
+    val audience: AudienceType? = null,
     val state: ResourceState,
     val versionNo: Int? = null,
+    val versionState: VersionState? = null,
     val mimeType: String? = null,
     val sizeBytes: Long? = null,
     val createdAt: String,
     val uploader: EntityRef,
     val course: EntityRef,
+    val session: EntityRef? = null,
+    val semester: String? = null,
     val category: String? = null,
     val decision: String,
     val decidedAt: String,
@@ -168,6 +237,55 @@ data class BatchStudentItem(
 )
 
 @Serializable
+data class RoleSummaryItem(
+    val id: String,
+    val role: UserRoleType,
+    val expiresAt: String? = null,
+)
+
+@Serializable
+data class StudentDirectoryItem(
+    val profileId: String,
+    val userId: String,
+    val name: String,
+    val email: String,
+    val regNo: String,
+    val includeOtherColleges: Boolean = false,
+    val college: EntityRef,
+    val department: EntityRef,
+    val session: EntityRef,
+    val roles: List<RoleSummaryItem> = emptyList(),
+)
+
+@Serializable
+data class TeacherDirectoryItem(
+    val profileId: String,
+    val userId: String,
+    val name: String,
+    val email: String,
+    val college: EntityRef,
+    val departments: List<EntityRef> = emptyList(),
+    val roles: List<RoleSummaryItem> = emptyList(),
+)
+
+@Serializable
+data class EscalationResourceRef(
+    val id: String,
+    val title: String,
+    val audience: AudienceType? = null,
+    val uploader: EntityRef? = null,
+    val course: EntityRef? = null,
+    val session: EntityRef? = null,
+)
+
+@Serializable
+data class EscalationSourceRef(
+    val id: String,
+    val reason: String,
+    val status: String,
+)
+
+@Serializable
 data class EscalationItem(
     val id: String,
     val resourceId: String,
@@ -177,6 +295,11 @@ data class EscalationItem(
     val status: String,
     val createdAt: String,
     val resolvedAt: String? = null,
+    val escalatedBy: EntityRef? = null,
+    val assignedTo: EntityRef? = null,
+    val resource: EscalationResourceRef? = null,
+    val report: EscalationSourceRef? = null,
+    val deletionRequest: EscalationSourceRef? = null,
 )
 
 @Serializable
@@ -215,6 +338,7 @@ data class AppointCrRequest(
     val departmentId: String,
     val sessionId: String,
     val role: String,
+    val reason: String? = null,
 )
 
 @Serializable
@@ -545,7 +669,11 @@ interface NoteKoiApi {
 
     // Review (CR / Co-CR & Sub Admin)
     @GET("/api/v1/moderation/queue")
-    suspend fun listModerationQueue(): ApiEnvelope<List<ResourceListItem>>
+    suspend fun listModerationQueue(
+        @Query("state") state: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<ModerationQueueItem>>
 
     @POST("/api/v1/moderation/resources/{id}/open")
     suspend fun openModeration(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
@@ -557,22 +685,38 @@ interface NoteKoiApi {
     suspend fun rejectResource(@Path("id") id: String, @Body body: ReasonRequest): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/moderation/history")
-    suspend fun listModerationHistory(): ApiEnvelope<List<ModerationHistoryItem>>
+    suspend fun listModerationHistory(
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<ModerationHistoryItem>>
 
     @POST("/api/v1/moderation/escalations")
     suspend fun createEscalation(@Body body: CreateEscalationRequest): ApiEnvelope<EscalationItem>
 
     @GET("/api/v1/moderation/escalations")
-    suspend fun listEscalations(): ApiEnvelope<List<EscalationItem>>
+    suspend fun listEscalations(
+        @Query("status") status: String = "OPEN",
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<EscalationItem>>
 
     @POST("/api/v1/moderation/escalations/{id}/decide")
     suspend fun decideEscalation(@Path("id") id: String, @Body body: DecideEscalationRequest): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/users/batch")
-    suspend fun listBatchStudents(): ApiEnvelope<List<BatchStudentItem>>
+    suspend fun listBatchStudents(
+        @Query("q") q: String? = null,
+        @Query("limit") limit: Int = 100,
+    ): ApiEnvelope<List<BatchStudentItem>>
 
     @GET("/api/v1/users/verification/students")
-    suspend fun listPendingStudents(): ApiEnvelope<List<VerificationCandidateItem>>
+    suspend fun listPendingStudents(
+        @Query("status") status: String = "PENDING_VERIFICATION",
+        @Query("collegeId") collegeId: String? = null,
+        @Query("departmentId") departmentId: String? = null,
+        @Query("sessionId") sessionId: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiEnvelope<List<VerificationCandidateItem>>
 
     @POST("/api/v1/users/verification/students/{profileId}/approve")
     suspend fun approveStudent(@Path("profileId") profileId: String): ApiEnvelope<SimpleMessageResponse>
@@ -581,7 +725,12 @@ interface NoteKoiApi {
     suspend fun rejectStudent(@Path("profileId") profileId: String, @Body body: ReasonRequest): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/users/verification/teachers")
-    suspend fun listPendingTeachers(): ApiEnvelope<List<VerificationCandidateItem>>
+    suspend fun listPendingTeachers(
+        @Query("status") status: String = "PENDING_VERIFICATION",
+        @Query("collegeId") collegeId: String? = null,
+        @Query("departmentId") departmentId: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiEnvelope<List<VerificationCandidateItem>>
 
     @POST("/api/v1/users/verification/teachers/{profileId}/approve")
     suspend fun approveTeacher(@Path("profileId") profileId: String): ApiEnvelope<SimpleMessageResponse>
@@ -592,8 +741,31 @@ interface NoteKoiApi {
     @PUT("/api/v1/users/teachers/{profileId}/departments")
     suspend fun assignTeacherDepartments(@Path("profileId") profileId: String, @Body body: AssignTeacherDepartmentsRequest): ApiEnvelope<SimpleMessageResponse>
 
+    @GET("/api/v1/users/students")
+    suspend fun listCollegeStudents(
+        @Query("collegeId") collegeId: String? = null,
+        @Query("departmentId") departmentId: String? = null,
+        @Query("sessionId") sessionId: String? = null,
+        @Query("q") q: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiEnvelope<List<StudentDirectoryItem>>
+
+    @GET("/api/v1/users/teachers")
+    suspend fun listCollegeTeachers(
+        @Query("collegeId") collegeId: String? = null,
+        @Query("departmentId") departmentId: String? = null,
+        @Query("q") q: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiEnvelope<List<TeacherDirectoryItem>>
+
     @GET("/api/v1/users/roles")
-    suspend fun listRoles(): ApiEnvelope<List<RoleAssignmentItem>>
+    suspend fun listRoles(
+        @Query("role") role: String? = null,
+        @Query("collegeId") collegeId: String? = null,
+        @Query("departmentId") departmentId: String? = null,
+        @Query("sessionId") sessionId: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ApiEnvelope<List<RoleAssignmentItem>>
 
     @POST("/api/v1/users/roles")
     suspend fun appointCr(@Body body: AppointCrRequest): ApiEnvelope<RoleAssignmentItem>
@@ -602,7 +774,11 @@ interface NoteKoiApi {
     suspend fun revokeRole(@Path("roleId") roleId: String, @Body body: ReasonRequest): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/reports")
-    suspend fun listReports(): ApiEnvelope<List<ReportItem>>
+    suspend fun listReports(
+        @Query("status") status: String = "PENDING",
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<ReportItem>>
 
     @POST("/api/v1/reports/{id}/resolve")
     suspend fun resolveReport(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
@@ -611,13 +787,20 @@ interface NoteKoiApi {
     suspend fun dismissReport(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/deletions/requests")
-    suspend fun listDeletionRequests(): ApiEnvelope<List<DeletionRequestItem>>
+    suspend fun listDeletionRequests(
+        @Query("status") status: String = "PENDING",
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<DeletionRequestItem>>
 
     @POST("/api/v1/deletions/requests/{id}/approve")
     suspend fun approveDeletionRequest(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
 
     @POST("/api/v1/deletions/requests/{id}/deny")
-    suspend fun denyDeletionRequest(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
+    suspend fun denyDeletionRequest(
+        @Path("id") id: String,
+        @Body body: ReasonRequest,
+    ): ApiEnvelope<SimpleMessageResponse>
 
     // Platform Admin
     @GET("/api/v1/semesters")

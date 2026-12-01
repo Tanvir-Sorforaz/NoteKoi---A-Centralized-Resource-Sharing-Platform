@@ -9,7 +9,9 @@ import com.notekoi.core.model.RoleScope
 import com.notekoi.core.model.UserProfileView
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
+import com.notekoi.feature.review.ReviewDestination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -155,5 +157,21 @@ class AuthorityNavigationTest {
         val sections = authoritySectionsFor(dualRole)
         assertEquals(listOf(AuthorityTier.SUB_ADMIN, AuthorityTier.CR), sections.map { it.tier })
         assertEquals(AuthorityDestination.SUBADMIN_TEACHER_VERIFICATION, defaultAuthorityDestinationFor(dualRole))
+    }
+
+    @Test
+    fun `every CR and Sub Admin destination maps 1-to-1 to ReviewDestination`() {
+        val reviewDestinations = AuthorityDestination.entries
+            .filter { it.tier == AuthorityTier.CR || it.tier == AuthorityTier.SUB_ADMIN }
+            .mapNotNull { reviewDestinationFor(it) }
+
+        assertEquals(15, reviewDestinations.size)
+        assertEquals(ReviewDestination.entries.toSet(), reviewDestinations.toSet())
+
+        AuthorityDestination.entries
+            .filter { it.tier == AuthorityTier.PLATFORM_ADMIN }
+            .forEach { adminDest ->
+                assertNull(reviewDestinationFor(adminDest))
+            }
     }
 }

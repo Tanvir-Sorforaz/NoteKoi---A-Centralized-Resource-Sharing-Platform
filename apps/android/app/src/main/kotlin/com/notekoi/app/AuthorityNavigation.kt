@@ -34,6 +34,7 @@ import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.ui.R as UiR
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.feature.review.ReviewDestination
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -167,26 +168,23 @@ fun defaultAuthorityDestinationFor(user: MeResponse?): AuthorityDestination? {
     return authoritySectionsFor(user).firstOrNull()?.groups?.firstOrNull()?.items?.firstOrNull()
 }
 
-fun reviewSectionIndexFor(destination: AuthorityDestination): Int = when (destination) {
-    AuthorityDestination.CR_UPLOAD_QUEUE,
-    AuthorityDestination.CR_MODERATION_HISTORY,
-    AuthorityDestination.CR_BULK_PROMOTE,
-    AuthorityDestination.SUBADMIN_TEACHER_VERIFICATION,
-    AuthorityDestination.SUBADMIN_TEACHERS -> 0
-
-    AuthorityDestination.CR_STUDENT_VERIFICATION,
-    AuthorityDestination.CR_BATCH_DIRECTORY,
-    AuthorityDestination.SUBADMIN_ROLES,
-    AuthorityDestination.SUBADMIN_STUDENTS -> 1
-
-    AuthorityDestination.CR_BATCH_REPORTS,
-    AuthorityDestination.CR_COURSE_CATEGORIES,
-    AuthorityDestination.CR_PROMOTION_REQUESTS,
-    AuthorityDestination.SUBADMIN_REPORTS,
-    AuthorityDestination.SUBADMIN_DELETIONS,
-    AuthorityDestination.SUBADMIN_ESCALATIONS -> 2
-
-    else -> 0
+fun reviewDestinationFor(destination: AuthorityDestination): ReviewDestination? = when (destination) {
+    AuthorityDestination.CR_UPLOAD_QUEUE -> ReviewDestination.CR_UPLOAD_QUEUE
+    AuthorityDestination.CR_MODERATION_HISTORY -> ReviewDestination.CR_MODERATION_HISTORY
+    AuthorityDestination.CR_BULK_PROMOTE -> ReviewDestination.CR_BULK_PROMOTE
+    AuthorityDestination.CR_STUDENT_VERIFICATION -> ReviewDestination.CR_STUDENT_VERIFICATION
+    AuthorityDestination.CR_BATCH_DIRECTORY -> ReviewDestination.CR_BATCH_DIRECTORY
+    AuthorityDestination.CR_BATCH_REPORTS -> ReviewDestination.CR_BATCH_REPORTS
+    AuthorityDestination.CR_COURSE_CATEGORIES -> ReviewDestination.CR_COURSE_CATEGORIES
+    AuthorityDestination.CR_PROMOTION_REQUESTS -> ReviewDestination.CR_PROMOTION_REQUESTS
+    AuthorityDestination.SUBADMIN_TEACHER_VERIFICATION -> ReviewDestination.SUBADMIN_TEACHER_VERIFICATION
+    AuthorityDestination.SUBADMIN_ROLES -> ReviewDestination.SUBADMIN_ROLES
+    AuthorityDestination.SUBADMIN_STUDENTS -> ReviewDestination.SUBADMIN_STUDENTS
+    AuthorityDestination.SUBADMIN_TEACHERS -> ReviewDestination.SUBADMIN_TEACHERS
+    AuthorityDestination.SUBADMIN_REPORTS -> ReviewDestination.SUBADMIN_REPORTS
+    AuthorityDestination.SUBADMIN_DELETIONS -> ReviewDestination.SUBADMIN_DELETIONS
+    AuthorityDestination.SUBADMIN_ESCALATIONS -> ReviewDestination.SUBADMIN_ESCALATIONS
+    else -> null
 }
 
 fun adminSectionIndexFor(destination: AuthorityDestination): Int = when (destination) {
