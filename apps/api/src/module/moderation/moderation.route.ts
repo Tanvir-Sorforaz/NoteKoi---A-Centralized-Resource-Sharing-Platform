@@ -8,6 +8,7 @@ import {
   escalationIdParamsSchema,
   listEscalationsQuerySchema,
   moderationQueueQuerySchema,
+  moderationHistoryQuerySchema,
   moderationResourceIdParamsSchema,
   rejectResourceSchema,
 } from "./moderation.validation.js";
@@ -20,7 +21,7 @@ import {
  * student gets 403 `FORBIDDEN_SCOPE` rather than an empty queue, and a CR that
  * reaches for another batch's resource gets the same 404 as a stranger.
  */
-export const moderationRouter = Router();
+export const moderationRouter: Router = Router();
 
 moderationRouter.post(
   "/escalations",
@@ -46,6 +47,12 @@ moderationRouter.get(
   checkAuth,
   validateRequest({ query: moderationQueueQuerySchema }),
   controller.listQueue,
+);
+moderationRouter.get(
+  "/history",
+  checkAuth,
+  validateRequest({ query: moderationHistoryQuerySchema }),
+  controller.listHistory,
 );
 
 moderationRouter.post(

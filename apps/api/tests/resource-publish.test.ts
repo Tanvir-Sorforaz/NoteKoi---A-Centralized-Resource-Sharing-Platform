@@ -269,8 +269,8 @@ describeWithDatabase("resources: publish teacher files (S4-B3)", () => {
       .post(`/api/v1/resources/${resourceId}/publish`)
       .set("Cookie", fixtures.otherTeacher.cookie)
       .send({ audience: "PLATFORM" });
-    expect(wrongOwner.status).toBe(404);
-    expect(wrongOwner.body.code).toBe("RESOURCE_NOT_FOUND");
+    expect(wrongOwner.status).toBe(403);
+    expect(wrongOwner.body.code).toBe("FORBIDDEN_ROLE");
   });
 
   it("only publishes PRIVATE resources once", async () => {
@@ -286,6 +286,6 @@ describeWithDatabase("resources: publish teacher files (S4-B3)", () => {
       .set("Cookie", fixtures.teacher.cookie)
       .send({ audience: "PLATFORM" });
     expect(second.status).toBe(409);
-    expect(second.body.code).toBe("RESOURCE_NOT_PRIVATE");
+    expect(second.body.code).toBe("RESOURCE_VISIBILITY_UNCHANGED");
   });
 });

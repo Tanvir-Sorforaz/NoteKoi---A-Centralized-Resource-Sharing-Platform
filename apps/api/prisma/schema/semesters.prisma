@@ -1,0 +1,63 @@
+model Semester {
+  id        String   @id @default(uuid()) @db.Uuid
+  number    Int      @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  courses SemesterCourse[]
+
+  @@map("semesters")
+}
+
+model SemesterCourse {
+  id         String   @id @default(uuid()) @db.Uuid
+  semesterId String   @db.Uuid
+  courseId   String   @db.Uuid
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  semester      Semester                @relation(fields: [semesterId], references: [id])
+  course        Course                  @relation(fields: [courseId], references: [id])
+  teacherLinks  SemesterCourseTeacher[]
+  categories    Category[]
+  resources     Resource[]
+
+  @@unique([semesterId, courseId], name: "unique_semester_course")
+  @@index([courseId], name: "idx_semester_course_course")
+  @@map("semester_courses")
+}
+
+model SemesterCourseTeacher {
+  id               String   @id @default(uuid()) @db.Uuid
+  semesterCourseId String   @db.Uuid
+  teacherProfileId String   @db.Uuid
+  createdAt        DateTime @default(now())
+
+  semesterCourse SemesterCourse @relation(fields: [semesterCourseId], references: [id], onDelete: Cascade)
+  teacherProfile TeacherProfile @relation(fields: [teacherProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([semesterCourseId, teacherProfileId], name: "unique_semester_course_teacher")
+  @@index([teacherProfileId], name: "idx_semester_course_teacher_profile")
+  @@map("semester_course_teachers")
+}
+
+model Category {
+  id               String   @id @default(uuid()) @db.Uuid
+  semesterCourseId String   @db.Uuid
+  collegeId        String   @db.Uuid
+  name             String
+  createdById      String   @db.Uuid
+  isSystem         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  semesterCourse SemesterCourse @relation(fields: [semesterCourseId], references: [id])
+  college        College        @relation(fields: [collegeId], references: [id])
+  createdBy      User           @relation("CategoryCreator", fields: [createdById], references: [id])
+  resources      Resource[]
+
+  @@unique([semesterCourseId, collegeId, name], name: "unique_category_course_college_name")
+  @@index([semesterCourseId, collegeId], name: "idx_category_entry_college")
+  @@map("categories")
+}

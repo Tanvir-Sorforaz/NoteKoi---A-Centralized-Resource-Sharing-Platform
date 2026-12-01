@@ -1,12 +1,11 @@
 import type { Prisma } from "../../../generated/prisma/client.js";
-import type { AuthUser } from "../../lib/authz.js";
+import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import type { FolderListResult, FolderView } from "./folder.interface.js";
 import type { CreateFolderInput, ListFoldersQuery, UpdateFolderInput } from "./folder.validation.js";
 
 const MAX_FOLDER_DEPTH = 5;
-type TeacherProfile = Extract<NonNullable<AuthUser["profile"]>, { kind: "teacher" }>;
 
 const folderSelect = {
   id: true,
@@ -22,17 +21,29 @@ const folderSelect = {
 
 type FolderRow = Prisma.FolderGetPayload<{ select: typeof folderSelect }>;
 
-const requireFolderManager = (auth: AuthUser): TeacherProfile => {
-  if (auth.profile?.kind !== "teacher" || auth.profile.verificationStatus !== "ACTIVE") {
-    throw AppError.forbidden("Only a verified teacher can manage folders", "FORBIDDEN_ROLE");
+const isFolderManager = (auth: AuthUser): boolean =>
+  isPlatformAdmin(auth.roles) || (auth.type === "TEACHER" && auth.profile?.kind === "teacher");
+
+const requireFolderManager = (auth: AuthUser): AuthUser => {
+  if (auth.accountStatus !== "ACTIVE") {
+    throw AppError.forbidden("Account is not active", "FORBIDDEN_ACCOUNT");
+  }
+  if (!isFolderManager(auth)) {
+    throw AppError.forbidden(
+      "Only verified teachers and Platform Admins can manage personal folders",
+      "FORBIDDEN_ROLE",
+    );
+  }
+  if (!isPlatformAdmin(auth.roles) && (!auth.profile || auth.profile.verificationStatus !== "ACTIVE")) {
+    throw AppError.forbidden("Only a verified user can manage folders", "FORBIDDEN_VERIFICATION");
   }
 
-  return auth.profile;
+  return auth;
 };
 
 const folderNotFound = (): AppError => AppError.notFound("Folder not found", "FOLDER_NOT_FOUND");
 
-const ensureCourseScope = async (profile: TeacherProfile, courseId: string | null): Promise<void> => {
+const ensureCourseScope = async (auth: AuthUser, courseId: string | null): Promise<void> => {
   if (!courseId) return;
 
   const course = await prisma.course.findUnique({
@@ -44,8 +55,11 @@ const ensureCourseScope = async (profile: TeacherProfile, courseId: string | nul
   if (!course.isActive || !course.department.isActive) {
     throw AppError.badRequest("Folders can only be linked to an active course", "COURSE_INACTIVE");
   }
-  if (!profile.departmentIds.includes(course.departmentId)) {
-    throw AppError.forbidden("This course is outside your assigned departments", "FORBIDDEN_SCOPE");
+
+  if (auth.profile?.kind === "teacher" && !isPlatformAdmin(auth.roles)) {
+    if (!auth.profile.departmentIds.includes(course.departmentId)) {
+      throw AppError.forbidden("This course is outside your assigned departments", "FORBIDDEN_SCOPE");
+    }
   }
 };
 
@@ -84,8 +98,8 @@ const findFolderRow = async (ownerId: string, id: string): Promise<FolderRow> =>
 };
 
 export const listFolders = async (auth: AuthUser, query: ListFoldersQuery): Promise<FolderListResult> => {
-  const profile = requireFolderManager(auth);
-  await ensureCourseScope(profile, query.courseId ?? null);
+  requireFolderManager(auth);
+  await ensureCourseScope(auth, query.courseId ?? null);
 
   const rows = await prisma.folder.findMany({
     where: {
@@ -101,7 +115,7 @@ export const listFolders = async (auth: AuthUser, query: ListFoldersQuery): Prom
 };
 
 export const createFolder = async (auth: AuthUser, input: CreateFolderInput): Promise<FolderView> => {
-  const profile = requireFolderManager(auth);
+  requireFolderManager(auth);
   const parentId = input.parentId ?? null;
   let courseId = input.courseId ?? null;
   let depth = 0;
@@ -123,7 +137,7 @@ export const createFolder = async (auth: AuthUser, input: CreateFolderInput): Pr
     depth = parent.depth + 1;
   }
 
-  await ensureCourseScope(profile, courseId);
+  await ensureCourseScope(auth, courseId);
   const created = await prisma.folder.create({
     data: { name: input.name, ownerId: auth.userId, parentId, courseId, depth },
     select: folderSelect,
@@ -154,7 +168,7 @@ export const updateFolder = async (
   id: string,
   input: UpdateFolderInput,
 ): Promise<FolderView> => {
-  const profile = requireFolderManager(auth);
+  requireFolderManager(auth);
   const current = await findFolderRow(auth.userId, id);
   const parentId = input.parentId !== undefined ? input.parentId : current.parentId;
   const folders = await prisma.folder.findMany({
@@ -179,7 +193,7 @@ export const updateFolder = async (
     courseId = parent.courseId;
   }
 
-  await ensureCourseScope(profile, courseId);
+  await ensureCourseScope(auth, courseId);
   const subtree = folders.filter((folder) => subtreeIds.has(folder.id));
   const maxSubtreeDepth = Math.max(current.depth, ...subtree.map((folder) => folder.depth));
   const depthDelta = depth - current.depth;
@@ -217,14 +231,18 @@ export const deleteFolder = async (auth: AuthUser, id: string): Promise<{ id: st
   requireFolderManager(auth);
   const folder = await prisma.folder.findFirst({
     where: { id, ownerId: auth.userId },
-    select: { id: true, _count: { select: { resources: true, children: true } } },
+    select: { id: true, _count: { select: { children: true } } },
   });
 
   if (!folder) throw folderNotFound();
-  if (folder._count.resources > 0 || folder._count.children > 0) {
-    throw AppError.conflict("Move or remove the folder contents before deleting it", "FOLDER_NOT_EMPTY");
+  if (folder._count.children > 0) {
+    throw AppError.conflict("Move or remove the folder subfolders before deleting it", "FOLDER_NOT_EMPTY");
   }
 
-  await prisma.folder.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.resource.updateMany({ where: { folderId: id }, data: { folderId: null } });
+    await tx.folder.delete({ where: { id } });
+  });
+
   return { id, deleted: true };
 };

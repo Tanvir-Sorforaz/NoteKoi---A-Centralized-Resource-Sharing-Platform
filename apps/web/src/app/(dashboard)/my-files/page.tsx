@@ -1,10 +1,10 @@
-import { RequireAuth } from "@/components/auth-guard";
-import { MyFiles } from "@/features/folders/components/my-files";
+import { TeacherRouteGuard } from "@/components/teacher-route-guard";
+import { TeacherMyFiles } from "@/features/teacher/components/teacher-my-files";
 
 export default function MyFilesPage() {
   return (
-    <RequireAuth>
-      <MyFiles />
-    </RequireAuth>
+    <TeacherRouteGuard>
+      <TeacherMyFiles />
+    </TeacherRouteGuard>
   );
 }

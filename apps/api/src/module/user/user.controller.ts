@@ -6,9 +6,11 @@ import * as userService from "./user.service.js";
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentsQueryInput,
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
   RejectVerificationInput,
+  ResubmitProfileInput,
   RevokeRoleInput,
   RoleListQueryInput,
   UpdateMeInput,
@@ -43,12 +45,28 @@ export const updateStudentProfile: RequestHandler = async (req, res) => {
   sendResponse(res, { message: "Student profile updated", data: me });
 };
 
+/** PATCH /api/v1/users/me/resubmit */
+export const resubmitProfile: RequestHandler = async (req, res) => {
+  const { body } = getValidated<ResubmitProfileInput>(res);
+  const me = await userService.resubmitProfile(requireAuth(req), body);
+
+  sendResponse(res, { message: "Profile resubmitted for verification", data: me });
+};
+
 /** GET /api/v1/users/verification/students */
 export const listStudentVerifications: RequestHandler = async (req, res) => {
   const { query } = getValidated<unknown, VerificationListQueryInput>(res);
   const students = await userService.listStudentVerifications(requireAuth(req), query);
 
   sendResponse(res, { message: "Student registrations", data: students, meta: { total: students.length } });
+};
+
+/** GET /api/v1/users/batch */
+export const listBatchStudents: RequestHandler = async (req, res) => {
+  const { query } = getValidated<unknown, BatchStudentsQueryInput>(res);
+  const students = await userService.listBatchStudents(requireAuth(req), query);
+
+  sendResponse(res, { message: "Batch members", data: students, meta: { total: students.length } });
 };
 
 /** POST /api/v1/users/verification/students/:profileId/approve */
@@ -149,4 +167,24 @@ export const revokeRole: RequestHandler = async (req, res) => {
   const result = await userService.revokeRole(requireAuth(req), params.roleId, body.reason);
 
   sendResponse(res, { message: "Role revoked", data: result });
+};
+
+export const registerPushToken: RequestHandler = async (req, res) => {
+  const userId = requireAuth(req).userId;
+  const { token, platform } = req.body;
+  const data = await userService.registerPushToken(userId, token, platform);
+  sendResponse(res, {
+    statusCode: 201,
+    message: "Push token registered",
+    data,
+  });
+};
+
+export const deletePushToken: RequestHandler = async (req, res) => {
+  const userId = requireAuth(req).userId;
+  const { token } = req.body;
+  await userService.deletePushToken(userId, token);
+  sendResponse(res, {
+    message: "Push token removed",
+  });
 };

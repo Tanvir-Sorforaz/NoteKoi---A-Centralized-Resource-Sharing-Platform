@@ -213,6 +213,18 @@ describeWithDatabase("deletions (S5-B2)", () => {
     expect(stored.deletionFlaggedAt).toBeInstanceOf(Date);
   });
 
+  it("lets only the uploader directly delete a rejected student upload", async () => {
+    const resourceId = await uploadStudentResource(`Rejected delete ${runId}`);
+    await prisma.resource.update({ where: { id: resourceId }, data: { state: "REJECTED" } });
+    await prisma.resourceVersion.updateMany({ where: { resourceId }, data: { state: "REJECTED" } });
+
+    expect((await api().post(`/api/v1/deletions/resources/${resourceId}`).send({})).status).toBe(401);
+    expect((await api().post(`/api/v1/deletions/resources/${resourceId}`).set("Cookie", fixtures.peer.cookie).send({})).status).toBe(404);
+    const deleted = await api().post(`/api/v1/deletions/resources/${resourceId}`).set("Cookie", fixtures.student.cookie).send({});
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.data).toMatchObject({ resourceId, action: "CANCELED", state: "DELETED" });
+  });
+
   it("creates a DeletionRequest for an APPROVED student resource and notifies on approval", async () => {
     const resourceId = await uploadStudentResource(`Request deletion ${runId}`);
     await approveStudentResource(resourceId);
@@ -254,9 +266,14 @@ describeWithDatabase("deletions (S5-B2)", () => {
       .send({ reason: "Please remove this because the course changed." });
     expect(filed.status).toBe(201);
 
+    const requestId = String(filed.body.data.requestId);
+    expect((await api().post(`/api/v1/deletions/requests/${requestId}/deny`)).status).toBe(401);
+    expect((await api().post(`/api/v1/deletions/requests/${requestId}/deny`).set("Cookie", fixtures.peer.cookie).send({ reason: "The file is useful." })).status).toBe(403);
+    expect((await api().post(`/api/v1/deletions/requests/${requestId}/deny`).set("Cookie", fixtures.cr.cookie).send({ reason: "No" })).status).toBe(400);
     const denied = await api()
-      .post(`/api/v1/deletions/requests/${filed.body.data.requestId}/deny`)
-      .set("Cookie", fixtures.cr.cookie);
+      .post(`/api/v1/deletions/requests/${requestId}/deny`)
+      .set("Cookie", fixtures.cr.cookie)
+      .send({ reason: "The file is still needed by your batch." });
     expect(denied.status).toBe(200);
     expect(denied.body.data.status).toBe("DENIED");
     expect(await prisma.resource.findUniqueOrThrow({ where: { id: resourceId }, select: { state: true } })).toMatchObject({ state: "APPROVED" });
@@ -264,9 +281,26 @@ describeWithDatabase("deletions (S5-B2)", () => {
     const notifications = await api().get("/api/v1/notifications").set("Cookie", fixtures.student.cookie);
     expect(notifications.body.data).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: "DELETION_DENIED", payload: expect.objectContaining({ resourceId }) }),
+        expect.objectContaining({ type: "DELETION_DENIED", payload: expect.objectContaining({ resourceId, reason: "The file is still needed by your batch." }) }),
       ]),
     );
+  });
+
+  it("allows only the uploader to cancel a pending deletion request", async () => {
+    const resourceId = await uploadStudentResource(`Cancel deletion ${runId}`);
+    await approveStudentResource(resourceId);
+    const filed = await api()
+      .post(`/api/v1/deletions/resources/${resourceId}`)
+      .set("Cookie", fixtures.student.cookie)
+      .send({ reason: "I changed my mind about removing this file." });
+    expect(filed.status).toBe(201);
+    const requestId = String(filed.body.data.requestId);
+
+    expect((await api().delete(`/api/v1/deletions/requests/${requestId}`)).status).toBe(401);
+    expect((await api().delete(`/api/v1/deletions/requests/${requestId}`).set("Cookie", fixtures.peer.cookie)).status).toBe(404);
+    const canceled = await api().delete(`/api/v1/deletions/requests/${requestId}`).set("Cookie", fixtures.student.cookie);
+    expect(canceled.status).toBe(200);
+    expect(canceled.body.data).toMatchObject({ id: requestId, resourceId, status: "CANCELED" });
   });
 
   it("lets a CR directly delete their own upload and fans RESOURCE_DELETED out to the batch", async () => {

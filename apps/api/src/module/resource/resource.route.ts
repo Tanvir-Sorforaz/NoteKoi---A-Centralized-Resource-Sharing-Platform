@@ -7,12 +7,21 @@ import { validateRequest } from "../../middleware/validateRequest.js";
 import * as controller from "./resource.controller.js";
 import {
   addResourceGrantsSchema,
+  browseCoursesQuerySchema,
+  browseFilesQuerySchema,
+  browseSemestersQuerySchema,
+  bulkPromoteSchema,
+  changeResourceVisibilitySchema,
+  completeUploadSchema,
+  downloadResourceQuerySchema,
+  initUploadSchema,
   listOwnResourcesQuerySchema,
   listResourcesQuerySchema,
   editResourceMetadataSchema,
   publishResourceSchema,
   resourceGrantParamsSchema,
   resourceIdParamsSchema,
+  shareResourcesSchema,
   uploadResourceSchema,
 } from "./resource.validation.js";
 
@@ -27,7 +36,21 @@ import {
  * viewer gets their own matrix row, and visibility always comes from
  * `lib/visibility.ts`.
  */
-export const resourceRouter = Router();
+export const resourceRouter: Router = Router();
+
+resourceRouter.post(
+  "/uploads/init",
+  checkUploadAuth,
+  validateRequest({ body: initUploadSchema }),
+  controller.initUploadSession,
+);
+
+resourceRouter.post(
+  "/uploads/complete",
+  checkUploadAuth,
+  validateRequest({ body: completeUploadSchema }),
+  controller.completeUploadSession,
+);
 
 resourceRouter.post(
   "/",
@@ -60,6 +83,20 @@ resourceRouter.post(
 );
 
 resourceRouter.post(
+  "/promote/bulk",
+  checkAuth,
+  validateRequest({ body: bulkPromoteSchema }),
+  controller.bulkPromoteResources,
+);
+
+resourceRouter.patch(
+  "/:id/visibility",
+  checkAuth,
+  validateRequest({ params: resourceIdParamsSchema, body: changeResourceVisibilitySchema }),
+  controller.changeResourceVisibility,
+);
+
+resourceRouter.post(
   "/:id/revoke-platform",
   checkAuth,
   validateRequest({ params: resourceIdParamsSchema }),
@@ -71,6 +108,13 @@ resourceRouter.post(
   checkAuth,
   validateRequest({ params: resourceIdParamsSchema, body: addResourceGrantsSchema }),
   controller.addResourceGrants,
+);
+
+resourceRouter.post(
+  "/share",
+  checkAuth,
+  validateRequest({ body: shareResourcesSchema }),
+  controller.shareResources,
 );
 
 resourceRouter.delete(
@@ -87,6 +131,13 @@ resourceRouter.patch(
   controller.editResourceMetadata,
 );
 
+resourceRouter.delete(
+  "/:id",
+  checkAuth,
+  validateRequest({ params: resourceIdParamsSchema }),
+  controller.deleteResourceAsCr,
+);
+
 resourceRouter.get(
   "/:id/versions",
   optionalAuth,
@@ -95,10 +146,38 @@ resourceRouter.get(
 );
 
 resourceRouter.get(
+  "/browse/semesters",
+  checkAuth,
+  validateRequest({ query: browseSemestersQuerySchema }),
+  controller.listBrowseSemesters,
+);
+
+resourceRouter.get(
+  "/browse/courses",
+  checkAuth,
+  validateRequest({ query: browseCoursesQuerySchema }),
+  controller.listBrowseCourses,
+);
+
+resourceRouter.get(
+  "/browse/files",
+  checkAuth,
+  validateRequest({ query: browseFilesQuerySchema }),
+  controller.listBrowseFiles,
+);
+
+resourceRouter.get(
   "/",
   optionalAuth,
   validateRequest({ query: listResourcesQuerySchema }),
   controller.listResources,
+);
+
+resourceRouter.get(
+  "/platform",
+  checkAuth,
+  validateRequest({ query: listResourcesQuerySchema }),
+  controller.listTeacherPlatformResources,
 );
 
 // Before `/:id`, otherwise "mine" would be parsed as a resource id.
@@ -110,9 +189,16 @@ resourceRouter.get(
 );
 
 resourceRouter.get(
+  "/:id/stats",
+  checkAuth,
+  validateRequest({ params: resourceIdParamsSchema }),
+  controller.getResourceStats,
+);
+
+resourceRouter.get(
   "/:id/download",
   optionalAuth,
-  validateRequest({ params: resourceIdParamsSchema }),
+  validateRequest({ params: resourceIdParamsSchema, query: downloadResourceQuerySchema }),
   controller.downloadResource,
 );
 

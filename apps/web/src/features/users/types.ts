@@ -27,6 +27,15 @@ export interface StudentVerificationItem {
   registeredAt: string;
 }
 
+export interface BatchStudentItem {
+  profileId: string;
+  name: string;
+  regNo?: string;
+  department: EntityRef;
+  session: EntityRef;
+  role: "STUDENT" | "CR" | "CO_CR";
+}
+
 export interface TeacherVerificationItem {
   profileId: string;
   userId: string;

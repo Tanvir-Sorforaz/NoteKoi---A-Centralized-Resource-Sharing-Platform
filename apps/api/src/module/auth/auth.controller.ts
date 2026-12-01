@@ -7,6 +7,8 @@ import { sendResponse } from "../../utils/sendResponse.js";
 import type {
   ForgotPasswordInput,
   LoginInput,
+  LogoutInput,
+  RefreshTokenInput,
   RegisterInput,
   ResendVerificationInput,
   ResetPasswordInput,
@@ -56,6 +58,7 @@ export const login: RequestHandler = async (_req, res) => {
     data: {
       user: session.user,
       token: session.token,
+      refreshToken: session.refreshToken,
       tokenType: session.tokenType,
       expiresAt: session.expiresAt,
       expiresInSeconds: session.expiresInSeconds,
@@ -63,9 +66,23 @@ export const login: RequestHandler = async (_req, res) => {
   });
 };
 
+/** POST /api/v1/auth/refresh — rotates refresh token and issues fresh access token. */
+export const refresh: RequestHandler = async (_req, res) => {
+  const { body } = getValidated<RefreshTokenInput>(res);
+  const session = await authService.refresh(body);
+
+  setAuthCookie(res, { token: session.token, ttlSeconds: session.expiresInSeconds });
+
+  sendResponse(res, {
+    message: "Session refreshed",
+    data: session,
+  });
+};
+
 /** POST /api/v1/auth/logout — revokes the current token and clears the cookie. */
 export const logout: RequestHandler = async (req, res) => {
-  const result = await authService.logout(requireAuth(req));
+  const { body } = getValidated<LogoutInput>(res);
+  const result = await authService.logout(requireAuth(req), body?.refreshToken);
 
   clearAuthCookie(res);
 
@@ -90,7 +107,7 @@ export const uploadToken: RequestHandler = async (req, res) => {
     data: {
       token: signed.token,
       tokenType: "Bearer",
-      expiresAt: signed.expiresAt,
+      expiresAt: new Date(signed.expiresAt * 1000).toISOString(),
       expiresInSeconds: signed.ttlSeconds,
     },
   });

@@ -6,9 +6,13 @@ import * as controller from "./user.controller.js";
 import {
   appointCrSchema,
   appointSubAdminSchema,
+  batchStudentsQuerySchema,
+  deletePushTokenSchema,
   peopleListQuerySchema,
   profileIdParamsSchema,
+  pushTokenSchema,
   rejectVerificationSchema,
+  resubmitProfileSchema,
   revokeRoleSchema,
   roleIdParamsSchema,
   roleListQuerySchema,
@@ -26,7 +30,7 @@ import {
  * college (S2-B6). A Platform Admin passes every role check (A.4).
  * Fine-grained scope (which batch / which college) is enforced in the service.
  */
-export const userRouter = Router();
+export const userRouter: Router = Router();
 
 userRouter.use(checkAuth);
 
@@ -37,6 +41,27 @@ userRouter.patch(
   "/me/student-profile",
   validateRequest({ body: updateStudentProfileSchema }),
   controller.updateStudentProfile,
+);
+userRouter.patch(
+  "/me/resubmit",
+  validateRequest({ body: resubmitProfileSchema }),
+  controller.resubmitProfile,
+);
+userRouter.post(
+  "/me/push-token",
+  validateRequest({ body: pushTokenSchema }),
+  controller.registerPushToken,
+);
+userRouter.delete(
+  "/me/push-token",
+  validateRequest({ body: deletePushTokenSchema }),
+  controller.deletePushToken,
+);
+
+userRouter.get(
+  "/batch",
+  validateRequest({ query: batchStudentsQuerySchema }),
+  controller.listBatchStudents,
 );
 
 // Student verification queue (CR queue).

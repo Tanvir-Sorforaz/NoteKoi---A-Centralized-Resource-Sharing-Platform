@@ -7,14 +7,17 @@ import type { EntityRef, MeResponse } from "../auth/auth.interface.js";
 import type {
   AppointCrInput,
   AppointSubAdminInput,
+  BatchStudentsQueryInput,
   AssignTeacherDepartmentsInput,
   PeopleListQueryInput,
+  ResubmitProfileInput,
   RoleListQueryInput,
   UpdateMeInput,
   UpdateStudentProfileInput,
   VerificationListQueryInput,
 } from "./user.validation.js";
 import type {
+  BatchStudentItem,
   RoleAssignmentItem,
   RoleRevocationResponse,
   RoleSummary,
@@ -216,6 +219,133 @@ export const updateStudentProfile = async (
   return buildMe(auth.userId);
 };
 
+/** `PATCH /users/me/resubmit` — resets a `REJECTED` Student or Teacher profile to `PENDING_VERIFICATION`. */
+export const resubmitProfile = async (
+  auth: AuthUser,
+  input: ResubmitProfileInput,
+): Promise<MeResponse> => {
+  const user = await prisma.user.findUnique({
+    where: { id: auth.userId },
+    select: {
+      type: true,
+      studentProfile: {
+        select: {
+          id: true,
+          collegeId: true,
+          departmentId: true,
+          sessionId: true,
+          regNo: true,
+          verificationStatus: true,
+        },
+      },
+      teacherProfile: {
+        select: {
+          id: true,
+          collegeId: true,
+          verificationStatus: true,
+          teacherDepartments: { select: { departmentId: true } },
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    throw AppError.notFound("Account not found", "ACCOUNT_NOT_FOUND");
+  }
+
+  if (user.type === "STUDENT" && user.studentProfile) {
+    const profile = user.studentProfile;
+    if (profile.verificationStatus !== "REJECTED") {
+      throw AppError.conflict("Only rejected profiles can be resubmitted", "PROFILE_NOT_REJECTED");
+    }
+
+    const next = {
+      collegeId: input.collegeId ?? profile.collegeId,
+      departmentId: input.departmentId ?? profile.departmentId,
+      sessionId: input.sessionId ?? profile.sessionId,
+      regNo: input.regNo ?? profile.regNo,
+    };
+
+    await ensureStudentTarget(next, profile.id);
+
+    await prisma.studentProfile.update({
+      where: { id: profile.id },
+      data: {
+        ...next,
+        verificationStatus: "PENDING_VERIFICATION",
+        verifiedAt: null,
+        verifiedById: null,
+        rejectedReason: null,
+        rejectedById: null,
+      },
+    });
+
+    return buildMe(auth.userId);
+  }
+
+  if (user.type === "TEACHER" && user.teacherProfile) {
+    const profile = user.teacherProfile;
+    if (profile.verificationStatus !== "REJECTED") {
+      throw AppError.conflict("Only rejected profiles can be resubmitted", "PROFILE_NOT_REJECTED");
+    }
+
+    const nextCollegeId = input.collegeId ?? profile.collegeId;
+    const nextDepartmentIds =
+      input.departmentIds ?? profile.teacherDepartments.map((row) => row.departmentId);
+
+    const college = await prisma.college.findFirst({
+      where: { id: nextCollegeId, isActive: true },
+      select: { id: true },
+    });
+
+    if (!college) {
+      throw AppError.badRequest("Select an active college", "INVALID_COLLEGE");
+    }
+
+    if (nextDepartmentIds.length === 0) {
+      throw AppError.badRequest("Select at least one department", "INVALID_DEPARTMENT");
+    }
+
+    for (const departmentId of nextDepartmentIds) {
+      const link = await prisma.collegeDepartment.findUnique({
+        where: { unique_college_department: { collegeId: nextCollegeId, departmentId } },
+        select: { department: { select: { isActive: true } } },
+      });
+
+      if (!link || !link.department.isActive) {
+        throw AppError.badRequest("The selected department is not offered by this college", "INVALID_DEPARTMENT");
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.teacherProfile.update({
+        where: { id: profile.id },
+        data: {
+          collegeId: nextCollegeId,
+          verificationStatus: "PENDING_VERIFICATION",
+          verifiedAt: null,
+          verifiedById: null,
+          rejectedReason: null,
+        },
+      });
+
+      if (input.departmentIds) {
+        await tx.teacherDepartment.deleteMany({ where: { teacherProfileId: profile.id } });
+        await tx.teacherDepartment.createMany({
+          data: input.departmentIds.map((departmentId) => ({
+            teacherProfileId: profile.id,
+            departmentId,
+          })),
+        });
+      }
+    });
+
+    return buildMe(auth.userId);
+  }
+
+  throw AppError.notFound("Your account has no verifiable profile", "PROFILE_NOT_FOUND");
+};
+
 /**
  * S2-B5 — `GET /users/verification/students`.
  * CR/Co-CR see their own batches; a Platform Admin sees everything.
@@ -243,6 +373,73 @@ export const listStudentVerifications = async (
   });
 
   return rows.map(toStudentItem);
+};
+
+export const listBatchStudents = async (
+  auth: AuthUser,
+  query: BatchStudentsQueryInput,
+): Promise<BatchStudentItem[]> => {
+  const profile = auth.profile;
+
+  if (auth.type !== "STUDENT" || profile?.kind !== "student") {
+    throw AppError.forbidden("Only students and class representatives can view batch members", "FORBIDDEN_ROLE");
+  }
+
+  const isCr = crScopes(auth).some(
+    (scope) =>
+      scope.collegeId === profile.collegeId &&
+      scope.departmentId === profile.departmentId &&
+      scope.sessionId === profile.sessionId,
+  );
+  const search = query.q?.trim();
+  const rows = await prisma.studentProfile.findMany({
+    where: {
+      collegeId: profile.collegeId,
+      departmentId: profile.departmentId,
+      sessionId: profile.sessionId,
+      verificationStatus: "ACTIVE",
+      ...(search
+        ? {
+            user: {
+              OR: [
+                { name: { contains: search, mode: "insensitive" as const } },
+                ...(isCr ? [{ studentProfile: { regNo: { contains: search, mode: "insensitive" as const } } }] : []),
+              ],
+            },
+          }
+        : {}),
+    },
+    orderBy: { user: { name: "asc" } },
+    take: query.limit,
+    select: {
+      id: true,
+      regNo: true,
+      department: { select: { id: true, name: true } },
+      session: { select: { id: true, name: true } },
+      user: {
+        select: {
+          name: true,
+          roles: {
+            where: { ...activeNow(), role: { in: ["CR", "CO_CR"] } },
+            select: { role: true },
+          },
+        },
+      },
+    },
+  });
+
+  return rows.map((row) => {
+    const role = row.user.roles[0]?.role;
+
+    return {
+      profileId: row.id,
+      name: row.user.name,
+      ...(isCr ? { regNo: row.regNo } : {}),
+      department: row.department,
+      session: row.session,
+      role: role === "CR" || role === "CO_CR" ? role : "STUDENT",
+    };
+  });
 };
 
 interface StudentProfileScope {
@@ -1114,3 +1311,17 @@ export const appointSubAdmin = async (
 
   return toRoleAssignment(created);
 };
+
+export async function registerPushToken(userId: string, token: string, platform: string = "ANDROID") {
+  return prisma.devicePushToken.upsert({
+    where: { token },
+    create: { userId, token, platform },
+    update: { userId, platform, updatedAt: new Date() },
+  });
+}
+
+export async function deletePushToken(userId: string, token: string) {
+  return prisma.devicePushToken.deleteMany({
+    where: { userId, token },
+  });
+}

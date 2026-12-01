@@ -46,8 +46,15 @@ export const approveDeletionRequest: RequestHandler = async (req, res) => {
 };
 
 export const denyDeletionRequest: RequestHandler = async (req, res) => {
-  const { params } = getValidated<never, never, IdParams>(res);
-  const result = await deletionService.denyDeletionRequest(requireAuth(req), params.id);
+  const { params, body } = getValidated<{ reason: string }, never, IdParams>(res);
+  const result = await deletionService.denyDeletionRequest(requireAuth(req), params.id, body.reason);
 
   sendResponse(res, { message: "Deletion request denied", data: result });
+};
+
+export const cancelDeletionRequest: RequestHandler = async (req, res) => {
+  const { params } = getValidated<never, never, IdParams>(res);
+  const result = await deletionService.cancelDeletionRequest(requireAuth(req), params.id);
+
+  sendResponse(res, { message: "Deletion request canceled", data: result });
 };

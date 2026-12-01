@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import {
   adoptCollegeDepartment,
   createCollege,
+  createCatalogEntry,
   createCourse,
+  createTeacherCourse,
   createDepartment,
   createSession,
   deactivateCollege,
@@ -16,12 +18,18 @@ import {
   fetchCollegeDepartments,
   fetchCollegeDetail,
   fetchCollegeList,
+  fetchCatalogEntries,
+  fetchFixedSemesters,
+  fetchTeacherCourses,
   fetchColleges,
   fetchCourseList,
   fetchDepartmentDetail,
   fetchDepartmentList,
   fetchDepartmentSessions,
   fetchSessionList,
+  removeCatalogEntry,
+  removeTeacherCourse,
+  renameCatalogEntry,
   updateCollege,
   updateCourse,
   updateDepartment,
@@ -35,10 +43,17 @@ import type {
   CollegeSummary,
   CollegeUpdateInput,
   CollegeView,
+  CatalogEntryCreateInput,
+  CatalogEntryWriteResult,
+  CatalogEntryView,
   CourseCreateInput,
   CourseListParams,
   CourseUpdateInput,
   CourseView,
+  FixedSemesterView,
+  TeacherCourseCreateInput,
+  TeacherCourseLinkResult,
+  TeacherCourseView,
   DepartmentDetail,
   DepartmentInput,
   DepartmentListParams,
@@ -64,6 +79,13 @@ export const academicKeys = {
   departmentDetail: (departmentId: string) => ["academic", "departments", "detail", departmentId] as const,
   sessionList: (params: SessionListParams) => ["academic", "sessions", "list", params] as const,
   courseList: (params: CourseListParams) => ["academic", "courses", "list", params] as const,
+  semesterList: ["academic", "semesters"] as const,
+  catalogList: (semesterId: string, departmentId: string) => ["academic", "catalog", semesterId, departmentId] as const,
+};
+
+export const teacherCourseKeys = {
+  all: ["teacher-courses"] as const,
+  list: ["teacher-courses", "list"] as const,
 };
 
 /** Academic structure feeds almost every screen, so any write refreshes the whole namespace. */
@@ -149,6 +171,30 @@ export const useCourseList = (params: CourseListParams = {}, enabled = true) =>
     staleTime: 30_000,
   });
 
+export const useFixedSemesters = (enabled = true) =>
+  useQuery<FixedSemesterView[]>({
+    queryKey: academicKeys.semesterList,
+    queryFn: ({ signal }) => fetchFixedSemesters(signal),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+
+export const useCatalogEntries = (semesterId: string, departmentId: string) =>
+  useQuery<CatalogEntryView[]>({
+    queryKey: academicKeys.catalogList(semesterId, departmentId),
+    queryFn: ({ signal }) => fetchCatalogEntries({ semesterId, departmentId }, signal),
+    enabled: semesterId.length > 0 && departmentId.length > 0,
+    staleTime: 30_000,
+  });
+
+export const useTeacherCourses = (enabled = true) =>
+  useQuery<TeacherCourseView[]>({
+    queryKey: teacherCourseKeys.list,
+    queryFn: ({ signal }) => fetchTeacherCourses(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+
 // ── College writes (Platform Admin) ─────────────────────────────────────────
 export const useCreateCollege = () =>
   useAcademicMutation<CollegeView, CollegeInput>((input) => createCollege(input), "College created.");
@@ -224,4 +270,41 @@ export const useDeactivateCourse = () =>
     (courseId) => deactivateCourse(courseId),
     "Course deactivated. Nothing was deleted.",
   );
+
+export const useCreateCatalogEntry = () =>
+  useAcademicMutation<CatalogEntryWriteResult, CatalogEntryCreateInput>(
+    createCatalogEntry,
+    "Course added to the catalog.",
+  );
+
+export const useRenameCatalogEntry = () =>
+  useAcademicMutation<unknown, { entryId: string; name: string }>(
+    ({ entryId, name }) => renameCatalogEntry(entryId, { name }),
+    "Course renamed.",
+  );
+
+export const useRemoveCatalogEntry = () =>
+  useAcademicMutation<{ id: string }, string>(removeCatalogEntry, "Course removed from the catalog.");
+
+export const useAddTeacherCourse = () => {
+  const queryClient = useQueryClient();
+  return useMutation<TeacherCourseLinkResult, unknown, TeacherCourseCreateInput>({
+    mutationFn: createTeacherCourse,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: teacherCourseKeys.all });
+      toast.success("Course added to your teaching list.");
+    },
+  });
+};
+
+export const useRemoveTeacherCourse = () => {
+  const queryClient = useQueryClient();
+  return useMutation<{ id: string }, unknown, string>({
+    mutationFn: removeTeacherCourse,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: teacherCourseKeys.all });
+      toast.success("Course removed from your teaching list.");
+    },
+  });
+};
 

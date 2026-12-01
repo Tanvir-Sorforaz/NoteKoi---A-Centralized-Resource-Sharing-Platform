@@ -177,3 +177,68 @@ export interface CourseUpdateInput {
   semester?: number | null;
   isActive?: boolean;
 }
+
+export interface FixedSemesterView {
+  id: string;
+  number: number;
+  name: string;
+}
+
+export interface CatalogCategoryView {
+  id: string;
+  name: string;
+  isSystem: boolean;
+  fileCount: number;
+}
+
+export interface CatalogEntryView {
+  id: string;
+  semesterId: string;
+  courseId: string;
+  departmentId: string;
+  courseName: string;
+  teacherNames: string[];
+  fileCount: number;
+  categories: CatalogCategoryView[];
+}
+
+export type CatalogEntryCreateInput =
+  | { semesterId: string; departmentId: string; courseId: string }
+  | { semesterId: string; departmentId: string; newCourseName: string };
+
+export interface CatalogEntryWriteResult {
+  id: string;
+  semesterId: string;
+  courseId: string;
+}
+
+export interface CatalogEntryRenameResult {
+  id: string;
+  courseId: string;
+  courseName: string;
+}
+
+export interface TeacherCourseView {
+  id: string;
+  linkId: string;
+  semesterId: string;
+  semesterNumber: number;
+  semesterName: string;
+  courseId: string;
+  courseName: string;
+  departmentId: string;
+  departmentName: string;
+  fileCount: number;
+}
+
+export interface TeacherCourseCreateInput {
+  semesterId: string;
+  departmentId: string;
+  courseId: string;
+}
+
+export interface TeacherCourseLinkResult {
+  id: string;
+  semesterCourseId: string;
+  teacherProfileId: string;
+}

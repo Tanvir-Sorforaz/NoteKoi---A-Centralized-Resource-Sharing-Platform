@@ -4,12 +4,13 @@ import { validateRequest } from "../../middleware/validateRequest.js";
 import * as controller from "./deletion.controller.js";
 import {
   deleteResourceSchema,
+  deletionDecisionSchema,
   deletionRequestIdParamsSchema,
   listDeletionRequestsQuerySchema,
   resourceIdParamsSchema,
 } from "./deletion.validation.js";
 
-export const deletionRouter = Router();
+export const deletionRouter: Router = Router();
 
 deletionRouter.post(
   "/resources/:id",
@@ -32,6 +33,12 @@ deletionRouter.post(
 deletionRouter.post(
   "/requests/:id/deny",
   checkAuth,
-  validateRequest({ params: deletionRequestIdParamsSchema }),
+  validateRequest({ params: deletionRequestIdParamsSchema, body: deletionDecisionSchema }),
   controller.denyDeletionRequest,
+);
+deletionRouter.delete(
+  "/requests/:id",
+  checkAuth,
+  validateRequest({ params: deletionRequestIdParamsSchema }),
+  controller.cancelDeletionRequest,
 );

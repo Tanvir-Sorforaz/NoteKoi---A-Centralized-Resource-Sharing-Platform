@@ -9,6 +9,7 @@ model College {
   teacherProfiles TeacherProfile[]
   roles           UserRole[]
   resources       Resource[]
+  categories      Category[]
 
   @@map("colleges")
 }
@@ -59,6 +60,7 @@ model Session {
   roles           UserRole[]
   resources       Resource[]
   batchGrants     ResourceBatchGrant[]
+  promotionRequests PromotionRequest[]
 
   @@unique([departmentId, name], name: "unique_session_department_name")
   @@unique([id, departmentId], name: "unique_session_id_department_id")
@@ -77,6 +79,7 @@ model Course {
   department   Department @relation(fields: [departmentId], references: [id])
   folders      Folder[]
   resources    Resource[]
+  semesterCourses SemesterCourse[]
 
   @@unique([departmentId, name], name: "unique_course_department_name")
   @@unique([id, departmentId], name: "unique_course_id_department_id")

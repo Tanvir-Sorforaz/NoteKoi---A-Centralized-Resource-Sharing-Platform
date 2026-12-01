@@ -9,7 +9,7 @@ import {
   updateFolderSchema,
 } from "./folder.validation.js";
 
-export const folderRouter = Router();
+export const folderRouter: Router = Router();
 
 folderRouter.use(checkAuth);
 

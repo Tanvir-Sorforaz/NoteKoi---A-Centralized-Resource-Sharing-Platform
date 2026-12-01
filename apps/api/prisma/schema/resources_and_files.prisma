@@ -8,11 +8,14 @@ model Resource {
   courseId            String        @db.Uuid
   sessionId           String?       @db.Uuid
   folderId            String?       @db.Uuid
+  semesterCourseId    String?       @db.Uuid
+  categoryId          String?       @db.Uuid
   title               String
   description         String?
   tags                String?
   resourceType        String
   audience            AudienceType
+  isProtected         Boolean       @default(false)
   state               ResourceState @default(PENDING)
   currentVersionId    String?       @unique @db.Uuid
   promotedById        String?       @db.Uuid
@@ -30,6 +33,8 @@ model Resource {
   course                Course                 @relation(fields: [courseId, departmentId], references: [id, departmentId])
   session               Session?               @relation(fields: [sessionId], references: [id])
   folder                Folder?                @relation(fields: [folderId], references: [id])
+  semesterCourse        SemesterCourse?        @relation(fields: [semesterCourseId], references: [id])
+  category              Category?              @relation(fields: [categoryId], references: [id])
   currentVersion        ResourceVersion?       @relation("ResourceCurrentVersion", fields: [currentVersionId], references: [id])
   promotedBy            User?                  @relation("ResourcePromoter", fields: [promotedById], references: [id])
   deletionFlaggedBy     User?                  @relation("ResourceDeletionFlagger", fields: [deletionFlaggedById], references: [id])
@@ -41,12 +46,15 @@ model Resource {
   deletionRequests      DeletionRequest[]
   moderationEscalations ModerationEscalation[]
   comments              Comment[]
+  statEvents            ResourceStatEvent[]
+  promotionRequests     PromotionRequest[]
 
   @@unique([id, collegeId, departmentId], name: "unique_resource_id_college_department")
   @@index([collegeId, departmentId, sessionId], name: "idx_resource_college_department_session")
   @@index([uploaderId], name: "idx_resource_uploader")
   @@index([folderId], name: "idx_resource_folder")
   @@index([courseId], name: "idx_resource_course")
+  @@index([semesterCourseId, categoryId], name: "idx_resource_semester_course_category")
   @@index([audience, state], name: "idx_resource_audience_state")
   @@index([state, departmentId, sessionId, createdAt], name: "idx_resource_state_department_session_createdAt")
   /// SE-4: listing a course by audience + state inside one college.
@@ -132,4 +140,19 @@ model ResourceBatchGrant {
   @@unique([resourceId, sessionId], name: "unique_resource_batch_grant")
   @@index([sessionId], name: "idx_resource_batch_grant_session")
   @@map("resource_batch_grants")
+}
+
+model ResourceStatEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  resourceId String   @db.Uuid
+  versionNo  Int
+  eventType  String
+  viewerKey  String?
+  createdAt  DateTime @default(now())
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, eventType], name: "idx_resource_stat_event_type")
+  @@index([resourceId, versionNo], name: "idx_resource_stat_event_version")
+  @@map("resource_stat_events")
 }

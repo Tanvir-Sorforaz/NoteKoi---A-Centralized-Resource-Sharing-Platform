@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const verificationStatus = z.enum(["PENDING_VERIFICATION", "ACTIVE", "REJECTED"]);
 
+export const pushTokenSchema = z.object({
+  token: z.string().min(1, "Push token is required"),
+  platform: z.enum(["ANDROID", "WEB"]).default("ANDROID"),
+});
+
+export const deletePushTokenSchema = z.object({
+  token: z.string().min(1, "Push token is required"),
+});
+
 /** `PATCH /users/me` (S2-B5). Email changes are out of scope for v1. */
 export const updateMeSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(120, "Name is too long"),
@@ -24,6 +33,25 @@ export const updateStudentProfileSchema = z
     message: "Provide at least one field to update",
   });
 
+/**
+ * `PATCH /users/me/resubmit` — allows a `REJECTED` Student or Teacher to update
+ * registration fields and return to `PENDING_VERIFICATION`.
+ */
+export const resubmitProfileSchema = z
+  .object({
+    collegeId: z.uuid("Select a valid college").optional(),
+    departmentId: z.uuid("Select a valid department").optional(),
+    sessionId: z.uuid("Select a valid session").optional(),
+    regNo: z.string().trim().min(1, "Registration number is required").max(40, "Registration number is too long").optional(),
+    departmentIds: z
+      .array(z.uuid("Select a valid department"), "Select at least one department")
+      .min(1, "Select at least one department")
+      .max(10, "Select at most 10 departments")
+      .refine((ids) => new Set(ids).size === ids.length, "Each department may be selected only once")
+      .optional(),
+  })
+  .strict();
+
 /** `GET /users/verification/students` and `.../teachers` (S2-B5). */
 export const verificationListQuerySchema = z.object({
   status: verificationStatus.default("PENDING_VERIFICATION"),
@@ -32,6 +60,11 @@ export const verificationListQuerySchema = z.object({
   sessionId: z.uuid("Select a valid session").optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+
+export const batchStudentsQuerySchema = z.object({
+  q: z.string().trim().max(120, "Search text is too long").optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+}).strict();
 
 /** `POST .../students/:profileId/reject` and `.../teachers/:profileId/reject`. */
 export const rejectVerificationSchema = z.object({
@@ -108,6 +141,7 @@ export const roleIdParamsSchema = z.object({
 });
 
 export type AppointCrInput = z.infer<typeof appointCrSchema>;
+export type BatchStudentsQueryInput = z.infer<typeof batchStudentsQuerySchema>;
 export type AppointSubAdminInput = z.infer<typeof appointSubAdminSchema>;
 export type AssignTeacherDepartmentsInput = z.infer<typeof teacherDepartmentsSchema>;
 export type PeopleListQueryInput = z.infer<typeof peopleListQuerySchema>;
@@ -116,4 +150,5 @@ export type RevokeRoleInput = z.infer<typeof revokeRoleSchema>;
 export type RoleListQueryInput = z.infer<typeof roleListQuerySchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 export type UpdateStudentProfileInput = z.infer<typeof updateStudentProfileSchema>;
+export type ResubmitProfileInput = z.infer<typeof resubmitProfileSchema>;
 export type VerificationListQueryInput = z.infer<typeof verificationListQuerySchema>;

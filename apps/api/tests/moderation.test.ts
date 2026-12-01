@@ -245,7 +245,7 @@ describeWithDatabase("moderation (S3-B6)", () => {
     const student = await api().get("/api/v1/moderation/queue").set("Cookie", users.studentA.cookie);
 
     expect(student.status).toBe(403);
-    expect(student.body.code).toBe("FORBIDDEN_SCOPE");
+    expect(student.body.code).toBe("FORBIDDEN_ROLE");
   });
 
   it("lists the caller's batch, oldest first, with uploader and course joined", async () => {
@@ -302,6 +302,25 @@ describeWithDatabase("moderation (S3-B6)", () => {
       .set("Cookie", users.cr.cookie);
 
     expect(inReview.body.data.map((row: { id: string }) => row.id)).toContain(id);
+  });
+
+  it("returns only completed decisions from the CR's batch and rejects invalid viewers or paging", async () => {
+    const own = await pendingUpload(users.studentA.cookie, "history-own");
+    const approved = await api().post(`/api/v1/moderation/resources/${own}/approve`).set("Cookie", users.cr.cookie);
+    expect(approved.status).toBe(200);
+
+    const otherBatch = await pendingUpload(users.studentB.cookie, "history-other");
+    await prisma.resource.update({ where: { id: otherBatch }, data: { state: "APPROVED" } });
+    await prisma.resourceVersion.updateMany({ where: { resourceId: otherBatch }, data: { state: "APPROVED" } });
+
+    expect((await api().get("/api/v1/moderation/history")).status).toBe(401);
+    expect((await api().get("/api/v1/moderation/history").set("Cookie", users.subAdmin.cookie)).status).toBe(403);
+    expect((await api().get("/api/v1/moderation/history").set("Cookie", users.cr.cookie).query({ pageSize: 0 })).status).toBe(400);
+
+    const response = await api().get("/api/v1/moderation/history").set("Cookie", users.cr.cookie);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: own, decision: "APPROVED" })]));
+    expect(response.body.data.map((item: { id: string }) => item.id)).not.toContain(otherBatch);
   });
 
 

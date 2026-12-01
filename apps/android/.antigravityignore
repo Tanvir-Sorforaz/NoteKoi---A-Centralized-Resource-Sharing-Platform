@@ -1,0 +1,5 @@
+node_modules/
+apps/android/.gradle/
+apps/android/**/build/
+.next/
+dist/
