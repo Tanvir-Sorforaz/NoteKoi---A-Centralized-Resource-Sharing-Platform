@@ -34,6 +34,7 @@ import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.ui.R as UiR
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.feature.admin.AdminDestination
 import com.notekoi.feature.review.ReviewDestination
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
@@ -187,9 +188,31 @@ fun reviewDestinationFor(destination: AuthorityDestination): ReviewDestination? 
     else -> null
 }
 
-fun adminSectionIndexFor(destination: AuthorityDestination): Int = when (destination) {
-    AuthorityDestination.ADMIN_AUDIT_LOGS -> 1
-    else -> 0
+fun adminDestinationFor(destination: AuthorityDestination): AdminDestination? = when (destination) {
+    AuthorityDestination.ADMIN_HEALTH -> AdminDestination.ADMIN_HEALTH
+    AuthorityDestination.ADMIN_COLLEGES -> AdminDestination.ADMIN_COLLEGES
+    AuthorityDestination.ADMIN_DEPARTMENTS -> AdminDestination.ADMIN_DEPARTMENTS
+    AuthorityDestination.ADMIN_SESSIONS -> AdminDestination.ADMIN_SESSIONS
+    AuthorityDestination.ADMIN_COURSES -> AdminDestination.ADMIN_COURSES
+    AuthorityDestination.ADMIN_SEMESTERS -> AdminDestination.ADMIN_SEMESTERS
+    AuthorityDestination.ADMIN_CATALOG -> AdminDestination.ADMIN_CATALOG
+    AuthorityDestination.ADMIN_SUBADMINS -> AdminDestination.ADMIN_SUBADMINS
+    AuthorityDestination.ADMIN_OVERRIDES -> AdminDestination.ADMIN_OVERRIDES
+    AuthorityDestination.ADMIN_AUDIT_LOGS -> AdminDestination.ADMIN_AUDIT_LOGS
+    else -> null
+}
+
+fun authorityDestinationFor(destination: AdminDestination): AuthorityDestination = when (destination) {
+    AdminDestination.ADMIN_HEALTH -> AuthorityDestination.ADMIN_HEALTH
+    AdminDestination.ADMIN_COLLEGES -> AuthorityDestination.ADMIN_COLLEGES
+    AdminDestination.ADMIN_DEPARTMENTS -> AuthorityDestination.ADMIN_DEPARTMENTS
+    AdminDestination.ADMIN_SESSIONS -> AuthorityDestination.ADMIN_SESSIONS
+    AdminDestination.ADMIN_COURSES -> AuthorityDestination.ADMIN_COURSES
+    AdminDestination.ADMIN_SEMESTERS -> AuthorityDestination.ADMIN_SEMESTERS
+    AdminDestination.ADMIN_CATALOG -> AuthorityDestination.ADMIN_CATALOG
+    AdminDestination.ADMIN_SUBADMINS -> AuthorityDestination.ADMIN_SUBADMINS
+    AdminDestination.ADMIN_OVERRIDES -> AuthorityDestination.ADMIN_OVERRIDES
+    AdminDestination.ADMIN_AUDIT_LOGS -> AuthorityDestination.ADMIN_AUDIT_LOGS
 }
 
 @HiltViewModel

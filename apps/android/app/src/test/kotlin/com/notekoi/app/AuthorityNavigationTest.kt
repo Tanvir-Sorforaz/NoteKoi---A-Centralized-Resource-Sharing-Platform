@@ -9,6 +9,7 @@ import com.notekoi.core.model.RoleScope
 import com.notekoi.core.model.UserProfileView
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
+import com.notekoi.feature.admin.AdminDestination
 import com.notekoi.feature.review.ReviewDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -172,6 +173,28 @@ class AuthorityNavigationTest {
             .filter { it.tier == AuthorityTier.PLATFORM_ADMIN }
             .forEach { adminDest ->
                 assertNull(reviewDestinationFor(adminDest))
+            }
+    }
+
+    @Test
+    fun `every Platform Admin destination maps 1-to-1 to AdminDestination`() {
+        val adminDestinations = AuthorityDestination.entries
+            .filter { it.tier == AuthorityTier.PLATFORM_ADMIN }
+            .mapNotNull { authorityDest ->
+                val mapped = adminDestinationFor(authorityDest)
+                if (mapped != null) {
+                    assertEquals(authorityDest, authorityDestinationFor(mapped))
+                }
+                mapped
+            }
+
+        assertEquals(10, adminDestinations.size)
+        assertEquals(AdminDestination.entries.toSet(), adminDestinations.toSet())
+
+        AuthorityDestination.entries
+            .filter { it.tier != AuthorityTier.PLATFORM_ADMIN }
+            .forEach { nonAdminDest ->
+                assertNull(adminDestinationFor(nonAdminDest))
             }
     }
 }

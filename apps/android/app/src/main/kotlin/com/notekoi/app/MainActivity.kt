@@ -42,7 +42,7 @@ import com.notekoi.core.ui.components.NoteKoiTopAppBar
 import com.notekoi.core.ui.components.NoteKoiUploadFab
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
-import com.notekoi.feature.admin.AdminScreen
+import com.notekoi.feature.admin.AdminDestinationHost
 import com.notekoi.feature.auth.AuthFlowScreen
 import com.notekoi.feature.auth.ResubmitProfileDialog
 import com.notekoi.feature.auth.SessionRevokedDialog
@@ -455,10 +455,18 @@ fun NoteKoiAppShell(
                 Box(modifier = Modifier.fillMaxSize()) {
                     val currentAuthorityDest = activeAuthorityDestination
                     if (currentAuthorityDest != null) {
+                        val adminDest = adminDestinationFor(currentAuthorityDest)
                         val reviewDest = reviewDestinationFor(currentAuthorityDest)
-                        if (currentAuthorityDest.tier == AuthorityTier.PLATFORM_ADMIN || reviewDest == null) {
-                            AdminScreen(initialSection = adminSectionIndexFor(currentAuthorityDest))
-                        } else {
+                        if (adminDest != null) {
+                            AdminDestinationHost(
+                                destination = adminDest,
+                                onOpenResource = { openResourceId = it },
+                                onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
+                                onNavigate = { targetAdmin ->
+                                    activeAuthorityDestination = authorityDestinationFor(targetAdmin)
+                                },
+                            )
+                        } else if (reviewDest != null) {
                             ReviewDestinationHost(
                                 destination = reviewDest,
                                 onOpenResource = { openResourceId = it },

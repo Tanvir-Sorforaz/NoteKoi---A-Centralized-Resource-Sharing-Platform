@@ -357,6 +357,13 @@ data class SemesterItem(
 data class RenameSemesterRequest(val name: String)
 
 @Serializable
+data class AuditActorRef(
+    val id: String,
+    val name: String,
+    val email: String? = null,
+)
+
+@Serializable
 data class AuditLogItem(
     val id: String,
     val action: String,
@@ -365,8 +372,218 @@ data class AuditLogItem(
     val targetType: String? = null,
     val targetId: String? = null,
     val actorId: String? = null,
+    val actor: AuditActorRef? = null,
     val justification: String? = null,
+    val metadata: kotlinx.serialization.json.JsonElement? = null,
     val createdAt: String,
+)
+
+// Platform Admin DTOs
+@Serializable
+data class HealthStatusView(
+    val database: String = "ok",
+    val redis: String = "ok",
+    val uptimeSeconds: Long = 0,
+)
+
+@Serializable
+data class CollegeAdminItem(
+    val id: String,
+    val name: String,
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+    val departmentCount: Int = 0,
+    val studentCount: Int = 0,
+)
+
+@Serializable
+data class CollegeDepartmentLink(
+    val id: String,
+    val name: String,
+    val isActive: Boolean = true,
+    val adoptedAt: String = "",
+)
+
+@Serializable
+data class CollegeCounts(
+    val students: Int = 0,
+    val teachers: Int = 0,
+)
+
+@Serializable
+data class CollegeDetailResponse(
+    val college: CollegeAdminItem,
+    val departments: List<CollegeDepartmentLink> = emptyList(),
+    val counts: CollegeCounts = CollegeCounts(),
+)
+
+@Serializable
+data class CreateCollegeRequest(val name: String)
+
+@Serializable
+data class UpdateCollegeRequest(
+    val name: String? = null,
+    val isActive: Boolean? = null,
+)
+
+@Serializable
+data class AdoptDepartmentRequest(val departmentId: String)
+
+@Serializable
+data class DropDepartmentResponse(val departmentId: String)
+
+@Serializable
+data class DepartmentAdminItem(
+    val id: String,
+    val name: String,
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+    val collegeCount: Int = 0,
+    val sessionCount: Int = 0,
+    val courseCount: Int = 0,
+    val studentCount: Int = 0,
+)
+
+@Serializable
+data class CreateDepartmentRequest(val name: String)
+
+@Serializable
+data class UpdateDepartmentRequest(
+    val name: String? = null,
+    val isActive: Boolean? = null,
+)
+
+@Serializable
+data class SessionAdminItem(
+    val id: String,
+    val name: String,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+    val departmentId: String = "",
+    val departmentName: String = "",
+    val department: EntityRef? = null,
+    val studentCount: Int = 0,
+)
+
+@Serializable
+data class CreateSessionRequest(
+    val departmentId: String,
+    val name: String,
+    val startDate: String? = null,
+    val endDate: String? = null,
+)
+
+@Serializable
+data class UpdateSessionRequest(
+    val name: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val isActive: Boolean? = null,
+)
+
+@Serializable
+data class CourseAdminItem(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val semester: Int? = null,
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+    val departmentId: String = "",
+    val departmentName: String = "",
+    val resourceCount: Int = 0,
+    val folderCount: Int = 0,
+)
+
+@Serializable
+data class CreateCourseRequest(
+    val departmentId: String,
+    val name: String,
+    val description: String? = null,
+    val semester: Int? = null,
+)
+
+@Serializable
+data class UpdateCourseRequest(
+    val name: String? = null,
+    val description: String? = null,
+    val semester: Int? = null,
+    val isActive: Boolean? = null,
+)
+
+@Serializable
+data class AddCatalogCourseRequest(
+    val semesterId: String,
+    val departmentId: String,
+    val courseId: String? = null,
+    val newCourseName: String? = null,
+)
+
+@Serializable
+data class CatalogEntryCreated(
+    val id: String,
+    val semesterId: String,
+    val courseId: String,
+)
+
+@Serializable
+data class RenameCatalogCourseRequest(val name: String)
+
+@Serializable
+data class CatalogRenamedResponse(
+    val id: String,
+    val courseId: String,
+    val courseName: String,
+)
+
+@Serializable
+data class IdOnlyResponse(val id: String)
+
+@Serializable
+data class AppointSubAdminRequest(
+    val userId: String,
+    val collegeId: String,
+    val emergency: Boolean = false,
+    val expiresAt: String? = null,
+    val reason: String? = null,
+)
+
+@Serializable
+data class AdminUpdateResourceRequest(
+    val justification: String,
+    val title: String? = null,
+    val description: String? = null,
+    val tags: List<String>? = null,
+    val resourceType: String? = null,
+    val audience: String? = null,
+    val state: String? = null,
+)
+
+@Serializable
+data class AdminDeleteResourceRequest(val justification: String)
+
+@Serializable
+data class AdminResourceView(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
+    val resourceType: String,
+    val audience: String,
+    val state: String,
+    val uploaderId: String,
+    val currentVersionId: String? = null,
+    val deletedAt: String? = null,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
+data class AdminOverrideResult(
+    val resource: AdminResourceView,
+    val action: String,
 )
 
 @Serializable
@@ -405,6 +622,10 @@ interface NoteKoiApi {
     @GET("/health")
     @Headers("No-Auth: true")
     suspend fun health(): ResponseBody
+
+    @GET("/health")
+    @Headers("No-Auth: true")
+    suspend fun getHealth(): ApiEnvelope<HealthStatusView>
 
     // Auth
     @POST("/api/v1/auth/login")
@@ -803,14 +1024,159 @@ interface NoteKoiApi {
     ): ApiEnvelope<SimpleMessageResponse>
 
     // Platform Admin
+    @GET("/api/v1/colleges")
+    suspend fun listAdminColleges(
+        @Query("status") status: String? = null,
+        @Query("search") search: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<CollegeAdminItem>>
+
+    @GET("/api/v1/colleges/{id}")
+    suspend fun getCollegeDetail(@Path("id") id: String): ApiEnvelope<CollegeDetailResponse>
+
+    @POST("/api/v1/colleges")
+    suspend fun createCollege(@Body body: CreateCollegeRequest): ApiEnvelope<CollegeAdminItem>
+
+    @PATCH("/api/v1/colleges/{id}")
+    suspend fun updateCollege(
+        @Path("id") id: String,
+        @Body body: UpdateCollegeRequest,
+    ): ApiEnvelope<CollegeAdminItem>
+
+    @DELETE("/api/v1/colleges/{id}")
+    suspend fun deleteCollege(@Path("id") id: String): ApiEnvelope<CollegeAdminItem>
+
+    @POST("/api/v1/colleges/{id}/departments")
+    suspend fun adoptDepartment(
+        @Path("id") collegeId: String,
+        @Body body: AdoptDepartmentRequest,
+    ): ApiEnvelope<CollegeDepartmentLink>
+
+    @DELETE("/api/v1/colleges/{id}/departments/{departmentId}")
+    suspend fun removeCollegeDepartment(
+        @Path("id") collegeId: String,
+        @Path("departmentId") departmentId: String,
+    ): ApiEnvelope<DropDepartmentResponse>
+
+    @GET("/api/v1/departments")
+    suspend fun listAdminDepartments(
+        @Query("status") status: String? = null,
+        @Query("search") search: String? = null,
+        @Query("collegeId") collegeId: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<DepartmentAdminItem>>
+
+    @POST("/api/v1/departments")
+    suspend fun createDepartment(@Body body: CreateDepartmentRequest): ApiEnvelope<DepartmentAdminItem>
+
+    @PATCH("/api/v1/departments/{id}")
+    suspend fun updateDepartment(
+        @Path("id") id: String,
+        @Body body: UpdateDepartmentRequest,
+    ): ApiEnvelope<DepartmentAdminItem>
+
+    @DELETE("/api/v1/departments/{id}")
+    suspend fun deleteDepartment(@Path("id") id: String): ApiEnvelope<DepartmentAdminItem>
+
+    @GET("/api/v1/sessions")
+    suspend fun listAdminSessions(
+        @Query("departmentId") departmentId: String? = null,
+        @Query("status") status: String? = null,
+        @Query("search") search: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<SessionAdminItem>>
+
+    @POST("/api/v1/sessions")
+    suspend fun createSession(@Body body: CreateSessionRequest): ApiEnvelope<SessionAdminItem>
+
+    @PATCH("/api/v1/sessions/{id}")
+    suspend fun updateSession(
+        @Path("id") id: String,
+        @Body body: UpdateSessionRequest,
+    ): ApiEnvelope<SessionAdminItem>
+
+    @PATCH("/api/v1/sessions/{id}")
+    suspend fun updateSessionRaw(
+        @Path("id") id: String,
+        @Body body: kotlinx.serialization.json.JsonObject,
+    ): ApiEnvelope<SessionAdminItem>
+
+    @DELETE("/api/v1/sessions/{id}")
+    suspend fun deleteSession(@Path("id") id: String): ApiEnvelope<SessionAdminItem>
+
+    @GET("/api/v1/courses")
+    suspend fun listAdminCourses(
+        @Query("departmentId") departmentId: String? = null,
+        @Query("status") status: String? = null,
+        @Query("search") search: String? = null,
+        @Query("semester") semester: Int? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<CourseAdminItem>>
+
+    @POST("/api/v1/courses")
+    suspend fun createCourse(@Body body: CreateCourseRequest): ApiEnvelope<CourseAdminItem>
+
+    @PATCH("/api/v1/courses/{id}")
+    suspend fun updateCourse(
+        @Path("id") id: String,
+        @Body body: UpdateCourseRequest,
+    ): ApiEnvelope<CourseAdminItem>
+
+    @PATCH("/api/v1/courses/{id}")
+    suspend fun updateCourseRaw(
+        @Path("id") id: String,
+        @Body body: kotlinx.serialization.json.JsonObject,
+    ): ApiEnvelope<CourseAdminItem>
+
+    @DELETE("/api/v1/courses/{id}")
+    suspend fun deleteCourse(@Path("id") id: String): ApiEnvelope<CourseAdminItem>
+
     @GET("/api/v1/semesters")
     suspend fun listSemesters(): ApiEnvelope<List<SemesterItem>>
 
     @PATCH("/api/v1/semesters/{id}")
     suspend fun renameSemester(@Path("id") id: String, @Body body: RenameSemesterRequest): ApiEnvelope<SemesterItem>
 
+    @POST("/api/v1/catalog")
+    suspend fun addCatalogCourse(@Body body: AddCatalogCourseRequest): ApiEnvelope<CatalogEntryCreated>
+
+    @PATCH("/api/v1/catalog/{id}")
+    suspend fun renameCatalogCourse(
+        @Path("id") id: String,
+        @Body body: RenameCatalogCourseRequest,
+    ): ApiEnvelope<CatalogRenamedResponse>
+
+    @DELETE("/api/v1/catalog/{id}")
+    suspend fun deleteCatalogCourse(@Path("id") id: String): ApiEnvelope<IdOnlyResponse>
+
+    @POST("/api/v1/users/roles/sub-admin")
+    suspend fun appointSubAdmin(@Body body: AppointSubAdminRequest): ApiEnvelope<RoleAssignmentItem>
+
+    @PATCH("/api/v1/admin/resources/{id}")
+    suspend fun overrideResource(
+        @Path("id") id: String,
+        @Body body: AdminUpdateResourceRequest,
+    ): ApiEnvelope<AdminOverrideResult>
+
+    @HTTP(method = "DELETE", path = "/api/v1/admin/resources/{id}", hasBody = true)
+    suspend fun forceDeleteResource(
+        @Path("id") id: String,
+        @Body body: AdminDeleteResourceRequest,
+    ): ApiEnvelope<AdminOverrideResult>
+
     @GET("/api/v1/admin/audit-logs")
-    suspend fun listAuditLogs(@Query("page") page: Int = 1, @Query("pageSize") pageSize: Int = 20): ApiEnvelope<List<AuditLogItem>>
+    suspend fun listAuditLogs(
+        @Query("action") action: String? = null,
+        @Query("actorId") actorId: String? = null,
+        @Query("targetType") targetType: String? = null,
+        @Query("targetId") targetId: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 20,
+    ): ApiEnvelope<List<AuditLogItem>>
 
     @DELETE("/api/v1/admin/resources/{id}")
     suspend fun adminForceDeleteResource(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
