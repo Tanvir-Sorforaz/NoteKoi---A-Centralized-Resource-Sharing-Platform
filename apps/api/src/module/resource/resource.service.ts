@@ -1976,7 +1976,18 @@ export const listOwnResources = async (
   ];
 
   if (query.state) filters.push({ state: query.state });
+  if (query.audience) filters.push({ audience: query.audience });
   if (query.folderId) filters.push({ folderId: query.folderId });
+  if (query.search) {
+    filters.push({
+      OR: [
+        { title: { contains: query.search, mode: "insensitive" } },
+        { description: { contains: query.search, mode: "insensitive" } },
+        { tags: { contains: query.search, mode: "insensitive" } },
+        { course: { name: { contains: query.search, mode: "insensitive" } } },
+      ],
+    });
+  }
 
   const where: Prisma.ResourceWhereInput = { AND: filters };
   const [total, rows] = await prisma.$transaction([

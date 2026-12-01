@@ -69,7 +69,7 @@ fun NoteKoiSelectorField(
         )
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(10.dp),
             color = if (enabled) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh,
             border = BorderStroke(
                 width = 1.dp,
@@ -81,7 +81,7 @@ fun NoteKoiSelectorField(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = enabled, onClick = onClick),
         ) {
             Row(
@@ -127,7 +127,7 @@ fun NoteKoiSelectorField(
             ) {
                 visiblePills.forEach { pill ->
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
@@ -148,7 +148,7 @@ fun NoteKoiSelectorField(
                                     contentDescription = "Remove $pill",
                                     modifier = Modifier
                                         .size(14.dp)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(RoundedCornerShape(6.dp))
                                         .clickable { onRemovePill(pill) },
                                 )
                             }
@@ -158,7 +158,7 @@ fun NoteKoiSelectorField(
 
                 if (remainingCount > 0) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ) {
@@ -223,7 +223,7 @@ fun SearchableSingleSelectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = null,
         modifier = modifier.fillMaxHeight(0.92f),
@@ -253,7 +253,7 @@ fun SearchableSingleSelectSheet(
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             )
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                             ) {
                                 Text(
@@ -297,7 +297,7 @@ fun SearchableSingleSelectSheet(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -455,7 +455,7 @@ fun SearchableMultiSelectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = null,
         modifier = modifier.fillMaxHeight(0.92f),
@@ -510,7 +510,7 @@ fun SearchableMultiSelectSheet(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -689,7 +689,7 @@ fun SearchableMultiSelectSheet(
                             onApply(selectedIds)
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -758,7 +758,7 @@ fun PaginatedFooter(
                     if (onRetry != null) {
                         OutlinedButton(
                             onClick = onRetry,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         ) {
                             Text("Retry")

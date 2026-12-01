@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
@@ -20,6 +21,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -34,6 +36,7 @@ import com.notekoi.core.model.FolderItem
 import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.ResourceState
+import com.notekoi.core.model.ResourceType
 import com.notekoi.core.model.UploaderType
 import com.notekoi.core.ui.components.*
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
@@ -52,7 +55,7 @@ fun MySpaceScreen(
     onOpenResource: (String) -> Unit,
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
     onUploadClick: () -> Unit,
-    onOpenUploadNewVersion: (String) -> Unit = {},
+    onOpenUploadNewVersion: (String) -> Unit = onOpenResource,
     viewModel: MySpaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,7 +100,7 @@ fun MySpaceScreen(
                     onValueChange = { folderName = it },
                     label = { Text(if (isSubfolder) "Subfolder name" else "Folder name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -105,7 +108,7 @@ fun MySpaceScreen(
                 Button(
                     onClick = { viewModel.createFolder(folderName) },
                     enabled = folderName.isNotBlank(),
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Create")
@@ -134,7 +137,7 @@ fun MySpaceScreen(
                     onValueChange = { renameText = it },
                     label = { Text("New folder name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -142,7 +145,7 @@ fun MySpaceScreen(
                 Button(
                     onClick = { viewModel.updateFolder(folder.id, renameText) },
                     enabled = renameText.isNotBlank(),
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Rename")
@@ -178,7 +181,7 @@ fun MySpaceScreen(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Delete")
@@ -192,6 +195,20 @@ fun MySpaceScreen(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    if (state.isFilterSheetOpen) {
+        UploadsFilterSortSheet(
+            currentSort = state.sortOption,
+            currentStatus = state.selectedStatusFilter,
+            currentAudience = state.selectedAudienceFilter,
+            currentResourceType = state.selectedResourceTypeFilter,
+            onApply = { sort, status, audience, resourceType ->
+                viewModel.applyUploadFilters(sort, status, audience, resourceType)
+            },
+            onReset = viewModel::resetUploadFilters,
+            onDismiss = { viewModel.openFilterSheet(false) },
         )
     }
 
@@ -269,10 +286,13 @@ fun MySpaceScreen(
                 savedOffline = savedOffline,
                 selectedTab = selectedTab,
                 onTabSelect = { selectedTab = it },
-                onStatusFilterSelect = viewModel::setStatusFilter,
+                onSearchQueryChange = viewModel::setSearchQuery,
+                onOpenFilterSheet = { viewModel.openFilterSheet(true) },
+                onResetFilters = viewModel::resetUploadFilters,
                 onToggleTeacherBulkMode = viewModel::toggleTeacherBulkMode,
                 onToggleUploadSelect = viewModel::toggleUploadSelection,
                 onOpenBulkShare = viewModel::openBulkShareSheet,
+                onOpenShareForResource = viewModel::openShareSheetForResource,
                 onOpenResource = onOpenResource,
                 onOpenUploadNewVersion = onOpenUploadNewVersion,
                 onOpenMoveFolder = viewModel::openMoveFolder,
@@ -281,6 +301,7 @@ fun MySpaceScreen(
                 onOpenEditFolder = viewModel::openEditFolder,
                 onOpenDeleteFolder = viewModel::openDeleteFolderDialog,
                 onOpenOfflineFile = onOpenOfflineFile,
+                onUpdateOfflineCopy = onOpenResource,
                 onRemoveOffline = viewModel::removeOffline,
                 onUploadClick = onUploadClick,
                 onBrowseLibraryClick = { selectedTab = 0 },
@@ -311,10 +332,13 @@ fun MySpaceContent(
     savedOffline: List<DownloadedFileEntity>,
     selectedTab: Int,
     onTabSelect: (Int) -> Unit,
-    onStatusFilterSelect: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit = {},
+    onOpenFilterSheet: () -> Unit = {},
+    onResetFilters: () -> Unit = {},
     onToggleTeacherBulkMode: () -> Unit,
     onToggleUploadSelect: (String) -> Unit,
     onOpenBulkShare: () -> Unit,
+    onOpenShareForResource: (String) -> Unit = {},
     onOpenResource: (String) -> Unit,
     onOpenUploadNewVersion: (String) -> Unit,
     onOpenMoveFolder: (String) -> Unit,
@@ -323,6 +347,7 @@ fun MySpaceContent(
     onOpenEditFolder: (FolderItem) -> Unit,
     onOpenDeleteFolder: (String) -> Unit,
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
+    onUpdateOfflineCopy: (String) -> Unit = {},
     onRemoveOffline: (String) -> Unit,
     onUploadClick: () -> Unit,
     onBrowseLibraryClick: () -> Unit,
@@ -367,7 +392,7 @@ fun MySpaceContent(
                         Button(
                             onClick = onOpenBulkShare,
                             enabled = state.selectedUploadIds.isNotEmpty(),
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -444,7 +469,11 @@ fun MySpaceContent(
                     allFolders = allFolders,
                     folderPaths = folderPaths,
                     currentCollegeId = state.currentCollegeId,
+                    searchQuery = state.searchQuery,
+                    sortOption = state.sortOption,
                     selectedStatus = state.selectedStatusFilter,
+                    selectedAudience = state.selectedAudienceFilter,
+                    selectedResourceType = state.selectedResourceTypeFilter,
                     isTeacher = state.isTeacher,
                     teacherBulkMode = state.teacherBulkMode,
                     selectedUploadIds = state.selectedUploadIds,
@@ -456,9 +485,12 @@ fun MySpaceContent(
                     hasMore = state.uploadsHasMore,
                     paginationError = state.uploadsPaginationError,
                     errorMessage = state.errorMessage,
-                    onStatusFilterSelect = onStatusFilterSelect,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onOpenFilterSheet = onOpenFilterSheet,
+                    onResetFilters = onResetFilters,
                     onToggleTeacherBulkMode = onToggleTeacherBulkMode,
                     onToggleUploadSelect = onToggleUploadSelect,
+                    onOpenShareForResource = onOpenShareForResource,
                     onOpenResource = onOpenResource,
                     onOpenUploadNewVersion = onOpenUploadNewVersion,
                     onOpenMoveFolder = onOpenMoveFolder,
@@ -478,6 +510,7 @@ fun MySpaceContent(
                 2 -> SavedOfflineTabContent(
                     files = savedOffline,
                     onOpenOfflineFile = onOpenOfflineFile,
+                    onUpdateOfflineCopy = onUpdateOfflineCopy,
                     onRemoveOffline = onRemoveOffline,
                     onBrowseLibraryClick = onBrowseLibraryClick,
                 )
@@ -487,7 +520,7 @@ fun MySpaceContent(
 }
 
 // ---------------------------------------------------------------------------
-// Tab 1: Uploads Content (Server-Side Filtered & Paginated)
+// Tab 1: Uploads Content (Drive-Style Compact List + Search/Sort/Filter)
 // ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -497,7 +530,11 @@ private fun UploadsTabContent(
     allFolders: List<FolderItem>,
     folderPaths: Map<String, String>,
     currentCollegeId: String?,
+    searchQuery: String,
+    sortOption: String,
     selectedStatus: String,
+    selectedAudience: String?,
+    selectedResourceType: String?,
     isTeacher: Boolean,
     teacherBulkMode: Boolean,
     selectedUploadIds: Set<String>,
@@ -509,9 +546,12 @@ private fun UploadsTabContent(
     hasMore: Boolean,
     paginationError: String?,
     errorMessage: String?,
-    onStatusFilterSelect: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onOpenFilterSheet: () -> Unit,
+    onResetFilters: () -> Unit,
     onToggleTeacherBulkMode: () -> Unit,
     onToggleUploadSelect: (String) -> Unit,
+    onOpenShareForResource: (String) -> Unit,
     onOpenResource: (String) -> Unit,
     onOpenUploadNewVersion: (String) -> Unit,
     onOpenMoveFolder: (String) -> Unit,
@@ -519,20 +559,38 @@ private fun UploadsTabContent(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
 ) {
-    val statuses = listOf("All", "APPROVED", "PENDING", "IN_REVIEW", "REJECTED")
-
-    val filteredUploads = remember(uploads, selectedStatus) {
-        if (selectedStatus == "All") {
-            uploads
-        } else {
-            uploads.filter { it.state.name == selectedStatus }
-        }
-    }
-
     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+    var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
     val listState = rememberLazyListState()
 
-    val shouldLoadMore by remember(listState, filteredUploads.size, hasMore, isLoadingMore, isLoading) {
+    val activeFilterSummary = remember(sortOption, selectedStatus, selectedAudience, selectedResourceType) {
+        buildList {
+            if (sortOption != "newest") {
+                add("Sort: ${if (sortOption == "oldest") "Oldest" else "Title"}")
+            }
+            if (selectedStatus != "All") {
+                val label = when (selectedStatus) {
+                    "APPROVED" -> "Approved"
+                    "PENDING" -> "Pending"
+                    "IN_REVIEW" -> "In review"
+                    "REJECTED" -> "Rejected"
+                    else -> selectedStatus
+                }
+                add("Status: $label")
+            }
+            if (selectedAudience != null) {
+                val label = AudienceType.entries.find { it.name == selectedAudience }?.label ?: selectedAudience
+                add("Audience: $label")
+            }
+            if (selectedResourceType != null) {
+                val label = ResourceType.entries.find { it.name == selectedResourceType }?.label ?: selectedResourceType
+                add("Type: $label")
+            }
+        }
+    }
+    val activeFilterCount = activeFilterSummary.size
+
+    val shouldLoadMore by remember(listState, uploads.size, hasMore, isLoadingMore, isLoading) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val totalItems = layoutInfo.totalItemsCount
@@ -566,76 +624,155 @@ private fun UploadsTabContent(
                     )
                 }
             }
-            if (isTeacher) {
-                Row(
+
+            // Sleek single-row toolbar: Search field + Tune button (+ Bulk select toggle for Teachers)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = {
+                        Text(
+                            "Search uploads...",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search uploads",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    textStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp),
+                )
+
+                // Sort & Filter button (48.dp) with active count badge
+                BadgedBox(
+                    badge = {
+                        if (activeFilterCount > 0) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Text(
+                                    text = "$activeFilterCount",
+                                    style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
+                        }
+                    },
                 ) {
-                    TextButton(
-                        onClick = onToggleTeacherBulkMode,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    OutlinedIconButton(
+                        onClick = onOpenFilterSheet,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (activeFilterCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            containerColor = if (activeFilterCount > 0) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            contentColor = if (activeFilterCount > 0) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        ),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = if (teacherBulkMode) Icons.Outlined.Close else Icons.Outlined.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Sort and filter uploads",
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (teacherBulkMode) "Cancel bulk share" else "Bulk share",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
+                    }
+                }
+
+                if (isTeacher) {
+                    OutlinedIconButton(
+                        onClick = onToggleTeacherBulkMode,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (teacherBulkMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            containerColor = if (teacherBulkMode) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            contentColor = if (teacherBulkMode) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        ),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (teacherBulkMode) Icons.Outlined.Close else Icons.Outlined.Checklist,
+                            contentDescription = if (teacherBulkMode) "Exit bulk select" else "Bulk select uploads",
                         )
                     }
                 }
             }
 
-            // Horizontal Status Filter Chips (48dp height)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                statuses.forEach { status ->
-                    val isSelected = selectedStatus == status
-                    val label = when (status) {
-                        "All" -> "All"
-                        "APPROVED" -> "Approved"
-                        "PENDING" -> "Pending"
-                        "IN_REVIEW" -> "In review"
-                        "REJECTED" -> "Rejected"
-                        else -> status
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable { onStatusFilterSelect(status) },
+            // Slim active filter summary row
+            if (activeFilterSummary.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = activeFilterSummary.joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onResetFilters,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = "Reset",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        )
                     }
                 }
             }
@@ -643,19 +780,21 @@ private fun UploadsTabContent(
             if (isTeacher && teacherBulkMode) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = "Tap uploads below to select multiple resources for batch sharing.",
+                        text = "Tap rows to select multiple uploads for batch sharing.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
             when {
                 isLoading && uploads.isEmpty() -> NoteKoiLoadingState("Loading your uploads...")
@@ -663,42 +802,48 @@ private fun UploadsTabContent(
                     message = errorMessage,
                     onRetry = onRefresh,
                 )
-                filteredUploads.isEmpty() -> NoteKoiEmptyState(
-                    title = if (selectedStatus == "All") "No uploads yet" else "No $selectedStatus uploads",
-                    description = "Share notes, slides, or assignments with your class.",
-                    icon = Icons.Outlined.CloudUpload,
-                    actionLabel = "Upload",
-                    onAction = onUploadClick,
-                )
+                uploads.isEmpty() -> {
+                    val hasCriteria = searchQuery.isNotBlank() || activeFilterSummary.isNotEmpty()
+                    NoteKoiEmptyState(
+                        title = if (hasCriteria) "No matching uploads" else "No uploads yet",
+                        description = if (hasCriteria) {
+                            "Try clearing your search query or adjusting filters."
+                        } else {
+                            "Share notes, slides, or assignments with your class."
+                        },
+                        icon = if (hasCriteria) Icons.Outlined.SearchOff else Icons.Outlined.CloudUpload,
+                        actionLabel = if (hasCriteria) "Reset filters" else "Upload",
+                        onAction = if (hasCriteria) onResetFilters else onUploadClick,
+                    )
+                }
                 else -> {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(filteredUploads, key = { it.id }) { item ->
+                        items(uploads, key = { it.id }) { item ->
                             val isSelected = item.id in selectedUploadIds
                             val linkedFolder = allFolders.find { it.id == item.folderId }
                             val linkedFolderPath = item.folderId?.let { folderPaths[it] } ?: linkedFolder?.name
 
-                            UploadCardItem(
+                            NoteKoiFileRow(
                                 item = item,
-                                linkedFolderLabel = linkedFolderPath,
                                 currentCollegeId = currentCollegeId,
-                                isTeacher = isTeacher,
-                                teacherBulkMode = teacherBulkMode,
+                                showStatusTag = true,
+                                showAudienceTag = true,
+                                folderName = linkedFolderPath,
+                                selectionMode = teacherBulkMode,
                                 isSelected = isSelected,
-                                onCardClick = {
+                                onClick = {
                                     if (teacherBulkMode) {
                                         onToggleUploadSelect(item.id)
                                     } else {
                                         onOpenResource(item.id)
                                     }
                                 },
-                                onOpenDetails = { detailsItem = item },
-                                onToggleSelect = { onToggleUploadSelect(item.id) },
-                                onOpenUploadNewVersion = { onOpenUploadNewVersion(item.id) },
-                                onMoveFolder = { onOpenMoveFolder(item.id) },
+                                onMoreClick = { actionSheetItem = item },
                             )
                         }
 
@@ -715,6 +860,71 @@ private fun UploadsTabContent(
                 }
             }
 
+            actionSheetItem?.let { item ->
+                val linkedFolder = allFolders.find { it.id == item.folderId }
+                val linkedFolderPath = item.folderId?.let { folderPaths[it] } ?: linkedFolder?.name
+                val actions = buildList {
+                    add(
+                        FileRowAction(
+                            id = "open",
+                            label = "Open resource",
+                            icon = Icons.Outlined.Visibility,
+                            onClick = { onOpenResource(item.id) },
+                        ),
+                    )
+                    add(
+                        FileRowAction(
+                            id = "details",
+                            label = "Details & provenance",
+                            icon = Icons.Outlined.Info,
+                            onClick = { detailsItem = item },
+                        ),
+                    )
+                    add(
+                        FileRowAction(
+                            id = "move_folder",
+                            label = "Assign / Move folder",
+                            icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                            subtitle = linkedFolderPath ?: "Currently unassigned",
+                            onClick = { onOpenMoveFolder(item.id) },
+                        ),
+                    )
+                    add(
+                        FileRowAction(
+                            id = "upload_version",
+                            label = "Upload new version",
+                            icon = Icons.Outlined.UploadFile,
+                            subtitle = if (item.state == ResourceState.REJECTED) {
+                                "Fix rejection issue and resubmit"
+                            } else {
+                                "Current: v${item.versionNo ?: 1}"
+                            },
+                            onClick = { onOpenUploadNewVersion(item.id) },
+                        ),
+                    )
+                    if (isTeacher) {
+                        add(
+                            FileRowAction(
+                                id = "share_sessions",
+                                label = "Share to sessions",
+                                icon = Icons.Outlined.Share,
+                                subtitle = "Pick target batches",
+                                onClick = { onOpenShareForResource(item.id) },
+                            ),
+                        )
+                    }
+                }
+
+                NoteKoiFileActionsSheet(
+                    title = item.title,
+                    subtitle = buildFileActionSubtitle(item),
+                    fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+                    isProtected = item.isProtected,
+                    actions = actions,
+                    onDismiss = { actionSheetItem = null },
+                )
+            }
+
             detailsItem?.let { item ->
                 ResourceInfoBottomSheet(
                     item = item,
@@ -729,248 +939,212 @@ private fun UploadsTabContent(
     }
 }
 
-@Composable
-private fun UploadCardItem(
-    item: ResourceListItem,
-    linkedFolderLabel: String?,
-    currentCollegeId: String?,
-    isTeacher: Boolean,
-    teacherBulkMode: Boolean,
-    isSelected: Boolean,
-    onCardClick: () -> Unit,
-    onOpenDetails: () -> Unit,
-    onToggleSelect: () -> Unit,
-    onOpenUploadNewVersion: () -> Unit,
-    onMoveFolder: () -> Unit,
-) {
-    val fileBadge = when (item.mimeType) {
-        "application/pdf" -> "PDF"
-        "image/png" -> "PNG"
-        "image/jpeg" -> "JPG"
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
-        "application/vnd.ms-powerpoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "PPTX"
-        else -> item.resourceType.take(4).uppercase()
-    }
-    val isCrossCollege = currentCollegeId != null && item.collegeId != currentCollegeId
+// ---------------------------------------------------------------------------
+// Uploads Filter & Sort Bottom Sheet
+// ---------------------------------------------------------------------------
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else noteKoiCardContainerColor(),
-        border = BorderStroke(
-            1.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = Modifier.fillMaxWidth(),
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun UploadsFilterSortSheet(
+    currentSort: String,
+    currentStatus: String,
+    currentAudience: String?,
+    currentResourceType: String?,
+    onApply: (sort: String, status: String, audience: String?, resourceType: String?) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draftSort by remember(currentSort) { mutableStateOf(currentSort) }
+    var draftStatus by remember(currentStatus) { mutableStateOf(currentStatus) }
+    var draftAudience by remember(currentAudience) { mutableStateOf(currentAudience) }
+    var draftResourceType by remember(currentResourceType) { mutableStateOf(currentResourceType) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onCardClick),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (teacherBulkMode) {
-                    IconButton(
-                        onClick = onToggleSelect,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .padding(top = 2.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                            contentDescription = "Select upload",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Text(
+                    text = "Sort & Filter Uploads",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${item.course.name} • v${item.versionNo ?: 1} • $fileBadge",
-                        style = NoteKoiMonoStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    // Badges row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val (label, icon) = when (item.state) {
-                            ResourceState.APPROVED -> "Approved" to Icons.Outlined.CheckCircle
-                            ResourceState.PENDING -> "Pending" to Icons.Outlined.HourglassTop
-                            ResourceState.IN_REVIEW -> "In review" to Icons.Outlined.Visibility
-                            ResourceState.REJECTED -> "Rejected" to Icons.Outlined.ErrorOutline
-                            ResourceState.DELETED -> "Deleted" to Icons.Outlined.Delete
-                        }
-                        NoteKoiStatusBadge(label = label, icon = icon)
-
-                        if (item.college?.name != null || isCrossCollege) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isCrossCollege) MaterialTheme.colorScheme.secondaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.School,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = if (isCrossCollege) MaterialTheme.colorScheme.onSecondaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = item.college?.name ?: "Other college",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isCrossCollege) MaterialTheme.colorScheme.onSecondaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-
-                        if (isTeacher) {
-                            AudiencePill(audience = item.audience)
-                        }
-
-                        if (item.isProtected) {
-                            ProtectedBadge()
-                        }
-
-                        if (!linkedFolderLabel.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        text = linkedFolderLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
                 }
             }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
-            // Explicit Rejected Upload Reason & Recovery CTA
-            if (item.state == ResourceState.REJECTED) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // Sort by
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Sort by",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "CR Rejection Reason: ${item.rejectionReason ?: "Content needs revision or pages are cut off."}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Button(
-                            onClick = onOpenUploadNewVersion,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ),
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Upload new version", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                        listOf(
+                            "newest" to "Newest first",
+                            "oldest" to "Oldest first",
+                            "title" to "Title (A–Z)",
+                        ).forEach { (key, label) ->
+                            val selected = draftSort == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { draftSort = key },
+                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Status
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Status",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "All" to "All",
+                            "APPROVED" to "Approved",
+                            "PENDING" to "Pending",
+                            "IN_REVIEW" to "In review",
+                            "REJECTED" to "Rejected",
+                        ).forEach { (key, label) ->
+                            val selected = draftStatus == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { draftStatus = key },
+                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Audience
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Audience",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val options = listOf<Pair<String?, String>>(null to "All") +
+                            AudienceType.entries.map { it.name to it.label }
+                        options.forEach { (key, label) ->
+                            val selected = draftAudience == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { draftAudience = key },
+                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Resource Type
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Resource Type",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val options = listOf<Pair<String?, String>>(null to "All") +
+                            ResourceType.entries.map { it.name to it.label }
+                        options.forEach { (key, label) ->
+                            val selected = draftResourceType == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { draftResourceType = key },
+                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                            )
                         }
                     }
                 }
             }
 
-            // Action Row with Details & Move Folder (>= 48dp targets)
-            if (!teacherBulkMode) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            // Sticky Bottom Reset / Apply Bar
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onReset,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(0.4f)
+                        .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = onOpenDetails,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Details", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
-                    }
-
-                    OutlinedButton(
-                        onClick = onMoveFolder,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (linkedFolderLabel != null) "Move" else "Assign folder",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
+                    Text("Reset", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+                Button(
+                    onClick = { onApply(draftSort, draftStatus, draftAudience, draftResourceType) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(0.6f)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Apply", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AudiencePill(audience: AudienceType) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Text(
-            text = audience.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
     }
 }
 
@@ -997,8 +1171,8 @@ private fun FoldersTabContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Header Row
             Row(
@@ -1013,7 +1187,7 @@ private fun FoldersTabContent(
                 )
                 Button(
                     onClick = onOpenNewFolder,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1036,7 +1210,7 @@ private fun FoldersTabContent(
                 )
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 96.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -1064,51 +1238,55 @@ private fun FolderRowCard(
     var isMenuOpen by remember { mutableStateOf(false) }
     val subfolderCount = maxOf(folder.childCount, folder.children.size)
     val metaText = if (subfolderCount > 0) {
-        "$subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} • ${folder.resourceCount} uploads"
+        "$subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} · ${folder.resourceCount} uploads"
     } else {
         "${folder.resourceCount} linked uploads"
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         color = noteKoiCardContainerColor(),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onOpen),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Outlined.Folder,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = folder.name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = metaText,
-                    style = NoteKoiMonoStyle,
+                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -1174,6 +1352,7 @@ fun FolderDetailContent(
     modifier: Modifier = Modifier,
 ) {
     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+    var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -1205,7 +1384,7 @@ fun FolderDetailContent(
                     }
                     Button(
                         onClick = onUploadToFolder,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .defaultMinSize(minHeight = 48.dp),
@@ -1226,28 +1405,27 @@ fun FolderDetailContent(
                 .padding(innerPadding),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Clickable Breadcrumb Trail: All Folders > CSE > Midterm
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = 40.dp)
                             .clickable { onSelectBreadcrumbFolder(null) },
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -1267,15 +1445,15 @@ fun FolderDetailContent(
                         )
                         val isCurrent = index == breadcrumb.lastIndex
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minHeight = 40.dp)
                                 .clickable(enabled = !isCurrent) { onSelectBreadcrumbFolder(crumb.id) },
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -1311,7 +1489,7 @@ fun FolderDetailContent(
                     }
                     else -> {
                         LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                             contentPadding = PaddingValues(bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -1321,105 +1499,87 @@ fun FolderDetailContent(
                                         text = "Subfolders (${childFolders.size})",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                     )
                                 }
                                 items(childFolders, key = { "sub_${it.id}" }) { sub ->
-                                    FolderRowCard(
-                                        folder = sub,
-                                        onOpen = { onOpenSubfolder(sub.id) },
-                                        onEdit = { onEditFolder(sub) },
-                                        onDelete = { onDeleteFolder(sub.id) },
-                                    )
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                        FolderRowCard(
+                                            folder = sub,
+                                            onOpen = { onOpenSubfolder(sub.id) },
+                                            onEdit = { onEditFolder(sub) },
+                                            onDelete = { onDeleteFolder(sub.id) },
+                                        )
+                                    }
                                 }
                             }
 
                             if (linkedUploads.isNotEmpty()) {
                                 item(key = "linked_uploads_header") {
-                                    Text(
-                                        text = "Files (${linkedUploads.size})",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = if (childFolders.isNotEmpty()) 6.dp else 0.dp),
-                                    )
+                                    Column {
+                                        Text(
+                                            text = "Files (${linkedUploads.size})",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = if (childFolders.isNotEmpty()) 12.dp else 4.dp,
+                                                bottom = 6.dp,
+                                            ),
+                                        )
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        )
+                                    }
                                 }
                                 items(linkedUploads, key = { "file_${it.id}" }) { item ->
-                                    val isCrossCollege = currentCollegeId != null && item.collegeId != currentCollegeId
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = noteKoiCardContainerColor(),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onOpenResource(item.id) },
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                                    Text(
-                                                        text = item.title,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        text = "${item.course.name} • v${item.versionNo ?: 1}",
-                                                        style = NoteKoiMonoStyle,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                if (item.isProtected) {
-                                                    ProtectedBadge()
-                                                }
-                                            }
-                                            if (isCrossCollege && item.college?.name != null) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                                ) {
-                                                    Text(
-                                                        text = item.college!!.name,
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                    )
-                                                }
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                OutlinedButton(
-                                                    onClick = { detailsItem = item },
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                                ) {
-                                                    Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("Details", style = MaterialTheme.typography.labelSmall)
-                                                }
-                                                OutlinedButton(
-                                                    onClick = { onUnlinkResource(item.id) },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                                ) {
-                                                    Text("Unlink", style = MaterialTheme.typography.labelSmall)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    NoteKoiFileRow(
+                                        item = item,
+                                        currentCollegeId = currentCollegeId,
+                                        showStatusTag = true,
+                                        showAudienceTag = true,
+                                        onClick = { onOpenResource(item.id) },
+                                        onMoreClick = { actionSheetItem = item },
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            actionSheetItem?.let { item ->
+                NoteKoiFileActionsSheet(
+                    title = item.title,
+                    subtitle = buildFileActionSubtitle(item),
+                    fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+                    isProtected = item.isProtected,
+                    actions = listOf(
+                        FileRowAction(
+                            id = "open",
+                            label = "Open resource",
+                            icon = Icons.Outlined.Visibility,
+                            onClick = { onOpenResource(item.id) },
+                        ),
+                        FileRowAction(
+                            id = "details",
+                            label = "Details & provenance",
+                            icon = Icons.Outlined.Info,
+                            onClick = { detailsItem = item },
+                        ),
+                        FileRowAction(
+                            id = "remove_from_folder",
+                            label = "Remove from folder",
+                            icon = Icons.Outlined.FolderOff,
+                            subtitle = "Unlinks from '${folder.name}' without deleting upload",
+                            isDestructive = true,
+                            onClick = { onUnlinkResource(item.id) },
+                        ),
+                    ),
+                    onDismiss = { actionSheetItem = null },
+                )
             }
 
             detailsItem?.let { item ->
@@ -1443,12 +1603,14 @@ fun FolderDetailContent(
 @Composable
 fun SavedOfflineScreen(
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
+    onUpdateOfflineCopy: (String) -> Unit = {},
     viewModel: MySpaceViewModel = hiltViewModel(),
 ) {
     val files by viewModel.savedOffline.collectAsStateWithLifecycle()
     SavedOfflineTabContent(
         files = files,
         onOpenOfflineFile = onOpenOfflineFile,
+        onUpdateOfflineCopy = onUpdateOfflineCopy,
         onRemoveOffline = viewModel::removeOffline,
         onBrowseLibraryClick = {},
     )
@@ -1458,10 +1620,12 @@ fun SavedOfflineScreen(
 private fun SavedOfflineTabContent(
     files: List<DownloadedFileEntity>,
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
+    onUpdateOfflineCopy: (String) -> Unit,
     onRemoveOffline: (String) -> Unit,
     onBrowseLibraryClick: () -> Unit,
 ) {
     var removingFile by remember { mutableStateOf<DownloadedFileEntity?>(null) }
+    var actionSheetFile by remember { mutableStateOf<DownloadedFileEntity?>(null) }
 
     if (removingFile != null) {
         val target = removingFile!!
@@ -1484,7 +1648,7 @@ private fun SavedOfflineTabContent(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Remove")
@@ -1501,28 +1665,25 @@ private fun SavedOfflineTabContent(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         // Shield Info Card
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.tertiaryContainer,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Row(
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
                     Icons.Outlined.Shield,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
                 Text(
                     text = "Protected files stay encrypted inside NoteKoi and remain readable offline until explicit sign out.",
@@ -1532,6 +1693,8 @@ private fun SavedOfflineTabContent(
                 )
             }
         }
+
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
         if (files.isEmpty()) {
             NoteKoiEmptyState(
@@ -1543,104 +1706,78 @@ private fun SavedOfflineTabContent(
             )
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(files, key = { it.resourceId }) { file ->
-                    val fileBadge = when (file.mimeType) {
-                        "application/pdf" -> "PDF"
-                        "image/png" -> "PNG"
-                        "image/jpeg" -> "JPG"
-                        else -> "FILE"
-                    }
+                    val fileBadge = fileTypeBadgeFor(file.mimeType)
                     val isOutdated = file.latestKnownVersionNo > file.versionNo
 
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = noteKoiCardContainerColor(),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${file.courseName} • v${file.versionNo} • $fileBadge",
-                                    style = NoteKoiMonoStyle,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (file.isProtected) {
-                                        ProtectedBadge()
-                                    } else {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        ) {
-                                            Text(
-                                                text = "Standard",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = file.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
-
-                            if (isOutdated) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "New version v${file.latestKnownVersionNo} available online",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Button(
-                                    onClick = { onOpenOfflineFile(file) },
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Open offline", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                                }
-                                OutlinedButton(
-                                    onClick = { removingFile = file },
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text("Remove", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
+                    NoteKoiFileRow(
+                        title = file.title,
+                        courseName = file.courseName,
+                        fileTypeBadge = fileBadge,
+                        versionLabel = "v${file.versionNo}",
+                        sizeLabel = formatFileSize(file.sizeBytes),
+                        isProtected = file.isProtected,
+                        extraBadgeLabel = if (isOutdated) "Update v${file.latestKnownVersionNo}" else null,
+                        extraBadgeTone = FileRowTagTone.WARNING,
+                        onClick = { onOpenOfflineFile(file) },
+                        onMoreClick = { actionSheetFile = file },
+                    )
                 }
             }
+        }
+
+        actionSheetFile?.let { file ->
+            val fileBadge = fileTypeBadgeFor(file.mimeType)
+            val isOutdated = file.latestKnownVersionNo > file.versionNo
+            val subtitle = listOfNotNull(
+                file.courseName.takeIf { it.isNotBlank() },
+                "v${file.versionNo}",
+                formatFileSize(file.sizeBytes).takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+
+            val actions = buildList {
+                add(
+                    FileRowAction(
+                        id = "open_offline",
+                        label = "Open offline",
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        onClick = { onOpenOfflineFile(file) },
+                    ),
+                )
+                if (isOutdated) {
+                    add(
+                        FileRowAction(
+                            id = "update_offline",
+                            label = "Update offline copy",
+                            icon = Icons.Outlined.Sync,
+                            subtitle = "New version v${file.latestKnownVersionNo} available online",
+                            onClick = { onUpdateOfflineCopy(file.resourceId) },
+                        ),
+                    )
+                }
+                add(
+                    FileRowAction(
+                        id = "remove_offline",
+                        label = "Remove offline copy",
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { removingFile = file },
+                    ),
+                )
+            }
+
+            NoteKoiFileActionsSheet(
+                title = file.title,
+                subtitle = subtitle,
+                fileTypeBadge = fileBadge,
+                isProtected = file.isProtected,
+                actions = actions,
+                onDismiss = { actionSheetFile = null },
+            )
         }
     }
 }
@@ -1728,7 +1865,7 @@ private fun TeacherPromotionRequestsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -1751,7 +1888,7 @@ private fun TeacherPromotionRequestsSheet(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
@@ -1760,7 +1897,7 @@ private fun TeacherPromotionRequestsSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -1787,7 +1924,7 @@ private fun TeacherPromotionRequestsSheet(
                 ) {
                     items(requests, key = { it.id }) { req ->
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = noteKoiCardContainerColor(),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
@@ -1806,7 +1943,7 @@ private fun TeacherPromotionRequestsSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(6.dp),
                                         color = MaterialTheme.colorScheme.secondaryContainer,
                                     ) {
                                         Text(
@@ -1820,7 +1957,7 @@ private fun TeacherPromotionRequestsSheet(
 
                                 if (!req.note.isNullOrBlank()) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
@@ -1839,7 +1976,7 @@ private fun TeacherPromotionRequestsSheet(
                                 ) {
                                     Button(
                                         onClick = { onApprove(req.id) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = MaterialTheme.colorScheme.primary,
                                             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1855,7 +1992,7 @@ private fun TeacherPromotionRequestsSheet(
                                         onClick = {
                                             dismissingRequestId = req.id
                                         },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Dismiss", style = MaterialTheme.typography.labelMedium)
@@ -1881,6 +2018,7 @@ private fun TeacherPromotionRequestsSheet(
                         onValueChange = { dismissReason = it },
                         placeholder = { Text("Reason (optional)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1892,6 +2030,7 @@ private fun TeacherPromotionRequestsSheet(
                         dismissingRequestId = null
                         dismissReason = ""
                     },
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Confirm Dismiss")
@@ -1955,6 +2094,126 @@ private val previewUploads = listOf(
         mimeType = "application/pdf",
         sizeBytes = 8_100_000L,
     ),
+    ResourceListItem(
+        id = "r3",
+        title = "Data Structures: Balanced AVL & Red-Black Trees",
+        resourceType = "SLIDES",
+        audience = AudienceType.PLATFORM,
+        isProtected = false,
+        folderId = "f1",
+        state = ResourceState.APPROVED,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-22T00:00:00Z",
+        updatedAt = "2026-11-22T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c3", "Data Structures"),
+        versionNo = 2,
+        mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        sizeBytes = 2_400_000L,
+    ),
+    ResourceListItem(
+        id = "r4",
+        title = "Computer Networks TCP Congestion Control Assignment",
+        resourceType = "ASSIGNMENT",
+        audience = AudienceType.PRIVATE,
+        isProtected = false,
+        folderId = "f2",
+        state = ResourceState.PENDING,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-23T00:00:00Z",
+        updatedAt = "2026-11-23T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c4", "Computer Networks"),
+        versionNo = 1,
+        mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes = 940_000L,
+    ),
+    ResourceListItem(
+        id = "r5",
+        title = "Compiler Design Lexical Analysis & Finite Automata",
+        resourceType = "NOTES",
+        audience = AudienceType.PERMITTED,
+        isProtected = true,
+        folderId = null,
+        state = ResourceState.IN_REVIEW,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-24T00:00:00Z",
+        updatedAt = "2026-11-24T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c5", "Compiler Design"),
+        versionNo = 1,
+        mimeType = "application/pdf",
+        sizeBytes = 3_100_000L,
+    ),
+    ResourceListItem(
+        id = "r6",
+        title = "Algorithms Graph Shortest Paths Question Bank 2021–2025",
+        resourceType = "QUESTION_BANK",
+        audience = AudienceType.COLLEGE,
+        isProtected = false,
+        folderId = "f1",
+        state = ResourceState.APPROVED,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-25T00:00:00Z",
+        updatedAt = "2026-11-25T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c6", "Algorithms"),
+        versionNo = 3,
+        mimeType = "application/pdf",
+        sizeBytes = 5_700_000L,
+    ),
+    ResourceListItem(
+        id = "r7",
+        title = "Microprocessor 8086 Pin Diagram & Timing Reference",
+        resourceType = "NOTES",
+        audience = AudienceType.COLLEGE,
+        isProtected = false,
+        folderId = null,
+        state = ResourceState.APPROVED,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-26T00:00:00Z",
+        updatedAt = "2026-11-26T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c7", "Microprocessors"),
+        versionNo = 1,
+        mimeType = "image/png",
+        sizeBytes = 680_000L,
+    ),
+    ResourceListItem(
+        id = "r8",
+        title = "Software Engineering UML Sequence Diagram Guide",
+        resourceType = "BOOK",
+        audience = AudienceType.PLATFORM,
+        isProtected = false,
+        folderId = "f2",
+        state = ResourceState.APPROVED,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "col1",
+        createdAt = "2026-11-27T00:00:00Z",
+        updatedAt = "2026-11-27T00:00:00Z",
+        uploader = EntityRef("u1", "Arafat Rahman"),
+        college = EntityRef("col1", "Rajshahi College"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c8", "Software Engineering"),
+        versionNo = 1,
+        mimeType = "application/pdf",
+        sizeBytes = 1_850_000L,
+    ),
 )
 
 private val previewFolders = listOf(
@@ -1991,16 +2250,26 @@ private val previewOffline = listOf(
     ),
 )
 
-@Preview(name = "My Space - Uploads Student Light (Warm Paper)", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(
+    name = "My Space - Uploads Drive List Light (Warm Paper)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
 @Composable
-private fun MySpaceUploadsStudentLightPreview() {
+private fun MySpaceUploadsDriveListLightPreview() {
     NoteKoiTheme(darkTheme = false) {
         MySpaceContent(
-            state = MySpaceUiState(uploads = previewUploads, folders = previewFolders, currentCollegeId = "col1"),
+            state = MySpaceUiState(
+                uploads = previewUploads,
+                folders = previewFolders,
+                currentCollegeId = "col1",
+                sortOption = "title",
+                selectedStatusFilter = "All",
+            ),
             savedOffline = previewOffline,
             selectedTab = 0,
             onTabSelect = {},
-            onStatusFilterSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
             onOpenBulkShare = {},
@@ -2025,7 +2294,7 @@ private fun MySpaceUploadsTeacherBulkSharePreview() {
     NoteKoiTheme(darkTheme = false) {
         MySpaceContent(
             state = MySpaceUiState(
-                uploads = previewUploads,
+                uploads = previewUploads.take(4),
                 folders = previewFolders,
                 isTeacher = true,
                 teacherBulkMode = true,
@@ -2034,7 +2303,6 @@ private fun MySpaceUploadsTeacherBulkSharePreview() {
             savedOffline = previewOffline,
             selectedTab = 0,
             onTabSelect = {},
-            onStatusFilterSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
             onOpenBulkShare = {},
@@ -2062,7 +2330,6 @@ private fun MySpaceFoldersLightPreview() {
             savedOffline = previewOffline,
             selectedTab = 1,
             onTabSelect = {},
-            onStatusFilterSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
             onOpenBulkShare = {},
@@ -2090,7 +2357,6 @@ private fun MySpaceSavedOfflineDarkPreview() {
             savedOffline = previewOffline,
             selectedTab = 2,
             onTabSelect = {},
-            onStatusFilterSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
             onOpenBulkShare = {},

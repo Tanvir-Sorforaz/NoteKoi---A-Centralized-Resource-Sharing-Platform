@@ -215,7 +215,12 @@ export const listOwnResourcesQuerySchema = listResourcesQuerySchema.extend({
     emptyToUndefined,
     z.enum(["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "DELETED"]).optional(),
   ),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1, "Type something to search").max(100, "The search text is too long").optional(),
+  ),
 });
 
 export const downloadResourceQuerySchema = z.object({

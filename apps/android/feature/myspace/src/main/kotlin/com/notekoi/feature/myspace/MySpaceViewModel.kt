@@ -20,8 +20,10 @@ import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.ShareResourcesRequest
 import com.notekoi.core.network.UpdateFolderRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +53,12 @@ data class MySpaceUiState(
     val isLoadingFolderResources: Boolean = false,
     val folderResourcesError: String? = null,
     val currentCollegeId: String? = null,
+    val searchQuery: String = "",
+    val sortOption: String = "newest",
     val selectedStatusFilter: String = "All", // "All", "APPROVED", "PENDING", "IN_REVIEW", "REJECTED"
+    val selectedAudienceFilter: String? = null,
+    val selectedResourceTypeFilter: String? = null,
+    val isFilterSheetOpen: Boolean = false,
     val isTeacher: Boolean = false,
     val teacherBulkMode: Boolean = false,
     val selectedUploadIds: Set<String> = emptySet(),
@@ -164,6 +171,8 @@ class MySpaceViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(MySpaceUiState())
     val uiState: StateFlow<MySpaceUiState> = _uiState.asStateFlow()
 
+    private var searchJob: Job? = null
+
     companion object {
         const val PAGE_SIZE = 20
         const val FOLDER_RESOURCES_PAGE_SIZE = 50
@@ -201,13 +210,28 @@ class MySpaceViewModel @Inject constructor(
                 }
             }
 
-            val selectedState = _uiState.value.selectedStatusFilter.takeIf { it != "All" }
-            val activeFolderId = _uiState.value.activeFolderId
-            val isTeacher = _uiState.value.isTeacher
+            val snapshot = _uiState.value
+            val selectedState = snapshot.selectedStatusFilter.takeIf { it != "All" }
+            val searchParam = snapshot.searchQuery.trim().takeIf { it.isNotEmpty() }
+            val sortParam = snapshot.sortOption
+            val audienceParam = snapshot.selectedAudienceFilter
+            val resourceTypeParam = snapshot.selectedResourceTypeFilter
+            val activeFolderId = snapshot.activeFolderId
+            val isTeacher = snapshot.isTeacher
 
             coroutineScope {
                 val uploadsDeferred = async {
-                    runCatching { api.listMyResources(state = selectedState, page = 1, pageSize = PAGE_SIZE) }
+                    runCatching {
+                        api.listMyResources(
+                            state = selectedState,
+                            search = searchParam,
+                            sort = sortParam,
+                            audience = audienceParam,
+                            resourceType = resourceTypeParam,
+                            page = 1,
+                            pageSize = PAGE_SIZE,
+                        )
+                    }
                 }
                 val foldersDeferred = async {
                     runCatching { api.listFolders().data }.getOrNull()
@@ -288,7 +312,12 @@ class MySpaceViewModel @Inject constructor(
     }
 
     fun loadUploads(page: Int = 1, isRefresh: Boolean = false) {
-        val selectedState = _uiState.value.selectedStatusFilter.takeIf { it != "All" }
+        val snapshot = _uiState.value
+        val selectedState = snapshot.selectedStatusFilter.takeIf { it != "All" }
+        val searchParam = snapshot.searchQuery.trim().takeIf { it.isNotEmpty() }
+        val sortParam = snapshot.sortOption
+        val audienceParam = snapshot.selectedAudienceFilter
+        val resourceTypeParam = snapshot.selectedResourceTypeFilter
         viewModelScope.launch {
             _uiState.update {
                 when {
@@ -299,7 +328,15 @@ class MySpaceViewModel @Inject constructor(
             }
 
             runCatching {
-                api.listMyResources(state = selectedState, page = page, pageSize = PAGE_SIZE)
+                api.listMyResources(
+                    state = selectedState,
+                    search = searchParam,
+                    sort = sortParam,
+                    audience = audienceParam,
+                    resourceType = resourceTypeParam,
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                )
             }
                 .onSuccess { envelope ->
                     _uiState.update { state ->
@@ -397,6 +434,64 @@ class MySpaceViewModel @Inject constructor(
         }
     }
 
+    fun setSearchQuery(query: String) {
+        if (_uiState.value.searchQuery == query) return
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                uploadsPage = 1,
+                uploadsHasMore = false,
+                uploadsPaginationError = null,
+            )
+        }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(300)
+            loadUploads(page = 1)
+        }
+    }
+
+    fun openFilterSheet(open: Boolean) {
+        _uiState.update { it.copy(isFilterSheetOpen = open) }
+    }
+
+    fun applyUploadFilters(
+        sort: String,
+        status: String,
+        audience: String?,
+        resourceType: String?,
+    ) {
+        _uiState.update {
+            it.copy(
+                sortOption = sort,
+                selectedStatusFilter = status,
+                selectedAudienceFilter = audience,
+                selectedResourceTypeFilter = resourceType,
+                isFilterSheetOpen = false,
+                uploadsPage = 1,
+                uploadsHasMore = false,
+                uploadsPaginationError = null,
+            )
+        }
+        loadUploads(page = 1)
+    }
+
+    fun resetUploadFilters() {
+        _uiState.update {
+            it.copy(
+                sortOption = "newest",
+                selectedStatusFilter = "All",
+                selectedAudienceFilter = null,
+                selectedResourceTypeFilter = null,
+                isFilterSheetOpen = false,
+                uploadsPage = 1,
+                uploadsHasMore = false,
+                uploadsPaginationError = null,
+            )
+        }
+        loadUploads(page = 1)
+    }
+
     fun setStatusFilter(status: String) {
         if (_uiState.value.selectedStatusFilter == status) return
         _uiState.update {
@@ -444,8 +539,30 @@ class MySpaceViewModel @Inject constructor(
         }
     }
 
+    fun openShareSheetForResource(resourceId: String) {
+        _uiState.update {
+            it.copy(
+                selectedUploadIds = setOf(resourceId),
+                isBulkShareSheetOpen = true,
+            )
+        }
+        if (_uiState.value.availableSessions.isEmpty()) {
+            viewModelScope.launch {
+                runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }
+                    .onSuccess { sessions ->
+                        _uiState.update { it.copy(availableSessions = sessions) }
+                    }
+            }
+        }
+    }
+
     fun closeBulkShareSheet() {
-        _uiState.update { it.copy(isBulkShareSheetOpen = false) }
+        _uiState.update { state ->
+            state.copy(
+                isBulkShareSheetOpen = false,
+                selectedUploadIds = if (state.teacherBulkMode) state.selectedUploadIds else emptySet(),
+            )
+        }
     }
 
     fun bulkShare(sessionIds: List<String>) {

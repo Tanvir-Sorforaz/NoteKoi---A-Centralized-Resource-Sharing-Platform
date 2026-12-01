@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initUploadSchema } from "./resource.validation.js";
+import { initUploadSchema, listOwnResourcesQuerySchema } from "./resource.validation.js";
 
 describe("initUploadSchema validation", () => {
   it("rejects files larger than 50 MB", () => {
@@ -65,5 +65,56 @@ describe("initUploadSchema validation", () => {
     });
 
     expect(resultPng.success).toBe(true);
+  });
+});
+
+describe("listOwnResourcesQuerySchema validation", () => {
+  it("accepts empty query with backward-compatible defaults", () => {
+    const result = listOwnResourcesQuerySchema.safeParse({});
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.sort).toBe("newest");
+      expect(result.data.page).toBe(1);
+      expect(result.data.pageSize).toBe(12);
+    }
+  });
+
+  it("accepts search, sort, state, audience, and resourceType filters", () => {
+    const result = listOwnResourcesQuerySchema.safeParse({
+      search: "data structures",
+      sort: "title",
+      state: "PENDING",
+      audience: "PRIVATE",
+      resourceType: "NOTES",
+      page: "2",
+      pageSize: "20",
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.search).toBe("data structures");
+      expect(result.data.sort).toBe("title");
+      expect(result.data.state).toBe("PENDING");
+      expect(result.data.audience).toBe("PRIVATE");
+      expect(result.data.resourceType).toBe("NOTES");
+      expect(result.data.page).toBe(2);
+      expect(result.data.pageSize).toBe(20);
+    }
+  });
+
+  it("treats blank optional params as undefined", () => {
+    const result = listOwnResourcesQuerySchema.safeParse({
+      search: "   ",
+      state: "",
+      audience: "",
+      resourceType: "",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.search).toBeUndefined();
+      expect(result.data.state).toBeUndefined();
+      expect(result.data.audience).toBeUndefined();
+      expect(result.data.resourceType).toBeUndefined();
+    }
   });
 });

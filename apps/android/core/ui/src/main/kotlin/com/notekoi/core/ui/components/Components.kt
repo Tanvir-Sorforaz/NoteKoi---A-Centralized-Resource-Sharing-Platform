@@ -189,7 +189,7 @@ fun NoteKoiTopAppBar(
                             Surface(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(6.dp),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -291,7 +291,7 @@ fun NoteKoiTopAppBar(
                 } else if (isGuest) {
                     Button(
                         onClick = onProfileOrSignInClick,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -421,7 +421,7 @@ fun NoteKoiActionStatusCard(
     Surface(
         color = containerColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -434,7 +434,7 @@ fun NoteKoiActionStatusCard(
             ) {
                 Surface(
                     color = contentColor.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.size(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -462,7 +462,7 @@ fun NoteKoiActionStatusCard(
             ) {
                 Button(
                     onClick = onAction,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = contentColor,
                         contentColor = containerColor,
@@ -509,7 +509,7 @@ fun NoteKoiContinueReadingCard(
     val meta = if (versionLabel.isNotBlank()) versionLabel else pageLabel
     Surface(
         color = noteKoiCardContainerColor(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .width(238.dp)
@@ -576,7 +576,7 @@ fun NoteKoiCourseCard(
 ) {
     Surface(
         color = noteKoiCardContainerColor(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
@@ -667,7 +667,7 @@ fun NoteKoiResourceCard(
 ) {
     Surface(
         color = noteKoiCardContainerColor(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
@@ -690,7 +690,7 @@ fun NoteKoiResourceCard(
                     else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (isCrossCollege) MaterialTheme.colorScheme.onSecondaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(6.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -720,7 +720,7 @@ fun NoteKoiResourceCard(
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(6.dp),
                         ) {
                             Text(
                                 text = audienceLabel,
@@ -835,7 +835,7 @@ fun NoteKoiResourceCard(
                 if (onDetailsClick != null) {
                     OutlinedButton(
                         onClick = onDetailsClick,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
@@ -946,7 +946,7 @@ fun ResourceInfoBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier,
     ) {
@@ -1000,13 +1000,13 @@ fun ResourceInfoBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
                     Text(
                         text = "Audience: ${item.audience.name}",
-                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
@@ -1017,7 +1017,7 @@ fun ResourceInfoBottomSheet(
 
             // 1. Where It Belongs (Origin Card)
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
@@ -1041,7 +1041,7 @@ fun ResourceInfoBottomSheet(
 
             // 2. Ownership & Security Card
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
@@ -1066,7 +1066,7 @@ fun ResourceInfoBottomSheet(
 
             // 3. File Metadata Card
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
@@ -1098,7 +1098,7 @@ fun ResourceInfoBottomSheet(
                         onOpenResource(item.id)
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1121,7 +1121,7 @@ fun ResourceInfoBottomSheet(
                             onSecondaryAction()
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 52.dp),
                     ) {
                         Text(secondaryActionLabel)
@@ -1169,7 +1169,7 @@ fun NoteKoiStatusBadge(
     Surface(
         color = containerColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(6.dp),
         modifier = modifier.defaultMinSize(minHeight = 24.dp),
     ) {
         Row(
@@ -1219,7 +1219,7 @@ fun NoteKoiUploadFab(
         onClick = onClick,
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         icon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(22.dp)) },
         text = {
             Text(
@@ -1294,7 +1294,7 @@ fun NoteKoiEmptyState(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

@@ -500,6 +500,7 @@ fun NoteKoiAppShell(
                                 initialTab = mySpaceInitialTab,
                                 onOpenResource = { openResourceId = it },
                                 onOpenOfflineFile = { openResourceId = it.resourceId },
+                                onOpenUploadNewVersion = { openResourceId = it },
                                 onUploadClick = {
                                     if (auth?.user?.profile?.verificationStatus == ProfileVerificationStatus.REJECTED) {
                                         showResubmitDialog = true
@@ -523,6 +524,7 @@ fun NoteKoiAppShell(
                             }
                             RootTab.SAVED_OFFLINE, RootTab.ACCOUNT -> SavedOfflineScreen(
                                 onOpenOfflineFile = { openResourceId = it.resourceId },
+                                onUpdateOfflineCopy = { openResourceId = it },
                             )
                         }
                     }

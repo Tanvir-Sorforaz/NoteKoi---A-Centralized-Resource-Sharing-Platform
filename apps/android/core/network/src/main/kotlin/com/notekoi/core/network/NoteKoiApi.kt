@@ -768,6 +768,10 @@ interface NoteKoiApi {
     suspend fun listMyResources(
         @Query("state") state: String? = null,
         @Query("folderId") folderId: String? = null,
+        @Query("search") search: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("audience") audience: String? = null,
+        @Query("resourceType") resourceType: String? = null,
         @Query("page") page: Int = 1,
         @Query("pageSize") pageSize: Int = 12,
     ): ApiEnvelope<List<ResourceListItem>>

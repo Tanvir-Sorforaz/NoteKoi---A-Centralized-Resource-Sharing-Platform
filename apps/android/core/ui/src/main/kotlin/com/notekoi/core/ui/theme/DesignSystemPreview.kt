@@ -124,7 +124,7 @@ fun NoteKoiDesignSystemGallery(
                 )
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     NoteKoiTopAppBar(

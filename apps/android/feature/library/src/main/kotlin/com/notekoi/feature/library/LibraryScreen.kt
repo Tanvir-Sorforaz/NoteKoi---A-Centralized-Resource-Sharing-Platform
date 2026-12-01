@@ -1,5 +1,6 @@
 package com.notekoi.feature.library
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,10 +15,12 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -45,11 +48,13 @@ import com.notekoi.core.model.SemesterDetailResponse
 import com.notekoi.core.model.UploaderType
 import com.notekoi.core.model.UserProfileView
 import com.notekoi.core.model.UserType
+import com.notekoi.core.ui.components.FileRowAction
 import com.notekoi.core.ui.components.NoteKoiCourseCard
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
+import com.notekoi.core.ui.components.NoteKoiFileActionsSheet
+import com.notekoi.core.ui.components.NoteKoiFileRow
 import com.notekoi.core.ui.components.NoteKoiLoadingState
-import com.notekoi.core.ui.components.NoteKoiResourceCard
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
@@ -58,6 +63,8 @@ import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.components.SearchableSingleSelectSheet
+import com.notekoi.core.ui.components.buildFileActionSubtitle
+import com.notekoi.core.ui.components.fileTypeBadgeFor
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
 @Composable
@@ -274,12 +281,12 @@ fun LibraryContent(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                 ),
                 textStyle = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier
@@ -287,13 +294,15 @@ fun LibraryContent(
                     .defaultMinSize(minHeight = 48.dp),
             )
 
-            IconButton(
+            OutlinedIconButton(
                 onClick = onOpenFilterSheet,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = IconButtonDefaults.outlinedIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(Icons.Outlined.Tune, contentDescription = "Filter options")
             }
@@ -330,7 +339,7 @@ fun LibraryContent(
                         leadingIcon = if (active) {
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -368,7 +377,7 @@ fun LibraryContent(
                         leadingIcon = if (active) {
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -393,7 +402,7 @@ fun LibraryContent(
             }
             isAdmin -> {
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -413,7 +422,7 @@ fun LibraryContent(
             }
             isTeacher && state.teacherSubTab == TeacherLibrarySubTab.MY_COURSES -> {
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -434,7 +443,7 @@ fun LibraryContent(
                         )
                         Button(
                             onClick = onOpenTeacherCourseLinker,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -476,7 +485,7 @@ fun LibraryContent(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -514,7 +523,7 @@ fun LibraryContent(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -544,6 +553,7 @@ fun LibraryContent(
                 }
                 else -> {
                     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+                    var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
                     val listState = rememberLazyListState()
                     val shouldLoadMore by remember {
                         derivedStateOf {
@@ -562,18 +572,24 @@ fun LibraryContent(
 
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber == 0) {
                             item(key = "other_colleges_summary") {
-                                Text(
-                                    text = "${state.items.size} resources loaded • Other colleges: ${if (state.includeOtherColleges) "Included" else "Off"}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
+                                Column {
+                                    Text(
+                                        text = "${state.items.size} resources loaded • Other colleges: ${if (state.includeOtherColleges) "Included" else "Off"}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    )
+                                }
                             }
                         }
                         items(state.items, key = { it.id }) { item ->
@@ -581,7 +597,7 @@ fun LibraryContent(
                                 item = item,
                                 currentCollegeId = currentCollegeId,
                                 onClick = { onOpenResource(item.id) },
-                                onDetailsClick = { detailsItem = item },
+                                onMoreClick = { actionSheetItem = item },
                             )
                         }
                         item(key = "library_paginated_footer") {
@@ -593,6 +609,30 @@ fun LibraryContent(
                                 endOfListText = "End of resources",
                             )
                         }
+                    }
+
+                    actionSheetItem?.let { item ->
+                        NoteKoiFileActionsSheet(
+                            title = item.title,
+                            subtitle = buildFileActionSubtitle(item),
+                            fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+                            isProtected = item.isProtected,
+                            actions = listOf(
+                                FileRowAction(
+                                    id = "open",
+                                    label = "Open resource",
+                                    icon = Icons.Outlined.Visibility,
+                                    onClick = { onOpenResource(item.id) },
+                                ),
+                                FileRowAction(
+                                    id = "details",
+                                    label = "Details & provenance",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = { detailsItem = item },
+                                ),
+                            ),
+                            onDismiss = { actionSheetItem = null },
+                        )
                     }
 
                     detailsItem?.let { item ->
@@ -685,7 +725,7 @@ fun CourseDetailContent(
                 selected = selectedCategory == null,
                 onClick = { onSelectCategory(null) },
                 label = { Text("All", style = MaterialTheme.typography.labelLarge) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -705,7 +745,7 @@ fun CourseDetailContent(
                         modifier = Modifier.size(17.dp),
                     )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -719,7 +759,7 @@ fun CourseDetailContent(
                     selected = isSelected,
                     onClick = { onSelectCategory(cat) },
                     label = { Text(cat.name, style = MaterialTheme.typography.labelLarge) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -732,7 +772,7 @@ fun CourseDetailContent(
         // CR Manage Category hint bar
         if (isCr) {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -793,6 +833,7 @@ fun CourseDetailContent(
                 }
                 else -> {
                     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+                    var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
                     val listState = rememberLazyListState()
                     val shouldLoadMore by remember {
                         derivedStateOf {
@@ -809,29 +850,59 @@ fun CourseDetailContent(
                         }
                     }
 
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(resources, key = { it.id }) { item ->
-                            LibraryResourceItemCard(
-                                item = item,
-                                currentCollegeId = currentCollegeId,
-                                onClick = { onOpenResource(item.id) },
-                                onDetailsClick = { detailsItem = item },
-                            )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        )
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(resources, key = { it.id }) { item ->
+                                LibraryResourceItemCard(
+                                    item = item,
+                                    currentCollegeId = currentCollegeId,
+                                    onClick = { onOpenResource(item.id) },
+                                    onMoreClick = { actionSheetItem = item },
+                                )
+                            }
+                            item(key = "course_paginated_footer") {
+                                PaginatedFooter(
+                                    isLoading = isLoadingMore,
+                                    error = paginationError,
+                                    hasMore = hasMore,
+                                    onRetry = onLoadMore,
+                                    endOfListText = "End of course files",
+                                )
+                            }
                         }
-                        item(key = "course_paginated_footer") {
-                            PaginatedFooter(
-                                isLoading = isLoadingMore,
-                                error = paginationError,
-                                hasMore = hasMore,
-                                onRetry = onLoadMore,
-                                endOfListText = "End of course files",
-                            )
-                        }
+                    }
+
+                    actionSheetItem?.let { item ->
+                        NoteKoiFileActionsSheet(
+                            title = item.title,
+                            subtitle = buildFileActionSubtitle(item),
+                            fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+                            isProtected = item.isProtected,
+                            actions = listOf(
+                                FileRowAction(
+                                    id = "open",
+                                    label = "Open resource",
+                                    icon = Icons.Outlined.Visibility,
+                                    onClick = { onOpenResource(item.id) },
+                                ),
+                                FileRowAction(
+                                    id = "details",
+                                    label = "Details & provenance",
+                                    icon = Icons.Outlined.Info,
+                                    onClick = { detailsItem = item },
+                                ),
+                            ),
+                            onDismiss = { actionSheetItem = null },
+                        )
                     }
 
                     detailsItem?.let { item ->
@@ -856,12 +927,15 @@ fun LibraryResourceItemCard(
     onClick: () -> Unit,
     currentCollegeId: String? = null,
     onDetailsClick: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = onDetailsClick,
 ) {
-    NoteKoiResourceCard(
+    NoteKoiFileRow(
         item = item,
         currentCollegeId = currentCollegeId,
-        onDetailsClick = onDetailsClick,
+        showStatusTag = false,
+        showAudienceTag = true,
         onClick = onClick,
+        onMoreClick = { onMoreClick?.invoke() },
     )
 }
 
@@ -940,7 +1014,7 @@ fun FilterBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1004,7 +1078,7 @@ fun FilterBottomSheet(
                         selected = state.selectedType == null,
                         onClick = { onSelectType(null) },
                         label = { Text("All") },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                     ResourceType.entries.forEach { type ->
@@ -1012,7 +1086,7 @@ fun FilterBottomSheet(
                             selected = state.selectedType == type,
                             onClick = { onSelectType(type) },
                             label = { Text(type.label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
@@ -1031,7 +1105,7 @@ fun FilterBottomSheet(
                             selected = state.sort == key,
                             onClick = { onSelectSort(key) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
@@ -1041,7 +1115,7 @@ fun FilterBottomSheet(
             // Student: Cross-college toggle
             if (state.roleMode == LibraryRoleMode.STUDENT) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1074,7 +1148,7 @@ fun FilterBottomSheet(
 
             Button(
                 onClick = onApply,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 50.dp),
@@ -1100,7 +1174,7 @@ fun ManageCategoriesBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1128,7 +1202,7 @@ fun ManageCategoriesBottomSheet(
                     onValueChange = { newCatName = it },
                     placeholder = { Text("New category (e.g., Final Prep)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 )
                 Button(
@@ -1137,7 +1211,7 @@ fun ManageCategoriesBottomSheet(
                         newCatName = ""
                     },
                     enabled = newCatName.isNotBlank() && !isActionLoading,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Add")
@@ -1150,7 +1224,7 @@ fun ManageCategoriesBottomSheet(
             ) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1184,7 +1258,7 @@ fun ManageCategoriesBottomSheet(
                     if (catId != null) {
                         var editName by remember(cat.name) { mutableStateOf(cat.name) }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1200,7 +1274,7 @@ fun ManageCategoriesBottomSheet(
                                         onRenameCategory(catId, it)
                                     },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
                                 )
@@ -1223,7 +1297,7 @@ fun ManageCategoriesBottomSheet(
 
             Button(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp),
             ) {
                 Text("Done")
@@ -1244,7 +1318,7 @@ fun TeacherCourseLinkerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1269,7 +1343,7 @@ fun TeacherCourseLinkerBottomSheet(
                 items(catalogCourses, key = { it.id }) { course ->
                     val isLinked = linkedCourses.any { it.id == course.id }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = if (isLinked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1296,7 +1370,7 @@ fun TeacherCourseLinkerBottomSheet(
                             Button(
                                 onClick = { onToggleLink(course) },
                                 enabled = !isActionLoading,
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 colors = if (isLinked) {
                                     ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
@@ -1316,7 +1390,7 @@ fun TeacherCourseLinkerBottomSheet(
 
             Button(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp),
             ) {
                 Text("Done")
