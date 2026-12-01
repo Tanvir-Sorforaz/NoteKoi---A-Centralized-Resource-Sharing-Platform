@@ -127,11 +127,9 @@ export const buildAudienceOr = (viewer: Viewer): Prisma.ResourceWhereInput[] => 
         );
       }
 
-      // A.3 row 2: COLLEGE is same-college by default; row 3: the opt-in toggle
-      // widens it to every college (read-only, never write access).
-      if (viewer.includeOtherColleges) {
-        branches.push(audienceBranch("COLLEGE"));
-      } else if (viewer.collegeId) {
+      // Strict college isolation: Students and CRs only see COLLEGE resources
+      // from their own college. Cross-college discovery occurs strictly on PLATFORM.
+      if (viewer.collegeId) {
         branches.push(audienceBranch("COLLEGE", { collegeId: viewer.collegeId }));
       }
       break;

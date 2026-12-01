@@ -32,9 +32,12 @@ model User {
   deletionDecisions   DeletionRequest[]      @relation("DeletionDecider")
   escalationsRaised   ModerationEscalation[] @relation("EscalationCreator")
   escalationsAssigned ModerationEscalation[] @relation("EscalationAssignee")
-  commentsAuthored    Comment[]              @relation("CommentAuthor")
-  notifications       Notification[]
-  categoriesCreated   Category[]        @relation("CategoryCreator")
+  commentsAuthored          Comment[]              @relation("CommentAuthor")
+  notifications             Notification[]
+  categoriesCreated         Category[]             @relation("CategoryCreator")
+  promotionRequestsMade     PromotionRequest[]     @relation("PromotionRequester")
+  promotionRequestsReceived PromotionRequest[]     @relation("PromotionTeacher")
+  pushTokens                DevicePushToken[]
 
   @@map("users")
 }

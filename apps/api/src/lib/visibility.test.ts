@@ -133,30 +133,38 @@ describe("A.3 row 2 — Student, same college", () => {
   it("PLATFORM: yes", () => expect(hasAudience(where, "PLATFORM")).toBe(true));
 });
 
-// ── Row 3 — Student, other college ────────────────────────────────────────────
+// ── Row 3 — Student, other college (strict isolation) ─────────────────────────
 describe("A.3 row 3 — Student, other college", () => {
   const optOut = buildVisibilityWhere(studentOtherCollege({ includeOtherColleges: false }));
   const optIn = buildVisibilityWhere(studentOtherCollege({ includeOtherColleges: true }));
 
   it("PRIVATE: no", () => expect(hasAudience(optOut, "PRIVATE")).toBe(false));
 
-  it("COLLEGE: no for the other colleges while the toggle is off", () => {
-    // Own college only: the branch is pinned, so College A's COLLEGE rows stay out.
+  it("COLLEGE: pinned to own college when toggle is off", () => {
     const branch = branchFor(optOut, "COLLEGE");
     expect(branch?.collegeId).toBe(COLLEGE_B);
   });
 
-  it("COLLEGE: yes for every college once the toggle is on", () => {
+  it("COLLEGE: stays pinned to own college even when includeOtherColleges is true", () => {
     const branch = branchFor(optIn, "COLLEGE");
     expect(branch).toBeDefined();
-    expect(branch?.collegeId).toBeUndefined();
+    expect(branch?.collegeId).toBe(COLLEGE_B);
   });
 
-  it("PERMITTED: yes when the viewer's own session holds a grant", () => {
+  it("COLLEGE: allows reading approved COLLEGE resources across different sessions in own college", () => {
+    const branch = branchFor(optIn, "COLLEGE");
+    expect(branch?.sessionId).toBeUndefined();
+    expect(branch?.departmentId).toBeUndefined();
+  });
+
+  it("PERMITTED: yes only when the viewer's own session holds a grant", () => {
     expect(branchFor(optOut, "PERMITTED")?.batchGrants?.some?.sessionId).toBe(CSE_2022);
   });
 
-  it("PLATFORM: yes", () => expect(hasAudience(optOut, "PLATFORM")).toBe(true));
+  it("PLATFORM: yes across all colleges", () => {
+    expect(hasAudience(optOut, "PLATFORM")).toBe(true);
+    expect(hasAudience(optIn, "PLATFORM")).toBe(true);
+  });
 });
 
 // ── Row 4 — Student, own upload ───────────────────────────────────────────────

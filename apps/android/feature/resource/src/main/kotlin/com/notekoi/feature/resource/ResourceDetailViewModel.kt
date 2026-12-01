@@ -19,6 +19,8 @@ import com.notekoi.core.database.DownloadedFileEntity
 import com.notekoi.core.database.ProtectedFileVault
 import com.notekoi.core.database.ReadingProgressDao
 import com.notekoi.core.database.ReadingProgressEntity
+import com.notekoi.core.model.CreatePromotionRequestBody
+import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.FolderItem
 import com.notekoi.core.model.ResourceDetail
 import com.notekoi.core.model.ResourceStatsResponse
@@ -62,12 +64,16 @@ data class ResourceDetailUiState(
     val offlineFile: DownloadedFileEntity? = null,
     val stats: ResourceStatsResponse? = null,
     val folders: List<FolderItem> = emptyList(),
+    val availableSessions: List<EntityRef> = emptyList(),
     val isOfflineSaved: Boolean = false,
     val isOutdatedOffline: Boolean = false,
     val isOwner: Boolean = false,
     val isTeacher: Boolean = false,
     val isCr: Boolean = false,
     val isAdmin: Boolean = false,
+    val canUsePersonalFolders: Boolean = false,
+    val isPromotionRequestSheetOpen: Boolean = false,
+    val isPromotionRequested: Boolean = false,
     val userEmail: String = "",
     val isLoading: Boolean = false,
     val isDownloading: Boolean = false,
@@ -108,7 +114,12 @@ class ResourceDetailViewModel @Inject constructor(
             val existingOffline = downloadedFileDao.getById(resourceId)
             val currentUser = (sessionManager.state.value as? SessionState.Authenticated)?.user
 
-            val foldersResult = if (currentUser != null) {
+            val isTeacherUser = currentUser?.type == UserType.TEACHER
+            val isPlatformAdminUser = currentUser?.type == UserType.PLATFORM_ADMIN ||
+                currentUser?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
+            val canFolders = isTeacherUser || isPlatformAdminUser
+
+            val foldersResult = if (canFolders) {
                 runCatching { api.listFolders().data }.getOrDefault(emptyList())
             } else {
                 emptyList()
@@ -117,7 +128,7 @@ class ResourceDetailViewModel @Inject constructor(
             runCatching { api.getResource(resourceId).data }
                 .onSuccess { detail ->
                     val isOwner = currentUser != null && currentUser.id == detail.uploader.id
-                    val isTeacher = currentUser?.type == UserType.TEACHER
+                    val isTeacher = isTeacherUser
                     val isCr = currentUser?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
                     val isAdmin = currentUser?.roles?.any {
                         it.role == UserRoleType.SUB_ADMIN || it.role == UserRoleType.PLATFORM_ADMIN
@@ -148,6 +159,7 @@ class ResourceDetailViewModel @Inject constructor(
                             isTeacher = isTeacher,
                             isCr = isCr,
                             isAdmin = isAdmin,
+                            canUsePersonalFolders = canFolders,
                             userEmail = currentUser?.email ?: "",
                         )
                     }
@@ -159,9 +171,50 @@ class ResourceDetailViewModel @Inject constructor(
                             isLoading = false,
                             offlineFile = existingOffline,
                             folders = foldersResult,
+                            canUsePersonalFolders = canFolders,
                             errorMessage = if (existingOffline != null) null else mapped.message,
                             isOfflineSaved = existingOffline != null,
                             userEmail = currentUser?.email ?: "",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun loadSessions() {
+        viewModelScope.launch {
+            val sessions = runCatching { api.listSessions().data }.getOrDefault(emptyList())
+            _uiState.update { it.copy(availableSessions = sessions) }
+        }
+    }
+
+    fun openPromotionRequestSheet(open: Boolean) {
+        _uiState.update { it.copy(isPromotionRequestSheetOpen = open) }
+    }
+
+    fun createPromotionRequest(note: String? = null) {
+        val detail = _uiState.value.detail ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isActionLoading = true, errorMessage = null) }
+            runCatching { api.createPromotionRequest(detail.id, CreatePromotionRequestBody(note)) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isActionLoading = false,
+                            isPromotionRequestSheetOpen = false,
+                            isPromotionRequested = true,
+                            statusMessage = "Platform share request submitted to instructor!",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val mapped = ApiErrorMapper.fromThrowable(err)
+                    val already = mapped.message.contains("already", ignoreCase = true)
+                    _uiState.update {
+                        it.copy(
+                            isActionLoading = false,
+                            isPromotionRequested = already,
+                            errorMessage = mapped.message,
                         )
                     }
                 }

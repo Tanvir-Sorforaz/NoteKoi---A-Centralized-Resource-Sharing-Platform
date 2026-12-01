@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.notekoi.core.auth.SessionManager
 import com.notekoi.core.auth.SessionState
 import com.notekoi.core.model.CategoryItem
+import com.notekoi.core.model.EntityRef
+import com.notekoi.core.model.PageMeta
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.ResourceType
 import com.notekoi.core.model.SemesterCourseItem
@@ -15,6 +17,8 @@ import com.notekoi.core.model.UserType
 import com.notekoi.core.network.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -31,15 +35,76 @@ enum class TeacherLibrarySubTab {
     PLATFORM,
 }
 
+enum class LibraryScope(val label: String) {
+    MY_SESSION("My Session"),
+    MY_COLLEGE("My College"),
+    PLATFORM("Platform"),
+}
+
+data class PaginatedMergeResult<T>(
+    val items: List<T>,
+    val page: Int,
+    val totalPages: Int,
+    val hasMore: Boolean,
+)
+
+fun <T> mergePaginatedPage(
+    existing: List<T>,
+    incoming: List<T>,
+    requestedPage: Int,
+    pageSize: Int,
+    meta: PageMeta?,
+    idSelector: (T) -> String,
+): PaginatedMergeResult<T> {
+    val merged = if (requestedPage <= 1) {
+        incoming.distinctBy(idSelector)
+    } else {
+        val seen = existing.mapTo(HashSet()) { idSelector(it) }
+        val appended = incoming.filter { seen.add(idSelector(it)) }
+        existing + appended
+    }
+    val resolvedPage = meta?.page ?: requestedPage
+    val resolvedTotalPages = meta?.totalPages ?: if (incoming.size >= pageSize) resolvedPage + 1 else resolvedPage
+    val hasMore = if (meta?.totalPages != null) {
+        resolvedPage < (meta.totalPages ?: resolvedPage)
+    } else {
+        incoming.size >= pageSize
+    }
+    return PaginatedMergeResult(
+        items = merged,
+        page = resolvedPage,
+        totalPages = resolvedTotalPages,
+        hasMore = hasMore,
+    )
+}
+
 data class LibraryUiState(
     val roleMode: LibraryRoleMode = LibraryRoleMode.STUDENT,
     val isCr: Boolean = false,
     val isPlatformAdmin: Boolean = false,
+    val userCollegeId: String? = null,
+    val userSessionId: String? = null,
+    val studentScope: LibraryScope = LibraryScope.MY_SESSION,
     val teacherSubTab: TeacherLibrarySubTab = TeacherLibrarySubTab.MY_COURSES,
     val keyword: String = "",
     val selectedType: ResourceType? = null,
     val sort: String = "newest",
+    val selectedCollege: EntityRef? = null,
+    val selectedDepartment: EntityRef? = null,
+    val selectedSessionFilter: EntityRef? = null,
+    val selectedCourseFilter: EntityRef? = null,
+    val colleges: List<EntityRef> = emptyList(),
+    val departments: List<EntityRef> = emptyList(),
+    val sessions: List<EntityRef> = emptyList(),
+    val filterCourses: List<EntityRef> = emptyList(),
+    val isLookupLoading: Boolean = false,
     val items: List<ResourceListItem> = emptyList(),
+    val page: Int = 1,
+    val totalPages: Int = 1,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val paginationError: String? = null,
+    val isRefreshing: Boolean = false,
     val semesters: List<SemesterItem> = emptyList(),
     val selectedSemesterNumber: Int = 1,
     val selectedSemesterDetail: SemesterDetailResponse? = null,
@@ -50,7 +115,6 @@ data class LibraryUiState(
     val isFilterSheetVisible: Boolean = false,
     val isManageCategoriesVisible: Boolean = false,
     val isTeacherCourseLinkerVisible: Boolean = false,
-    val includeOtherColleges: Boolean = false,
     val isLoading: Boolean = false,
     val isActionLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -71,13 +135,18 @@ class LibraryViewModel @Inject constructor(
 
     private val keywordQuery = MutableStateFlow("")
 
+    companion object {
+        const val PAGE_SIZE = 20
+    }
+
     init {
         sessionManager.state
             .onEach { sessionState ->
                 val user = (sessionState as? SessionState.Authenticated)?.user
                 val isCr = user?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
                 val isSubAdmin = user?.roles?.any { it.role == UserRoleType.SUB_ADMIN } == true
-                val isPlatformAdmin = user?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
+                val isPlatformAdmin = user?.type == UserType.PLATFORM_ADMIN ||
+                    user?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
 
                 val roleMode = when {
                     user == null -> LibraryRoleMode.GUEST
@@ -92,7 +161,8 @@ class LibraryViewModel @Inject constructor(
                         roleMode = roleMode,
                         isCr = isCr,
                         isPlatformAdmin = isPlatformAdmin,
-                        includeOtherColleges = user?.profile?.includeOtherColleges ?: false,
+                        userCollegeId = user?.profile?.college?.id,
+                        userSessionId = user?.profile?.session?.id,
                     )
                 }
 
@@ -107,12 +177,24 @@ class LibraryViewModel @Inject constructor(
             .distinctUntilChanged()
             .onEach {
                 val current = _uiState.value
-                if (current.selectedCourse != null) {
-                    loadCourseResources(current.selectedCourse, current.selectedCategory)
-                } else if (current.roleMode == LibraryRoleMode.TEACHER && current.teacherSubTab == TeacherLibrarySubTab.PLATFORM) {
-                    loadTeacherPlatform()
-                } else {
-                    loadResources()
+                when {
+                    current.selectedCourse != null -> {
+                        loadCourseResources(current.selectedCourse, current.selectedCategory, page = 1)
+                    }
+                    current.roleMode == LibraryRoleMode.TEACHER && current.teacherSubTab == TeacherLibrarySubTab.PLATFORM -> {
+                        loadTeacherPlatform(page = 1)
+                    }
+                    current.roleMode == LibraryRoleMode.STUDENT &&
+                        current.studentScope == LibraryScope.MY_SESSION &&
+                        current.selectedSemesterNumber != 0 &&
+                        current.keyword.isBlank() -> {
+                        if (current.selectedSemesterDetail == null) {
+                            loadSemesters()
+                        }
+                    }
+                    else -> {
+                        loadResources(page = 1)
+                    }
                 }
             }
             .launchIn(viewModelScope)
@@ -120,10 +202,15 @@ class LibraryViewModel @Inject constructor(
 
     private fun loadInitialData(roleMode: LibraryRoleMode) {
         when (roleMode) {
-            LibraryRoleMode.GUEST -> loadResources()
-            LibraryRoleMode.STUDENT -> loadSemesters()
+            LibraryRoleMode.GUEST, LibraryRoleMode.ADMIN -> loadResources(page = 1)
+            LibraryRoleMode.STUDENT -> {
+                if (_uiState.value.studentScope == LibraryScope.MY_SESSION) {
+                    loadSemesters()
+                } else {
+                    loadResources(page = 1)
+                }
+            }
             LibraryRoleMode.TEACHER -> loadTeacherCourses()
-            LibraryRoleMode.ADMIN -> loadResources()
         }
     }
 
@@ -132,66 +219,256 @@ class LibraryViewModel @Inject constructor(
         keywordQuery.value = value
     }
 
+    fun setStudentScope(scope: LibraryScope) {
+        if (_uiState.value.studentScope == scope && _uiState.value.selectedCourse == null) return
+        _uiState.update {
+            it.copy(
+                studentScope = scope,
+                selectedCourse = null,
+                selectedCategory = null,
+                selectedCollege = if (scope == LibraryScope.MY_COLLEGE) null else it.selectedCollege,
+                selectedDepartment = null,
+                selectedSessionFilter = null,
+                selectedCourseFilter = null,
+                items = emptyList(),
+                errorMessage = null,
+                paginationError = null,
+                page = 1,
+                totalPages = 1,
+                hasMore = false,
+            )
+        }
+        if (scope != LibraryScope.MY_SESSION) {
+            loadFilterLookups()
+        }
+        when (scope) {
+            LibraryScope.MY_SESSION -> {
+                val current = _uiState.value
+                if (current.selectedSemesterNumber == 0 || current.keyword.isNotBlank()) {
+                    loadResources(page = 1)
+                } else {
+                    loadSemesters()
+                }
+            }
+            LibraryScope.MY_COLLEGE, LibraryScope.PLATFORM -> loadResources(page = 1)
+        }
+    }
+
     fun setTeacherSubTab(tab: TeacherLibrarySubTab) {
-        _uiState.update { it.copy(teacherSubTab = tab, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                teacherSubTab = tab,
+                selectedCourse = null,
+                selectedCategory = null,
+                errorMessage = null,
+                paginationError = null,
+                page = 1,
+                hasMore = false,
+            )
+        }
         if (tab == TeacherLibrarySubTab.MY_COURSES) {
             loadTeacherCourses()
         } else {
-            loadTeacherPlatform()
+            loadTeacherPlatform(page = 1)
         }
     }
 
     fun selectSemester(number: Int) {
-        _uiState.update { it.copy(selectedSemesterNumber = number, selectedCourse = null, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                selectedSemesterNumber = number,
+                selectedCourse = null,
+                errorMessage = null,
+                paginationError = null,
+                page = 1,
+                hasMore = false,
+            )
+        }
         if (number == 0) {
-            loadResources()
+            loadResources(page = 1)
         } else {
             val sem = _uiState.value.semesters.find { it.number == number }
             if (sem != null) {
                 loadSemesterDetail(sem.id)
+            } else {
+                loadSemesters()
             }
         }
     }
 
     fun selectCourse(course: SemesterCourseItem?) {
-        _uiState.update { it.copy(selectedCourse = course, selectedCategory = null, items = emptyList()) }
+        _uiState.update {
+            it.copy(
+                selectedCourse = course,
+                selectedCategory = null,
+                items = emptyList(),
+                page = 1,
+                totalPages = 1,
+                hasMore = false,
+                paginationError = null,
+            )
+        }
         if (course != null) {
-            loadCourseResources(course, null)
+            loadCourseResources(course, null, page = 1)
         }
     }
 
     fun selectCategory(category: CategoryItem?) {
         val course = _uiState.value.selectedCourse ?: return
-        _uiState.update { it.copy(selectedCategory = category) }
-        loadCourseResources(course, category)
+        _uiState.update {
+            it.copy(
+                selectedCategory = category,
+                page = 1,
+                hasMore = false,
+                paginationError = null,
+            )
+        }
+        loadCourseResources(course, category, page = 1)
     }
 
     fun backToCourses() {
-        _uiState.update { it.copy(selectedCourse = null, selectedCategory = null, items = emptyList()) }
-        if (_uiState.value.selectedSemesterNumber == 0) {
-            loadResources()
+        _uiState.update {
+            it.copy(
+                selectedCourse = null,
+                selectedCategory = null,
+                items = emptyList(),
+                page = 1,
+                hasMore = false,
+                paginationError = null,
+            )
         }
-    }
-
-    fun toggleOtherColleges() {
-        val next = !_uiState.value.includeOtherColleges
-        viewModelScope.launch {
-            runCatching { api.updateStudentOtherColleges(UpdateStudentProfileRequest(next)).data }
-                .onSuccess { updated ->
-                    sessionManager.updateUser(updated)
-                    _uiState.update { it.copy(includeOtherColleges = next) }
-                    loadResources()
-                }
+        if (_uiState.value.selectedSemesterNumber == 0) {
+            loadResources(page = 1)
         }
     }
 
     fun setFilterSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(isFilterSheetVisible = visible) }
+        if (visible) {
+            loadFilterLookups()
+        }
+    }
+
+    private fun effectiveCollegeFilterId(state: LibraryUiState = _uiState.value): String? =
+        if (state.roleMode == LibraryRoleMode.STUDENT && state.studentScope == LibraryScope.MY_COLLEGE) {
+            state.userCollegeId
+        } else {
+            state.selectedCollege?.id
+        }
+
+    private fun loadFilterLookups() {
+        val snapshot = _uiState.value
+        val colId = effectiveCollegeFilterId(snapshot)
+        val deptId = snapshot.selectedDepartment?.id
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLookupLoading = true) }
+            coroutineScope {
+                val collegesDeferred = async { runCatching { api.listColleges().data }.getOrDefault(emptyList()) }
+                val deptsDeferred = async {
+                    runCatching {
+                        if (colId != null) api.listCollegeDepartments(colId).data else api.listDepartments().data
+                    }.getOrDefault(emptyList())
+                }
+                val sessionsDeferred = async {
+                    runCatching {
+                        api.listSessions(departmentId = deptId, status = "ACTIVE", pageSize = 100).data
+                    }.getOrDefault(emptyList())
+                }
+                val coursesDeferred = async {
+                    runCatching { api.listCourses(departmentId = deptId).data }.getOrDefault(emptyList())
+                }
+                _uiState.update {
+                    it.copy(
+                        isLookupLoading = false,
+                        colleges = collegesDeferred.await(),
+                        departments = deptsDeferred.await(),
+                        sessions = sessionsDeferred.await(),
+                        filterCourses = coursesDeferred.await(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectFilterCollege(college: EntityRef?) {
+        _uiState.update {
+            it.copy(
+                selectedCollege = college,
+                selectedDepartment = null,
+                selectedSessionFilter = null,
+                selectedCourseFilter = null,
+            )
+        }
+        viewModelScope.launch {
+            coroutineScope {
+                val deptsDeferred = async {
+                    runCatching {
+                        if (college != null) api.listCollegeDepartments(college.id).data else api.listDepartments().data
+                    }.getOrDefault(emptyList())
+                }
+                val sessionsDeferred = async {
+                    runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }.getOrDefault(emptyList())
+                }
+                val coursesDeferred = async {
+                    runCatching { api.listCourses().data }.getOrDefault(emptyList())
+                }
+                _uiState.update {
+                    it.copy(
+                        departments = deptsDeferred.await(),
+                        sessions = sessionsDeferred.await(),
+                        filterCourses = coursesDeferred.await(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectFilterDepartment(department: EntityRef?) {
+        _uiState.update {
+            it.copy(
+                selectedDepartment = department,
+                selectedSessionFilter = null,
+                selectedCourseFilter = null,
+            )
+        }
+        viewModelScope.launch {
+            coroutineScope {
+                val sessionsDeferred = async {
+                    runCatching {
+                        api.listSessions(departmentId = department?.id, status = "ACTIVE", pageSize = 100).data
+                    }.getOrDefault(emptyList())
+                }
+                val coursesDeferred = async {
+                    runCatching { api.listCourses(departmentId = department?.id).data }.getOrDefault(emptyList())
+                }
+                _uiState.update {
+                    it.copy(
+                        sessions = sessionsDeferred.await(),
+                        filterCourses = coursesDeferred.await(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectFilterSession(session: EntityRef?) {
+        _uiState.update { it.copy(selectedSessionFilter = session) }
+    }
+
+    fun selectFilterCourse(course: EntityRef?) {
+        _uiState.update { it.copy(selectedCourseFilter = course) }
     }
 
     fun setFilterType(type: ResourceType?) {
         _uiState.update { it.copy(selectedType = if (it.selectedType == type) null else type) }
-        loadResources()
+        if (!_uiState.value.isFilterSheetVisible) {
+            val current = _uiState.value
+            when {
+                current.selectedCourse != null -> loadCourseResources(current.selectedCourse, current.selectedCategory, page = 1)
+                current.roleMode == LibraryRoleMode.TEACHER && current.teacherSubTab == TeacherLibrarySubTab.PLATFORM -> loadTeacherPlatform(page = 1)
+                else -> loadResources(page = 1)
+            }
+        }
     }
 
     fun setFilterSort(sort: String) {
@@ -204,15 +481,31 @@ class LibraryViewModel @Inject constructor(
                 keyword = "",
                 selectedType = null,
                 sort = "newest",
+                selectedCollege = null,
+                selectedDepartment = null,
+                selectedSessionFilter = null,
+                selectedCourseFilter = null,
             )
         }
         keywordQuery.value = ""
-        loadResources()
+        loadFilterLookups()
+        val current = _uiState.value
+        when {
+            current.selectedCourse != null -> loadCourseResources(current.selectedCourse, current.selectedCategory, page = 1)
+            current.roleMode == LibraryRoleMode.TEACHER && current.teacherSubTab == TeacherLibrarySubTab.PLATFORM -> loadTeacherPlatform(page = 1)
+            current.roleMode == LibraryRoleMode.STUDENT && current.studentScope == LibraryScope.MY_SESSION && current.selectedSemesterNumber != 0 -> loadSemesters()
+            else -> loadResources(page = 1)
+        }
     }
 
     fun applyFilters() {
         _uiState.update { it.copy(isFilterSheetVisible = false) }
-        loadResources()
+        val current = _uiState.value
+        when {
+            current.selectedCourse != null -> loadCourseResources(current.selectedCourse, current.selectedCategory, page = 1)
+            current.roleMode == LibraryRoleMode.TEACHER && current.teacherSubTab == TeacherLibrarySubTab.PLATFORM -> loadTeacherPlatform(page = 1)
+            else -> loadResources(page = 1)
+        }
     }
 
     fun setManageCategoriesVisible(visible: Boolean) {
@@ -365,48 +658,162 @@ class LibraryViewModel @Inject constructor(
         _uiState.update { it.copy(actionMessage = null) }
     }
 
-    fun loadActiveMode() {
+    fun refreshActiveMode() {
+        loadActiveMode(isRefresh = true)
+    }
+
+    fun loadActiveMode(isRefresh: Boolean = false) {
         val current = _uiState.value
         if (current.selectedCourse != null) {
-            loadCourseResources(current.selectedCourse, current.selectedCategory)
+            loadCourseResources(current.selectedCourse, current.selectedCategory, page = 1, isRefresh = isRefresh)
             return
         }
         when (current.roleMode) {
-            LibraryRoleMode.GUEST, LibraryRoleMode.ADMIN -> loadResources()
+            LibraryRoleMode.GUEST, LibraryRoleMode.ADMIN -> loadResources(page = 1, isRefresh = isRefresh)
             LibraryRoleMode.STUDENT -> {
-                if (current.selectedSemesterNumber == 0) loadResources()
-                else loadSemesters()
+                if (current.studentScope != LibraryScope.MY_SESSION || current.selectedSemesterNumber == 0 || current.keyword.isNotEmpty()) {
+                    loadResources(page = 1, isRefresh = isRefresh)
+                } else {
+                    loadSemesters(isRefresh = isRefresh)
+                }
             }
             LibraryRoleMode.TEACHER -> {
-                if (current.teacherSubTab == TeacherLibrarySubTab.MY_COURSES) loadTeacherCourses()
-                else loadTeacherPlatform()
+                if (current.teacherSubTab == TeacherLibrarySubTab.MY_COURSES) loadTeacherCourses(isRefresh = isRefresh)
+                else loadTeacherPlatform(page = 1, isRefresh = isRefresh)
             }
         }
     }
 
-    fun loadResources() {
+    fun loadNextPage() {
         val snapshot = _uiState.value
+        if (snapshot.isLoading || snapshot.isLoadingMore || !snapshot.hasMore) return
+
+        val nextPage = snapshot.page + 1
+        when {
+            snapshot.selectedCourse != null -> {
+                loadCourseResources(snapshot.selectedCourse, snapshot.selectedCategory, page = nextPage)
+            }
+            snapshot.roleMode == LibraryRoleMode.TEACHER && snapshot.teacherSubTab == TeacherLibrarySubTab.PLATFORM -> {
+                loadTeacherPlatform(page = nextPage)
+            }
+            else -> {
+                loadResources(page = nextPage)
+            }
+        }
+    }
+
+    fun loadResources(page: Int = 1, isRefresh: Boolean = false) {
+        val snapshot = _uiState.value
+        val scopedCollegeId: String?
+        val scopedDepartmentId: String?
+        val scopedSessionId: String?
+        val scopedAudience: String?
+
+        when (snapshot.roleMode) {
+            LibraryRoleMode.STUDENT -> when (snapshot.studentScope) {
+                LibraryScope.MY_SESSION -> {
+                    scopedCollegeId = snapshot.userCollegeId
+                    scopedDepartmentId = snapshot.selectedDepartment?.id
+                    scopedSessionId = snapshot.userSessionId
+                    scopedAudience = null
+                }
+                LibraryScope.MY_COLLEGE -> {
+                    scopedCollegeId = snapshot.userCollegeId
+                    scopedDepartmentId = snapshot.selectedDepartment?.id
+                    scopedSessionId = snapshot.selectedSessionFilter?.id
+                    scopedAudience = null
+                }
+                LibraryScope.PLATFORM -> {
+                    scopedCollegeId = snapshot.selectedCollege?.id
+                    scopedDepartmentId = snapshot.selectedDepartment?.id
+                    scopedSessionId = snapshot.selectedSessionFilter?.id
+                    scopedAudience = "PLATFORM"
+                }
+            }
+            LibraryRoleMode.GUEST, LibraryRoleMode.ADMIN -> {
+                scopedCollegeId = snapshot.selectedCollege?.id
+                scopedDepartmentId = snapshot.selectedDepartment?.id
+                scopedSessionId = snapshot.selectedSessionFilter?.id
+                scopedAudience = "PLATFORM"
+            }
+            LibraryRoleMode.TEACHER -> {
+                scopedCollegeId = snapshot.selectedCollege?.id
+                scopedDepartmentId = snapshot.selectedDepartment?.id
+                scopedSessionId = snapshot.selectedSessionFilter?.id
+                scopedAudience = "PLATFORM"
+            }
+        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update {
+                when {
+                    isRefresh -> it.copy(isRefreshing = true, errorMessage = null, paginationError = null)
+                    page <= 1 -> it.copy(isLoading = true, errorMessage = null, paginationError = null)
+                    else -> it.copy(isLoadingMore = true, paginationError = null)
+                }
+            }
             runCatching {
                 api.listResources(
                     keyword = snapshot.keyword.trim().takeIf { it.isNotEmpty() },
+                    collegeId = scopedCollegeId,
+                    departmentId = scopedDepartmentId,
+                    sessionId = scopedSessionId,
+                    courseId = snapshot.selectedCourseFilter?.id,
                     resourceType = snapshot.selectedType?.name,
+                    audience = scopedAudience,
                     sort = snapshot.sort,
-                    page = 1,
-                    pageSize = 20,
-                ).data
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                )
             }
-                .onSuccess { list -> _uiState.update { it.copy(isLoading = false, items = list) } }
+                .onSuccess { envelope ->
+                    _uiState.update { state ->
+                        val merged = mergePaginatedPage(
+                            existing = state.items,
+                            incoming = envelope.data,
+                            requestedPage = page,
+                            pageSize = PAGE_SIZE,
+                            meta = envelope.meta,
+                            idSelector = { it.id },
+                        )
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            items = merged.items,
+                            page = merged.page,
+                            totalPages = merged.totalPages,
+                            hasMore = merged.hasMore,
+                            paginationError = null,
+                        )
+                    }
+                }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+                    val message = ApiErrorMapper.fromThrowable(err).message
+                    _uiState.update { state ->
+                        if (page <= 1) {
+                            state.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                errorMessage = message,
+                            )
+                        } else {
+                            state.copy(
+                                isLoadingMore = false,
+                                paginationError = message,
+                            )
+                        }
+                    }
                 }
         }
     }
 
-    private fun loadSemesters() {
+    private fun loadSemesters(isRefresh: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update {
+                if (isRefresh) it.copy(isRefreshing = true, errorMessage = null)
+                else it.copy(isLoading = true, errorMessage = null)
+            }
             runCatching { api.listSemesters().data }
                 .onSuccess { list ->
                     _uiState.update { it.copy(semesters = list) }
@@ -414,80 +821,193 @@ class LibraryViewModel @Inject constructor(
                     val semToLoad = list.find { it.number == currentNum } ?: list.firstOrNull()
                     if (semToLoad != null) {
                         _uiState.update { it.copy(selectedSemesterNumber = semToLoad.number) }
-                        loadSemesterDetail(semToLoad.id)
+                        loadSemesterDetail(semToLoad.id, isRefresh = isRefresh)
                     } else {
-                        _uiState.update { it.copy(isLoading = false) }
+                        _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
                 }
         }
     }
 
-    private fun loadSemesterDetail(semesterId: String) {
+    private fun loadSemesterDetail(semesterId: String, isRefresh: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update {
+                if (isRefresh) it.copy(isRefreshing = true, errorMessage = null)
+                else it.copy(isLoading = true, errorMessage = null)
+            }
             runCatching { api.getSemesterDetail(semesterId).data }
                 .onSuccess { detail ->
                     _uiState.update {
-                        it.copy(isLoading = false, selectedSemesterDetail = detail, selectedCourse = null)
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            selectedSemesterDetail = detail,
+                            selectedCourse = null,
+                        )
                     }
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message)
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
                     }
                 }
         }
     }
 
-    private fun loadCourseResources(course: SemesterCourseItem, category: CategoryItem?) {
+    private fun loadCourseResources(
+        course: SemesterCourseItem,
+        category: CategoryItem?,
+        page: Int = 1,
+        isRefresh: Boolean = false,
+    ) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update {
+                when {
+                    isRefresh -> it.copy(isRefreshing = true, errorMessage = null, paginationError = null)
+                    page <= 1 -> it.copy(isLoading = true, errorMessage = null, paginationError = null)
+                    else -> it.copy(isLoadingMore = true, paginationError = null)
+                }
+            }
             runCatching {
                 api.listResources(
                     semesterCourseId = course.id,
                     categoryId = if (category?.isSystem == false) category.id else null,
                     keyword = _uiState.value.keyword.trim().takeIf { it.isNotEmpty() },
-                    pageSize = 30,
-                ).data
+                    resourceType = _uiState.value.selectedType?.name,
+                    sort = _uiState.value.sort,
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                )
             }
-                .onSuccess { list ->
-                    val filtered = if (category != null && category.id == null && category.isSystem) {
-                        list.filter { it.uploaderType == UploaderType.TEACHER }
+                .onSuccess { envelope ->
+                    val filteredIncoming = if (category != null && category.id == null && category.isSystem) {
+                        envelope.data.filter { it.uploaderType == UploaderType.TEACHER }
                     } else {
-                        list
+                        envelope.data
                     }
-                    _uiState.update { it.copy(isLoading = false, items = filtered) }
+                    _uiState.update { state ->
+                        val merged = mergePaginatedPage(
+                            existing = state.items,
+                            incoming = filteredIncoming,
+                            requestedPage = page,
+                            pageSize = PAGE_SIZE,
+                            meta = envelope.meta,
+                            idSelector = { it.id },
+                        )
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            items = merged.items,
+                            page = merged.page,
+                            totalPages = merged.totalPages,
+                            hasMore = merged.hasMore,
+                            paginationError = null,
+                        )
+                    }
                 }
+                .onFailure { err ->
+                    val message = ApiErrorMapper.fromThrowable(err).message
+                    _uiState.update { state ->
+                        if (page <= 1) {
+                            state.copy(isLoading = false, isRefreshing = false, errorMessage = message)
+                        } else {
+                            state.copy(isLoadingMore = false, paginationError = message)
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun loadTeacherCourses(isRefresh: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update {
+                if (isRefresh) it.copy(isRefreshing = true, errorMessage = null)
+                else it.copy(isLoading = true, errorMessage = null)
+            }
+            runCatching { api.listTeacherCourses().data }
+                .onSuccess { list -> _uiState.update { it.copy(isLoading = false, isRefreshing = false, teacherCourses = list) } }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message)
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
                     }
                 }
         }
     }
 
-    private fun loadTeacherCourses() {
+    private fun loadTeacherPlatform(page: Int = 1, isRefresh: Boolean = false) {
+        val snapshot = _uiState.value
+        val keyword = snapshot.keyword.trim().takeIf { it.isNotEmpty() }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { api.listTeacherCourses().data }
-                .onSuccess { list -> _uiState.update { it.copy(isLoading = false, teacherCourses = list) } }
-                .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+            _uiState.update {
+                when {
+                    isRefresh -> it.copy(isRefreshing = true, errorMessage = null, paginationError = null)
+                    page <= 1 -> it.copy(isLoading = true, errorMessage = null, paginationError = null)
+                    else -> it.copy(isLoadingMore = true, paginationError = null)
                 }
-        }
-    }
-
-    private fun loadTeacherPlatform() {
-        val keyword = _uiState.value.keyword.trim().takeIf { it.isNotEmpty() }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { api.listTeacherPlatformResources(keyword = keyword).data }
-                .onSuccess { list -> _uiState.update { it.copy(isLoading = false, items = list) } }
+            }
+            runCatching {
+                api.listResources(
+                    keyword = keyword,
+                    collegeId = snapshot.selectedCollege?.id,
+                    departmentId = snapshot.selectedDepartment?.id,
+                    sessionId = snapshot.selectedSessionFilter?.id,
+                    courseId = snapshot.selectedCourseFilter?.id,
+                    resourceType = snapshot.selectedType?.name,
+                    audience = "PLATFORM",
+                    sort = snapshot.sort,
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                )
+            }
+                .onSuccess { envelope ->
+                    _uiState.update { state ->
+                        val merged = mergePaginatedPage(
+                            existing = state.items,
+                            incoming = envelope.data,
+                            requestedPage = page,
+                            pageSize = PAGE_SIZE,
+                            meta = envelope.meta,
+                            idSelector = { it.id },
+                        )
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            items = merged.items,
+                            page = merged.page,
+                            totalPages = merged.totalPages,
+                            hasMore = merged.hasMore,
+                            paginationError = null,
+                        )
+                    }
+                }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+                    val message = ApiErrorMapper.fromThrowable(err).message
+                    _uiState.update { state ->
+                        if (page <= 1) {
+                            state.copy(isLoading = false, isRefreshing = false, errorMessage = message)
+                        } else {
+                            state.copy(isLoadingMore = false, paginationError = message)
+                        }
+                    }
                 }
         }
     }

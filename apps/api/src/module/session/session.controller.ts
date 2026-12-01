@@ -7,9 +7,13 @@ import type { CreateSessionInput, SessionListQueryInput, UpdateSessionInput } fr
 /** GET /api/v1/sessions */
 export const listSessions: RequestHandler = async (req, res) => {
   const { query } = getValidated<unknown, SessionListQueryInput>(res);
-  const sessions = await sessionService.listSessions(query, req.auth);
+  const result = await sessionService.listSessions(query, req.auth);
 
-  sendResponse(res, { message: "Sessions", data: sessions, meta: { total: sessions.length } });
+  if (Array.isArray(result)) {
+    sendResponse(res, { message: "Sessions", data: result, meta: { total: result.length } });
+  } else {
+    sendResponse(res, { message: "Sessions", data: result.items, meta: result.meta });
+  }
 };
 
 /** GET /api/v1/sessions/:id */

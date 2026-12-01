@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const verificationStatus = z.enum(["PENDING_VERIFICATION", "ACTIVE", "REJECTED"]);
 
+export const pushTokenSchema = z.object({
+  token: z.string().min(1, "Push token is required"),
+  platform: z.enum(["ANDROID", "WEB"]).default("ANDROID"),
+});
+
+export const deletePushTokenSchema = z.object({
+  token: z.string().min(1, "Push token is required"),
+});
+
 /** `PATCH /users/me` (S2-B5). Email changes are out of scope for v1. */
 export const updateMeSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(120, "Name is too long"),

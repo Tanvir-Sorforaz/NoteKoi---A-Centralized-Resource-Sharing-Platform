@@ -13,6 +13,9 @@ export const sessionListQuerySchema = z.object({
   departmentId: z.uuid("Select a valid department").optional(),
   status: z.enum(["active", "all"]).default("active"),
   search: z.string().trim().min(1).max(120).optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  page: z.coerce.number().int().positive().optional(),
+  pageSize: z.coerce.number().int().positive().max(100).optional(),
 });
 
 export const createSessionSchema = z

@@ -136,10 +136,14 @@ fun InboxScreen(
                 when (notification.type) {
                     NotificationType.RESOURCE_APPROVED,
                     NotificationType.RESOURCE_REJECTED,
-                    NotificationType.RESOURCE_DELETED -> onOpenMySpace()
+                    NotificationType.RESOURCE_DELETED,
+                    NotificationType.RESOURCE_UPDATED -> onOpenMySpace()
                     NotificationType.DELETION_APPROVED,
                     NotificationType.DELETION_DENIED -> onOpenReview()
-                    NotificationType.RESOURCE_SHARED -> onOpenMySpace()
+                    NotificationType.RESOURCE_SHARED,
+                    NotificationType.PROMOTION_REQUESTED,
+                    NotificationType.PROMOTION_APPROVED,
+                    NotificationType.PROMOTION_DISMISSED -> onOpenMySpace()
                 }
             }
         },
@@ -175,7 +179,7 @@ fun InboxContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(6.dp),
                 color = if (state.unreadCount > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Text(
@@ -273,11 +277,31 @@ private fun NotificationCard(
             MaterialTheme.colorScheme.primary,
             MaterialTheme.colorScheme.primaryContainer,
         )
+        NotificationType.RESOURCE_UPDATED -> Triple(
+            Icons.Outlined.Update,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.primaryContainer,
+        )
+        NotificationType.PROMOTION_REQUESTED -> Triple(
+            Icons.Outlined.Upgrade,
+            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.secondaryContainer,
+        )
+        NotificationType.PROMOTION_APPROVED -> Triple(
+            Icons.Outlined.Verified,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.primaryContainer,
+        )
+        NotificationType.PROMOTION_DISMISSED -> Triple(
+            Icons.Outlined.Block,
+            MaterialTheme.colorScheme.error,
+            MaterialTheme.colorScheme.errorContainer,
+        )
     }
 
     Surface(
         color = if (isUnread) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
             if (isUnread) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant,

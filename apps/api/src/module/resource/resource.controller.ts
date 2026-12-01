@@ -156,6 +156,16 @@ export const promoteResource: RequestHandler = async (req, res) => {
   sendResponse(res, { message: "Resource promoted to PLATFORM", data: resource });
 };
 
+/** POST /api/v1/resources/promote/bulk — bulk promote student resources to PLATFORM (CR). */
+export const bulkPromoteResources: RequestHandler = async (req, res) => {
+  const { resourceIds } = req.body;
+  const result = await resourceService.bulkPromoteStudentResources(requireAuth(req), resourceIds);
+  sendResponse(res, {
+    message: `${result.promotedCount} resources promoted to PLATFORM`,
+    data: result,
+  });
+};
+
 /** PATCH /api/v1/resources/:id/visibility — change an approved resource's audience. */
 export const changeResourceVisibility: RequestHandler = async (req, res) => {
   const { params, body } = getValidated<ChangeResourceVisibilityInput, never, ResourceIdParams>(res);

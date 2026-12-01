@@ -9,6 +9,10 @@ export const resourceIdParamsSchema = z.object({
   id: z.uuid("Select a valid resource"),
 });
 
+export const bulkPromoteSchema = z.object({
+  resourceIds: z.array(z.string().uuid("Invalid resource ID")).min(1, "Provide at least 1 resource ID").max(50, "At most 50 resources can be promoted at once"),
+});
+
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
@@ -175,6 +179,8 @@ export const listResourcesQuerySchema = z.object({
   categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
   departmentId: z.preprocess(emptyToUndefined, z.uuid("Select a valid department").optional()),
   collegeId: z.preprocess(emptyToUndefined, z.uuid("Select a valid college").optional()),
+  sessionId: z.preprocess(emptyToUndefined, z.uuid("Select a valid session").optional()),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES, "Select a resource type").optional()),
   keyword: z.preprocess(
     emptyToUndefined,
@@ -211,7 +217,12 @@ export const listOwnResourcesQuerySchema = listResourcesQuerySchema.extend({
     emptyToUndefined,
     z.enum(["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "DELETED"]).optional(),
   ),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   folderId: z.preprocess(emptyToUndefined, z.uuid("Select a valid folder").optional()),
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1, "Type something to search").max(100, "The search text is too long").optional(),
+  ),
 });
 
 export const downloadResourceQuerySchema = z.object({

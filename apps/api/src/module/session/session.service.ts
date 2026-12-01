@@ -12,7 +12,7 @@ const sessionSelect = {
   isActive: true,
   createdAt: true,
   departmentId: true,
-  department: { select: { name: true } },
+  department: { select: { id: true, name: true } },
   _count: { select: { studentProfiles: true } },
 } as const;
 
@@ -24,7 +24,7 @@ interface SessionRow {
   isActive: boolean;
   createdAt: Date;
   departmentId: string;
-  department: { name: string };
+  department: { id: string; name: string };
   _count: { studentProfiles: number };
 }
 
@@ -39,6 +39,7 @@ const toView = (row: SessionRow): SessionView => ({
   createdAt: row.createdAt.toISOString(),
   departmentId: row.departmentId,
   departmentName: row.department.name,
+  department: { id: row.department.id, name: row.department.name },
   studentCount: row._count.studentProfiles,
 });
 
@@ -56,17 +57,41 @@ const assertOrder = (startDate: Date | null, endDate: Date | null): void => {
  * S2-B3 — `GET /sessions`.
  * Public callers see active sessions; `?status=all` is Platform Admin only.
  */
-export const listSessions = async (query: SessionListQuery, auth?: AuthUser): Promise<SessionView[]> => {
+export const listSessions = async (query: SessionListQuery, auth?: AuthUser): Promise<any> => {
   if (query.status === "all" && !(auth && isPlatformAdmin(auth.roles))) {
     throw AppError.forbidden("Only a Platform Admin can include deactivated sessions", "FORBIDDEN_ROLE");
   }
 
+  const where = {
+    ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+    ...(query.status === "active" ? { isActive: true } : {}),
+    ...(query.search ? { name: { contains: query.search, mode: "insensitive" as const } } : {}),
+  };
+
+  const page = query.page;
+  const pageSize = query.pageSize || 50;
+
+  if (page) {
+    const skip = (page - 1) * pageSize;
+    const [sessions, total] = await Promise.all([
+      prisma.session.findMany({
+        where,
+        skip,
+        take: pageSize,
+        orderBy: [{ startDate: "desc" }, { name: "asc" }],
+        select: sessionSelect,
+      }),
+      prisma.session.count({ where }),
+    ]);
+
+    return {
+      items: sessions.map(toView),
+      meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    };
+  }
+
   const sessions = await prisma.session.findMany({
-    where: {
-      ...(query.departmentId ? { departmentId: query.departmentId } : {}),
-      ...(query.status === "active" ? { isActive: true } : {}),
-      ...(query.search ? { name: { contains: query.search, mode: "insensitive" as const } } : {}),
-    },
+    where,
     orderBy: [{ startDate: "desc" }, { name: "asc" }],
     select: sessionSelect,
   });

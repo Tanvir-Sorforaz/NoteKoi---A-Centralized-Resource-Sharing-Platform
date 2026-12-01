@@ -2,6 +2,7 @@ package com.notekoi.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.notekoi.core.auth.SessionState
 import com.notekoi.core.model.*
@@ -74,12 +75,13 @@ class NoteKoiAppShellTest {
 
         composeRule.onNodeWithText("Offline").assertIsDisplayed()
         composeRule.onNodeWithText("My Space").assertIsDisplayed()
-        composeRule.onNodeWithText("Inbox").assertIsDisplayed()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
         composeRule.onNodeWithText("Upload").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Open authority menu").assertDoesNotExist()
     }
 
     @Test
-    fun crSession_showsReviewTabAndUploadFabWhenOnline() {
+    fun crSession_showsAuthorityMenuButtonAndUploadFabWhenOnline() {
         val crRole = PublicRole(
             id = "role-1",
             role = UserRoleType.CR,
@@ -99,12 +101,13 @@ class NoteKoiAppShellTest {
             }
         }
 
-        composeRule.onNodeWithText("Review").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open authority menu").assertIsDisplayed()
         composeRule.onNodeWithText("Upload").assertIsDisplayed()
+        composeRule.onNodeWithText("Manage").assertDoesNotExist()
     }
 
     @Test
-    fun platformAdminSession_showsAdminTab() {
+    fun platformAdminSession_showsAuthorityMenuButtonAndFourTabs() {
         composeRule.setContent {
             NoteKoiTheme {
                 NoteKoiAppShell(
@@ -119,7 +122,9 @@ class NoteKoiAppShellTest {
             }
         }
 
-        composeRule.onNodeWithText("Admin").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open authority menu").assertIsDisplayed()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
+        composeRule.onNodeWithText("Manage").assertDoesNotExist()
     }
 
     @Test

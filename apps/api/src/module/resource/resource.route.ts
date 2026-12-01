@@ -10,6 +10,7 @@ import {
   browseCoursesQuerySchema,
   browseFilesQuerySchema,
   browseSemestersQuerySchema,
+  bulkPromoteSchema,
   changeResourceVisibilitySchema,
   completeUploadSchema,
   downloadResourceQuerySchema,
@@ -79,6 +80,13 @@ resourceRouter.post(
   checkAuth,
   validateRequest({ params: resourceIdParamsSchema }),
   controller.promoteResource,
+);
+
+resourceRouter.post(
+  "/promote/bulk",
+  checkAuth,
+  validateRequest({ body: bulkPromoteSchema }),
+  controller.bulkPromoteResources,
 );
 
 resourceRouter.patch(

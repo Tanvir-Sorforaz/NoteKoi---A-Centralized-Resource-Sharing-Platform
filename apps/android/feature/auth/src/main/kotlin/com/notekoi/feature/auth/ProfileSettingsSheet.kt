@@ -36,7 +36,6 @@ fun ProfileSettingsBottomSheet(
     user: MeResponse,
     savedFiles: List<DownloadedFileEntity> = emptyList(),
     onUpdateDisplayName: (String) -> Unit,
-    onToggleCrossCollege: (Boolean) -> Unit,
     onClearPreviewCache: () -> Unit,
     onSignOutClick: () -> Unit,
     onDismiss: () -> Unit,
@@ -44,13 +43,13 @@ fun ProfileSettingsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         ProfileSettingsContent(
             user = user,
             savedFiles = savedFiles,
             onUpdateDisplayName = onUpdateDisplayName,
-            onToggleCrossCollege = onToggleCrossCollege,
             onClearPreviewCache = onClearPreviewCache,
             onSignOutClick = onSignOutClick,
             modifier = Modifier.padding(bottom = 32.dp),
@@ -67,7 +66,6 @@ fun ProfileSettingsContent(
     user: MeResponse,
     savedFiles: List<DownloadedFileEntity>,
     onUpdateDisplayName: (String) -> Unit,
-    onToggleCrossCollege: (Boolean) -> Unit,
     onClearPreviewCache: () -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -75,10 +73,6 @@ fun ProfileSettingsContent(
     var editedName by remember(user.name) { mutableStateOf(user.name) }
     var isSavingName by remember { mutableStateOf(false) }
     var cacheClearedMessage by remember { mutableStateOf<String?>(null) }
-
-    val isStudentOrCr = user.profile?.kind == "student"
-    val currentCrossCollege = user.profile?.includeOtherColleges == true
-    var crossCollegeOptIn by remember(currentCrossCollege) { mutableStateOf(currentCrossCollege) }
 
     val standardFiles = remember(savedFiles) { savedFiles.filter { !it.isProtected } }
     val protectedFiles = remember(savedFiles) { savedFiles.filter { it.isProtected } }
@@ -111,9 +105,9 @@ fun ProfileSettingsContent(
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
         )
 
-        // Profile Header Card (20dp rounded, 1dp border)
+        // Profile Header Card (12dp rounded, 1dp border)
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -165,7 +159,7 @@ fun ProfileSettingsContent(
                         modifier = Modifier.padding(top = 2.dp),
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             Text(
@@ -196,7 +190,7 @@ fun ProfileSettingsContent(
 
         // Editable Display Name Field
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -219,7 +213,7 @@ fun ProfileSettingsContent(
                         value = editedName,
                         onValueChange = { editedName = it },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                     )
                     Button(
@@ -230,7 +224,7 @@ fun ProfileSettingsContent(
                             }
                         },
                         enabled = editedName.isNotBlank() && editedName.trim() != user.name,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                         Text("Save")
@@ -239,52 +233,9 @@ fun ProfileSettingsContent(
             }
         }
 
-        // Student Cross-College Opt-In
-        if (isStudentOrCr) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Include resources from other colleges",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = "Enables read-only access to approved study materials and notes from other colleges.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp,
-                        )
-                    }
-
-                    Switch(
-                        checked = crossCollegeOptIn,
-                        onCheckedChange = { checked ->
-                            crossCollegeOptIn = checked
-                            onToggleCrossCollege(checked)
-                        },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    )
-                }
-            }
-        }
-
         // Local Offline Storage Card
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -314,7 +265,7 @@ fun ProfileSettingsContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
                     val standardRatio = if (totalBytes > 0) (standardBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -364,7 +315,7 @@ fun ProfileSettingsContent(
                         onClearPreviewCache()
                         cacheClearedMessage = "Temporary preview cache cleared"
                     },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -385,7 +336,7 @@ fun ProfileSettingsContent(
         // Sign Out Button (Error-tinted, 50dp height)
         Button(
             onClick = onSignOutClick,
-            shape = RoundedCornerShape(999.dp),
+            shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -443,7 +394,7 @@ fun SignOutConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmSignOut,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError,
@@ -500,7 +451,7 @@ fun SessionRevokedDialog(
                     color = MaterialTheme.colorScheme.error,
                 )
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Text(
@@ -535,7 +486,7 @@ fun SessionRevokedDialog(
         confirmButton = {
             Button(
                 onClick = onSignInAgain,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -553,7 +504,7 @@ fun SessionRevokedDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onOpenSavedOffline,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -622,7 +573,6 @@ private fun ProfileSettingsStudentLightPreview() {
                 user = previewUser,
                 savedFiles = previewSavedFiles,
                 onUpdateDisplayName = {},
-                onToggleCrossCollege = {},
                 onClearPreviewCache = {},
                 onSignOutClick = {},
             )
