@@ -179,7 +179,7 @@ fun InboxContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(6.dp),
                 color = if (state.unreadCount > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Text(
@@ -301,7 +301,7 @@ private fun NotificationCard(
 
     Surface(
         color = if (isUnread) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
             if (isUnread) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant,

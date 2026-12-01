@@ -28,9 +28,14 @@ import com.notekoi.core.network.CourseAdminItem
 import com.notekoi.core.network.DepartmentAdminItem
 import com.notekoi.core.network.SemesterItem
 import com.notekoi.core.network.SessionAdminItem
+import com.notekoi.core.ui.components.CompactRowTagSpec
+import com.notekoi.core.ui.components.FileRowAction
+import com.notekoi.core.ui.components.FileRowTagTone
+import com.notekoi.core.ui.components.NoteKoiCompactListRow
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiRowActionsSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.PaginatedFooter
 import com.notekoi.core.ui.components.PickerGroup
@@ -60,13 +65,13 @@ fun AdminHealthScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "health_status_card") {
                 Card(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     colors = CardDefaults.cardColors(
                         containerColor = if (state.isHealthOk) {
@@ -119,7 +124,7 @@ fun AdminHealthScreen(
                             OutlinedButton(
                                 onClick = onRefresh,
                                 enabled = !state.isHealthRefreshing,
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -285,7 +290,7 @@ private fun AdminSummaryJumpCard(
         )
         OutlinedButton(
             onClick = onClick,
-            shape = RoundedCornerShape(999.dp),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp),
@@ -351,6 +356,47 @@ fun AdminCollegesScreen(
     var showCreateSheet by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<CollegeAdminItem?>(null) }
     var deleteTarget by remember { mutableStateOf<CollegeAdminItem?>(null) }
+    var actionTarget by remember { mutableStateOf<CollegeAdminItem?>(null) }
+
+    actionTarget?.let { college ->
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "departments",
+                    label = "Manage Departments",
+                    icon = Icons.Outlined.Apartment,
+                    onClick = { onOpenDepartments(college) },
+                ),
+            )
+            add(
+                FileRowAction(
+                    id = "edit",
+                    label = "Edit College",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { editTarget = college },
+                ),
+            )
+            if (college.isActive) {
+                add(
+                    FileRowAction(
+                        id = "delete",
+                        label = "Deactivate College",
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { deleteTarget = college },
+                    ),
+                )
+            }
+        }
+        NoteKoiRowActionsSheet(
+            title = college.name,
+            subtitle = "${college.departmentCount} adopted depts · ${college.studentCount} students",
+            leadingBadge = college.name.trim().take(2).uppercase().ifBlank { "CL" },
+            badgeTone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showCreateSheet) {
         CollegeFormSheet(
@@ -418,14 +464,14 @@ fun AdminCollegesScreen(
                             selected = state.collegeStatusFilter == key,
                             onClick = { onSelectStatus(key) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
                 Button(
                     onClick = { showCreateSheet = true },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -452,75 +498,24 @@ fun AdminCollegesScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.visibleColleges, key = { it.id }) { college ->
-                                AdminCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = college.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        )
-                                        AdminPillBadge(
-                                            text = if (college.isActive) "Active" else "Inactive",
-                                            containerColor = if (college.isActive) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.errorContainer
-                                            },
-                                            contentColor = if (college.isActive) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onErrorContainer
-                                            },
-                                        )
-                                    }
-
-                                    Text(
-                                        text = "${college.departmentCount} adopted depts · ${college.studentCount} students",
-                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { onOpenDepartments(college) },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1.2f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Departments")
-                                        }
-                                        OutlinedButton(
-                                            onClick = { editTarget = college },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(0.8f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Edit")
-                                        }
-                                        if (college.isActive) {
-                                            TextButton(
-                                                onClick = { deleteTarget = college },
-                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                            ) {
-                                                Text("Delete", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-                                }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = college.name.trim().take(2).uppercase().ifBlank { "CL" },
+                                    badgeTone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                    title = college.name,
+                                    subtitle = "${college.departmentCount} adopted depts · ${college.studentCount} students",
+                                    tags = listOf(
+                                        CompactRowTagSpec(
+                                            label = if (college.isActive) "Active" else "Inactive",
+                                            tone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                        ),
+                                    ),
+                                    onClick = { onOpenDepartments(college) },
+                                    onMoreClick = { actionTarget = college },
+                                )
                             }
 
                             item(key = "colleges_footer") {
@@ -559,7 +554,7 @@ private fun CollegeFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -579,7 +574,7 @@ private fun CollegeFormSheet(
                 label = { Text("College name") },
                 placeholder = { Text("e.g. Dhaka Engineering College") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (initialCollege != null) {
@@ -598,7 +593,7 @@ private fun CollegeFormSheet(
             Button(
                 onClick = { onSave(name, isActive) },
                 enabled = !isMutating && name.trim().length >= 2,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -642,7 +637,7 @@ fun ManageCollegeDepartmentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxHeight(0.88f),
     ) {
@@ -681,7 +676,7 @@ fun ManageCollegeDepartmentsSheet(
             Button(
                 onClick = { showAdoptPicker = true },
                 enabled = !state.isLoading && !state.isMutating && state.availableDepartments.isNotEmpty(),
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -697,7 +692,7 @@ fun ManageCollegeDepartmentsSheet(
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -717,7 +712,7 @@ fun ManageCollegeDepartmentsSheet(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 28.dp),
+                        contentPadding = PaddingValues(bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f),
                     ) {
@@ -745,7 +740,7 @@ fun ManageCollegeDepartmentsSheet(
                                     OutlinedButton(
                                         onClick = { onRemoveDepartment(dept.id) },
                                         enabled = !state.isMutating,
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Remove", color = MaterialTheme.colorScheme.error)
@@ -778,6 +773,39 @@ fun AdminDepartmentsScreen(
     var showCreateSheet by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<DepartmentAdminItem?>(null) }
     var deleteTarget by remember { mutableStateOf<DepartmentAdminItem?>(null) }
+    var actionTarget by remember { mutableStateOf<DepartmentAdminItem?>(null) }
+
+    actionTarget?.let { dept ->
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "edit",
+                    label = "Edit Department",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { editTarget = dept },
+                ),
+            )
+            if (dept.isActive) {
+                add(
+                    FileRowAction(
+                        id = "delete",
+                        label = "Deactivate Department",
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { deleteTarget = dept },
+                    ),
+                )
+            }
+        }
+        NoteKoiRowActionsSheet(
+            title = dept.name,
+            subtitle = "${dept.collegeCount} colleges · ${dept.sessionCount} sessions · ${dept.courseCount} courses",
+            leadingBadge = dept.name.trim().take(2).uppercase().ifBlank { "DP" },
+            badgeTone = if (dept.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showCreateSheet) {
         DepartmentFormSheet(
@@ -831,14 +859,14 @@ fun AdminDepartmentsScreen(
                             selected = state.departmentStatusFilter == key,
                             onClick = { onSelectStatus(key) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
                 Button(
                     onClick = { showCreateSheet = true },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -865,69 +893,24 @@ fun AdminDepartmentsScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.visibleDepartments, key = { it.id }) { dept ->
-                                AdminCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = dept.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        )
-                                        AdminPillBadge(
-                                            text = if (dept.isActive) "Active" else "Inactive",
-                                            containerColor = if (dept.isActive) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.errorContainer
-                                            },
-                                            contentColor = if (dept.isActive) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onErrorContainer
-                                            },
-                                        )
-                                    }
-
-                                    Text(
-                                        text = "${dept.collegeCount} colleges · ${dept.sessionCount} sessions · ${dept.courseCount} courses",
-                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { editTarget = dept },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Edit")
-                                        }
-                                        if (dept.isActive) {
-                                            OutlinedButton(
-                                                onClick = { deleteTarget = dept },
-                                                shape = RoundedCornerShape(999.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .defaultMinSize(minHeight = 48.dp),
-                                            ) {
-                                                Text("Delete", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-                                }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = dept.name.trim().take(2).uppercase().ifBlank { "DP" },
+                                    badgeTone = if (dept.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                    title = dept.name,
+                                    subtitle = "${dept.collegeCount} colleges · ${dept.sessionCount} sessions · ${dept.courseCount} courses",
+                                    tags = listOf(
+                                        CompactRowTagSpec(
+                                            label = if (dept.isActive) "Active" else "Inactive",
+                                            tone = if (dept.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                        ),
+                                    ),
+                                    onClick = { editTarget = dept },
+                                    onMoreClick = { actionTarget = dept },
+                                )
                             }
 
                             item(key = "departments_footer") {
@@ -966,7 +949,7 @@ private fun DepartmentFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -986,7 +969,7 @@ private fun DepartmentFormSheet(
                 label = { Text("Department name") },
                 placeholder = { Text("e.g. Computer Science & Engineering") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (initialDept != null) {
@@ -1002,7 +985,7 @@ private fun DepartmentFormSheet(
             Button(
                 onClick = { onSave(name, isActive) },
                 enabled = !isMutating && name.trim().length >= 2,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -1033,6 +1016,40 @@ fun AdminSessionsScreen(
     var showCreateSheet by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<SessionAdminItem?>(null) }
     var deleteTarget by remember { mutableStateOf<SessionAdminItem?>(null) }
+    var actionTarget by remember { mutableStateOf<SessionAdminItem?>(null) }
+
+    actionTarget?.let { session ->
+        val deptLabel = session.department?.name ?: session.departmentName
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "edit",
+                    label = "Edit Session",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { editTarget = session },
+                ),
+            )
+            if (session.isActive) {
+                add(
+                    FileRowAction(
+                        id = "delete",
+                        label = "Deactivate Session",
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { deleteTarget = session },
+                    ),
+                )
+            }
+        }
+        NoteKoiRowActionsSheet(
+            title = session.name,
+            subtitle = listOfNotNull(deptLabel.takeIf { it.isNotBlank() }, "${session.studentCount} students").joinToString(" · "),
+            leadingBadge = "SES",
+            badgeTone = if (session.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showDeptFilterPicker) {
         val allOption = PickerOption(id = "__ALL__", title = "All Departments", subtitle = "Show sessions across every department")
@@ -1120,14 +1137,14 @@ fun AdminSessionsScreen(
                             selected = state.sessionStatusFilter == key,
                             onClick = { onSelectStatus(key) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
                 Button(
                     onClick = { showCreateSheet = true },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1154,8 +1171,7 @@ fun AdminSessionsScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.sessions, key = { it.id }) { session ->
@@ -1167,85 +1183,29 @@ fun AdminSessionsScreen(
                                     !session.endDate.isNullOrBlank() -> "Until ${session.endDate}"
                                     else -> null
                                 }
-
-                                AdminCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = session.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        )
-                                        AdminPillBadge(
-                                            text = if (session.isActive) "Active" else "Inactive",
-                                            containerColor = if (session.isActive) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.errorContainer
-                                            },
-                                            contentColor = if (session.isActive) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onErrorContainer
-                                            },
-                                        )
-                                    }
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (deptLabel.isNotBlank()) {
-                                            AdminPillBadge(
-                                                text = deptLabel,
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            )
-                                        }
-                                        Text(
-                                            text = "${session.studentCount} students",
-                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-
-                                    dateRange?.let { range ->
-                                        Text(
-                                            text = range,
-                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { editTarget = session },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Edit")
-                                        }
-                                        if (session.isActive) {
-                                            OutlinedButton(
-                                                onClick = { deleteTarget = session },
-                                                shape = RoundedCornerShape(999.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .defaultMinSize(minHeight = 48.dp),
-                                            ) {
-                                                Text("Delete", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
+                                val tags = buildList {
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = if (session.isActive) "Active" else "Inactive",
+                                            tone = if (session.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                        ),
+                                    )
+                                    if (deptLabel.isNotBlank()) {
+                                        add(CompactRowTagSpec(deptLabel, FileRowTagTone.SECONDARY))
                                     }
                                 }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = "SES",
+                                    badgeTone = if (session.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                    title = session.name,
+                                    subtitle = listOfNotNull(
+                                        "${session.studentCount} students",
+                                        dateRange,
+                                    ).joinToString(" · "),
+                                    tags = tags,
+                                    onClick = { editTarget = session },
+                                    onMoreClick = { actionTarget = session },
+                                )
                             }
 
                             item(key = "sessions_footer") {
@@ -1310,7 +1270,7 @@ private fun SessionFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -1337,7 +1297,7 @@ private fun SessionFormSheet(
                 label = { Text("Session name") },
                 placeholder = { Text("e.g. 2024-25") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(
@@ -1350,7 +1310,7 @@ private fun SessionFormSheet(
                     label = { Text("Start Date") },
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
@@ -1359,7 +1319,7 @@ private fun SessionFormSheet(
                     label = { Text("End Date") },
                     placeholder = { Text("YYYY-MM-DD") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1386,7 +1346,7 @@ private fun SessionFormSheet(
                     onSave(deptId, name, startDate, endDate, isActive)
                 },
                 enabled = !isMutating && selectedDept != null && name.trim().length >= 2 && dateError == null,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -1419,6 +1379,43 @@ fun AdminCoursesScreen(
     var showCreateSheet by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<CourseAdminItem?>(null) }
     var deleteTarget by remember { mutableStateOf<CourseAdminItem?>(null) }
+    var actionTarget by remember { mutableStateOf<CourseAdminItem?>(null) }
+
+    actionTarget?.let { course ->
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "edit",
+                    label = "Edit Course",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { editTarget = course },
+                ),
+            )
+            if (course.isActive) {
+                add(
+                    FileRowAction(
+                        id = "delete",
+                        label = "Deactivate Course",
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { deleteTarget = course },
+                    ),
+                )
+            }
+        }
+        NoteKoiRowActionsSheet(
+            title = course.name,
+            subtitle = listOfNotNull(
+                course.departmentName.takeIf { it.isNotBlank() },
+                course.semester?.let { "Sem $it" },
+                "${course.resourceCount} files",
+            ).joinToString(" · "),
+            leadingBadge = course.name.trim().take(3).uppercase().ifBlank { "CRS" },
+            badgeTone = if (course.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showDeptPicker) {
         val allOption = PickerOption(id = "__ALL__", title = "All Departments")
@@ -1530,14 +1527,14 @@ fun AdminCoursesScreen(
                             selected = state.courseStatusFilter == key,
                             onClick = { onSelectStatus(key) },
                             label = { Text(label) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
                 Button(
                     onClick = { showCreateSheet = true },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1564,98 +1561,36 @@ fun AdminCoursesScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.visibleCourses, key = { it.id }) { course ->
-                                AdminCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = course.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        )
-                                        AdminPillBadge(
-                                            text = if (course.isActive) "Active" else "Inactive",
-                                            containerColor = if (course.isActive) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.errorContainer
-                                            },
-                                            contentColor = if (course.isActive) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onErrorContainer
-                                            },
-                                        )
+                                val tags = buildList {
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = if (course.isActive) "Active" else "Inactive",
+                                            tone = if (course.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                        ),
+                                    )
+                                    if (course.departmentName.isNotBlank()) {
+                                        add(CompactRowTagSpec(course.departmentName, FileRowTagTone.SECONDARY))
                                     }
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (course.departmentName.isNotBlank()) {
-                                            AdminPillBadge(
-                                                text = course.departmentName,
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            )
-                                        }
-                                        course.semester?.let { sem ->
-                                            AdminPillBadge(
-                                                text = "Sem $sem",
-                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            )
-                                        }
-                                        Text(
-                                            text = "${course.resourceCount} files",
-                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-
-                                    course.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                                        Text(
-                                            text = desc,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { editTarget = course },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Edit")
-                                        }
-                                        if (course.isActive) {
-                                            OutlinedButton(
-                                                onClick = { deleteTarget = course },
-                                                shape = RoundedCornerShape(999.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .defaultMinSize(minHeight = 48.dp),
-                                            ) {
-                                                Text("Delete", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
+                                    course.semester?.let { sem ->
+                                        add(CompactRowTagSpec("Sem $sem", FileRowTagTone.TERTIARY))
                                     }
                                 }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = course.name.trim().take(3).uppercase().ifBlank { "CRS" },
+                                    badgeTone = if (course.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                    title = course.name,
+                                    subtitle = listOfNotNull(
+                                        "${course.resourceCount} files",
+                                        course.description?.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
+                                    tags = tags,
+                                    onClick = { editTarget = course },
+                                    onMoreClick = { actionTarget = course },
+                                )
                             }
 
                             item(key = "courses_footer") {
@@ -1719,7 +1654,7 @@ private fun CourseFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -1746,7 +1681,7 @@ private fun CourseFormSheet(
                 label = { Text("Course name") },
                 placeholder = { Text("e.g. CSE-301 Data Structures") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -1759,7 +1694,7 @@ private fun CourseFormSheet(
                 supportingText = if (semesterInvalid) {
                     { Text("Enter a number between 1 and 12") }
                 } else null,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -1768,7 +1703,7 @@ private fun CourseFormSheet(
                 label = { Text("Description (optional)") },
                 minLines = 2,
                 maxLines = 4,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             if (isEdit) {
@@ -1787,7 +1722,7 @@ private fun CourseFormSheet(
                     onSave(deptId, name, description, parsedSemester, isActive)
                 },
                 enabled = !isMutating && selectedDept != null && name.trim().length >= 2 && !semesterInvalid,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -1809,12 +1744,30 @@ fun AdminSemestersScreen(
     onRenameSemester: (String, String) -> Unit,
 ) {
     var renameTarget by remember { mutableStateOf<SemesterItem?>(null) }
+    var actionTarget by remember { mutableStateOf<SemesterItem?>(null) }
+
+    actionTarget?.let { sem ->
+        NoteKoiRowActionsSheet(
+            title = sem.name,
+            subtitle = "Fixed global semester bucket #${sem.number}",
+            leadingBadge = "S${sem.number}",
+            actions = listOf(
+                FileRowAction(
+                    id = "rename",
+                    label = "Rename Semester",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { renameTarget = sem },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     renameTarget?.let { sem ->
         var nextName by remember(sem.id) { mutableStateOf(sem.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
                     text = "Rename Semester ${sem.number}",
@@ -1833,7 +1786,7 @@ fun AdminSemestersScreen(
                         onValueChange = { nextName = it },
                         label = { Text("Semester title") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1845,7 +1798,7 @@ fun AdminSemestersScreen(
                         renameTarget = null
                     },
                     enabled = nextName.trim().length >= 2,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Save")
@@ -1872,16 +1825,17 @@ fun AdminSemestersScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item(key = "semesters_banner") {
                         Card(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
                             Row(
                                 modifier = Modifier.padding(16.dp),
@@ -1903,36 +1857,14 @@ fun AdminSemestersScreen(
                     }
 
                     items(state.semesters, key = { it.id }) { sem ->
-                        AdminCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                ) {
-                                    AdminPillBadge(
-                                        text = "SEM ${sem.number}",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        text = sem.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { renameTarget = sem },
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text("Rename")
-                                }
-                            }
-                        }
+                        NoteKoiCompactListRow(
+                            leadingBadge = "S${sem.number}",
+                            title = sem.name,
+                            subtitle = "Fixed global semester #${sem.number}",
+                            tags = listOf(CompactRowTagSpec("SEM ${sem.number}", FileRowTagTone.PRIMARY)),
+                            onClick = { renameTarget = sem },
+                            onMoreClick = { actionTarget = sem },
+                        )
                     }
                 }
             }
@@ -1959,6 +1891,36 @@ fun AdminCatalogScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SemesterCourseItem?>(null) }
     var deleteTarget by remember { mutableStateOf<SemesterCourseItem?>(null) }
+    var actionTarget by remember { mutableStateOf<SemesterCourseItem?>(null) }
+
+    actionTarget?.let { entry ->
+        val teachersLabel = if (entry.teacherNames.isEmpty()) {
+            "0 linked teachers"
+        } else {
+            "${entry.teacherNames.size} teacher(s): ${entry.teacherNames.joinToString(", ")}"
+        }
+        NoteKoiRowActionsSheet(
+            title = entry.displayName(),
+            subtitle = "$teachersLabel · ${entry.fileCount} files",
+            leadingBadge = entry.displayName().trim().take(3).uppercase().ifBlank { "CAT" },
+            actions = listOf(
+                FileRowAction(
+                    id = "rename",
+                    label = "Rename Course",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { renameTarget = entry },
+                ),
+                FileRowAction(
+                    id = "remove",
+                    label = "Remove from Catalog",
+                    icon = Icons.Outlined.DeleteOutline,
+                    isDestructive = true,
+                    onClick = { deleteTarget = entry },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showSemPicker) {
         val options = state.semesters.map { PickerOption(it.id, it.name, badge = "SEM ${it.number}") }
@@ -2009,7 +1971,7 @@ fun AdminCatalogScreen(
         var nextName by remember(entry.id) { mutableStateOf(entry.displayName()) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
                     text = "Rename Catalog Course",
@@ -2022,7 +1984,7 @@ fun AdminCatalogScreen(
                     onValueChange = { nextName = it },
                     label = { Text("Course name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -2033,7 +1995,7 @@ fun AdminCatalogScreen(
                         renameTarget = null
                     },
                     enabled = nextName.trim().length >= 2,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Save")
@@ -2091,7 +2053,7 @@ fun AdminCatalogScreen(
             if (selectedSem != null && selectedDept != null) {
                 Button(
                     onClick = { showAddSheet = true },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp),
@@ -2125,8 +2087,7 @@ fun AdminCatalogScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.catalogEntries, key = { it.id }) { entry ->
@@ -2135,55 +2096,17 @@ fun AdminCatalogScreen(
                                 } else {
                                     "${entry.teacherNames.size} teacher(s): ${entry.teacherNames.joinToString(", ")}"
                                 }
-
-                                AdminCard {
-                                    Text(
-                                        text = entry.displayName(),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    )
-                                    Text(
-                                        text = teachersLabel,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        AdminPillBadge(
-                                            text = "${entry.categories.size} categories",
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                        AdminPillBadge(
-                                            text = "${entry.fileCount} files",
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { renameTarget = entry },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Rename")
-                                        }
-                                        OutlinedButton(
-                                            onClick = { deleteTarget = entry },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Remove", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = entry.displayName().trim().take(3).uppercase().ifBlank { "CAT" },
+                                    title = entry.displayName(),
+                                    subtitle = teachersLabel,
+                                    tags = listOf(
+                                        CompactRowTagSpec("${entry.categories.size} categories", FileRowTagTone.SECONDARY),
+                                        CompactRowTagSpec("${entry.fileCount} files", FileRowTagTone.PRIMARY),
+                                    ),
+                                    onClick = { renameTarget = entry },
+                                    onMoreClick = { actionTarget = entry },
+                                )
                             }
                         }
                     }
@@ -2237,7 +2160,7 @@ private fun AddCatalogCourseSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -2293,7 +2216,7 @@ private fun AddCatalogCourseSheet(
                     label = { Text("New course name") },
                     placeholder = { Text("e.g. CSE-405 Compiler Design") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -2308,7 +2231,7 @@ private fun AddCatalogCourseSheet(
                     }
                 },
                 enabled = !isMutating && canSubmit,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -2444,5 +2367,57 @@ fun AdminSessionsScaleDarkPreview() {
             onUpdateSession = { _, _, _, _, _, _ -> },
             onDeleteSession = {},
         )
+    }
+}
+
+@Preview(
+    name = "Admin Colleges Drive List (Light)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
+@Composable
+fun AdminCollegesDriveListLightPreview() {
+    NoteKoiTheme(darkTheme = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            AdminCollegesScreen(
+                state = AdminStructureUiState(
+                    allColleges = listOf(
+                        CollegeAdminItem(
+                            id = "col-1",
+                            name = "Rajshahi University of Engineering & Technology",
+                            isActive = true,
+                            departmentCount = 12,
+                            studentCount = 1840,
+                        ),
+                        CollegeAdminItem(
+                            id = "col-2",
+                            name = "Rajshahi College",
+                            isActive = true,
+                            departmentCount = 18,
+                            studentCount = 2650,
+                        ),
+                        CollegeAdminItem(
+                            id = "col-3",
+                            name = "Dhaka Engineering College (Archived)",
+                            isActive = false,
+                            departmentCount = 2,
+                            studentCount = 45,
+                        ),
+                    ),
+                ),
+                onSearchChange = {},
+                onSelectStatus = {},
+                onRefresh = {},
+                onLoadMore = {},
+                onCreateCollege = { _, _ -> },
+                onUpdateCollege = { _, _, _, _ -> },
+                onDeleteCollege = {},
+                onOpenDepartments = {},
+                onDismissDepartments = {},
+                onAdoptDepartment = { _, _ -> },
+                onRemoveCollegeDepartment = { _, _ -> },
+            )
+        }
     }
 }

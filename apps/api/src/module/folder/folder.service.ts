@@ -1,5 +1,5 @@
 import type { Prisma } from "../../../generated/prisma/client.js";
-import type { AuthUser } from "../../lib/authz.js";
+import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
 import type { FolderListResult, FolderView } from "./folder.interface.js";
@@ -21,11 +21,20 @@ const folderSelect = {
 
 type FolderRow = Prisma.FolderGetPayload<{ select: typeof folderSelect }>;
 
+const isFolderManager = (auth: AuthUser): boolean =>
+  isPlatformAdmin(auth.roles) || (auth.type === "TEACHER" && auth.profile?.kind === "teacher");
+
 const requireFolderManager = (auth: AuthUser): AuthUser => {
   if (auth.accountStatus !== "ACTIVE") {
     throw AppError.forbidden("Account is not active", "FORBIDDEN_ACCOUNT");
   }
-  if (!auth.profile || auth.profile.verificationStatus !== "ACTIVE") {
+  if (!isFolderManager(auth)) {
+    throw AppError.forbidden(
+      "Only verified teachers and Platform Admins can manage personal folders",
+      "FORBIDDEN_ROLE",
+    );
+  }
+  if (!isPlatformAdmin(auth.roles) && (!auth.profile || auth.profile.verificationStatus !== "ACTIVE")) {
     throw AppError.forbidden("Only a verified user can manage folders", "FORBIDDEN_VERIFICATION");
   }
 
@@ -47,13 +56,9 @@ const ensureCourseScope = async (auth: AuthUser, courseId: string | null): Promi
     throw AppError.badRequest("Folders can only be linked to an active course", "COURSE_INACTIVE");
   }
 
-  if (auth.profile?.kind === "teacher") {
+  if (auth.profile?.kind === "teacher" && !isPlatformAdmin(auth.roles)) {
     if (!auth.profile.departmentIds.includes(course.departmentId)) {
       throw AppError.forbidden("This course is outside your assigned departments", "FORBIDDEN_SCOPE");
-    }
-  } else if (auth.profile?.kind === "student") {
-    if (auth.profile.departmentId !== course.departmentId) {
-      throw AppError.forbidden("This course is outside your assigned department", "FORBIDDEN_SCOPE");
     }
   }
 };
@@ -93,9 +98,7 @@ const findFolderRow = async (ownerId: string, id: string): Promise<FolderRow> =>
 };
 
 export const listFolders = async (auth: AuthUser, query: ListFoldersQuery): Promise<FolderListResult> => {
-  if (auth.accountStatus !== "ACTIVE" || !auth.profile || auth.profile.verificationStatus !== "ACTIVE") {
-    return { items: [] };
-  }
+  requireFolderManager(auth);
   await ensureCourseScope(auth, query.courseId ?? null);
 
   const rows = await prisma.folder.findMany({

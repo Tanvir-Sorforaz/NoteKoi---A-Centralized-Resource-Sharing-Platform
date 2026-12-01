@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -44,9 +43,11 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.notekoi.core.auth.SessionManager
 import com.notekoi.core.auth.SessionState
+import com.notekoi.core.model.CategoryItem
 import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.FolderItem
 import com.notekoi.core.model.ResourceType
+import com.notekoi.core.model.SemesterCourseItem
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.NoteKoiApi
@@ -69,6 +70,7 @@ import javax.inject.Inject
 
 data class UploadOptionsState(
     val courses: List<EntityRef> = emptyList(),
+    val semesterCourses: List<SemesterCourseItem> = emptyList(),
     val folders: List<FolderItem> = emptyList(),
     val sessions: List<EntityRef> = emptyList(),
     val userType: UserType = UserType.STUDENT,
@@ -78,7 +80,10 @@ data class UploadOptionsState(
     val isPlatformAdmin: Boolean = false,
     val sessionName: String? = null,
     val availableSessions: List<String> = emptyList(),
-)
+) {
+    val canUsePersonalFolders: Boolean
+        get() = isTeacher || isPlatformAdmin
+}
 
 @HiltViewModel
 class UploadViewModel @Inject constructor(
@@ -92,10 +97,6 @@ class UploadViewModel @Inject constructor(
 
     fun loadOptions() {
         viewModelScope.launch {
-            val courses = runCatching { api.listCourses().data }.getOrDefault(emptyList())
-            val folders = runCatching { api.listFolders().data }.getOrDefault(emptyList())
-            val sessionList = runCatching { api.listSessions().data }.getOrDefault(emptyList())
-
             val session = sessionManager.state.value as? SessionState.Authenticated
             val user = session?.user
             val userType = user?.type ?: UserType.STUDENT
@@ -104,6 +105,25 @@ class UploadViewModel @Inject constructor(
             val isCr = UserRoleType.CR in roles || UserRoleType.CO_CR in roles
             val isSubAdmin = UserRoleType.SUB_ADMIN in roles
             val isPlatformAdmin = userType == UserType.PLATFORM_ADMIN || UserRoleType.PLATFORM_ADMIN in roles
+
+            val courses = runCatching { api.listCourses().data }.getOrDefault(emptyList())
+            val folders = if (isTeacher || isPlatformAdmin) {
+                runCatching { api.listFolders().data }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val sessionList = runCatching { api.listSessions().data }.getOrDefault(emptyList())
+            val semesterCourses = runCatching {
+                val semesters = api.listSemesters().data
+                val collected = mutableListOf<SemesterCourseItem>()
+                semesters.forEach { sem ->
+                    runCatching { api.getSemesterDetail(sem.id).data.courses }
+                        .getOrNull()
+                        ?.let { collected.addAll(it) }
+                }
+                collected.distinctBy { it.id }
+            }.getOrDefault(emptyList())
+
             val sessionName = user?.profile?.session?.name
             val availableSessions = buildList {
                 user?.profile?.session?.name?.let { add(it) }
@@ -119,6 +139,7 @@ class UploadViewModel @Inject constructor(
 
             _options.value = UploadOptionsState(
                 courses = courses,
+                semesterCourses = semesterCourses,
                 folders = folders,
                 sessions = sessionList,
                 userType = userType,
@@ -142,6 +163,7 @@ class UploadViewModel @Inject constructor(
         folderId: String? = null,
         audience: String? = null,
         description: String? = null,
+        semesterCourseId: String? = null,
         categoryId: String? = null,
         tags: String? = null,
         sessionIds: String? = null,
@@ -176,6 +198,7 @@ class UploadViewModel @Inject constructor(
                         UploadWorker.KEY_FOLDER_ID to folderId,
                         UploadWorker.KEY_AUDIENCE to audience,
                         UploadWorker.KEY_DESCRIPTION to description,
+                        UploadWorker.KEY_SEMESTER_COURSE_ID to semesterCourseId,
                         UploadWorker.KEY_CATEGORY_ID to categoryId,
                         UploadWorker.KEY_TAGS to tags,
                         UploadWorker.KEY_SESSION_IDS to sessionIds,
@@ -212,7 +235,7 @@ fun ProgressiveUploadDialog(
     var title by remember { mutableStateOf("") }
     var selectedCourse by remember { mutableStateOf<EntityRef?>(null) }
     var selectedType by remember { mutableStateOf(ResourceType.NOTES) }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var selectedCategory by remember { mutableStateOf<CategoryItem?>(null) }
 
     var showMoreOptions by remember { mutableStateOf(false) }
     var selectedFolder by remember { mutableStateOf<FolderItem?>(null) }
@@ -233,8 +256,10 @@ fun ProgressiveUploadDialog(
         }
     }
 
-    LaunchedEffect(options.folders, preselectedFolderId) {
-        if (selectedFolder == null && preselectedFolderId != null) {
+    LaunchedEffect(options.folders, options.canUsePersonalFolders, preselectedFolderId) {
+        if (!options.canUsePersonalFolders) {
+            selectedFolder = null
+        } else if (selectedFolder == null && preselectedFolderId != null) {
             selectedFolder = options.folders.find { it.id == preselectedFolderId }
         }
     }
@@ -290,7 +315,10 @@ fun ProgressiveUploadDialog(
             title = title,
             onTitleChange = { title = it },
             selectedCourse = selectedCourse,
-            onCourseChange = { selectedCourse = it },
+            onCourseChange = {
+                selectedCourse = it
+                selectedCategory = null
+            },
             selectedType = selectedType,
             onTypeChange = { selectedType = it },
             selectedCategory = selectedCategory,
@@ -330,6 +358,11 @@ fun ProgressiveUploadDialog(
             },
             onSubmitClick = {
                 if (selectedUri != null && selectedCourse != null) {
+                    val matchedSemesterCourse = selectedCategory?.id?.let { catId ->
+                        options.semesterCourses.firstOrNull { sc ->
+                            sc.courseId == selectedCourse?.id && sc.categories.any { it.id == catId }
+                        }
+                    } ?: options.semesterCourses.firstOrNull { it.courseId == selectedCourse?.id }
                     viewModel.enqueueUpload(
                         fileUri = selectedUri!!,
                         fileName = fileName,
@@ -337,10 +370,11 @@ fun ProgressiveUploadDialog(
                         title = title,
                         resourceType = selectedType,
                         courseId = selectedCourse!!.id,
-                        folderId = selectedFolder?.id,
+                        folderId = if (options.canUsePersonalFolders) selectedFolder?.id else null,
                         audience = selectedAudience,
                         description = description.takeIf { it.isNotBlank() },
-                        categoryId = selectedCategory,
+                        semesterCourseId = if (selectedCategory?.id != null) matchedSemesterCourse?.id else null,
+                        categoryId = selectedCategory?.id,
                         tags = if (tags.isNotEmpty()) tags.joinToString(",") else null,
                         sessionIds = if (selectedAudience == "PERMITTED" && selectedSessions.isNotEmpty()) selectedSessions.joinToString(",") else null,
                         isProtected = isProtected,
@@ -370,8 +404,8 @@ fun UploadResourceContent(
     onCourseChange: (EntityRef) -> Unit,
     selectedType: ResourceType,
     onTypeChange: (ResourceType) -> Unit,
-    selectedCategory: String?,
-    onCategoryChange: (String?) -> Unit,
+    selectedCategory: CategoryItem?,
+    onCategoryChange: (CategoryItem?) -> Unit,
     showMoreOptions: Boolean,
     onToggleMoreOptions: () -> Unit,
     selectedFolder: FolderItem?,
@@ -481,7 +515,7 @@ fun UploadResourceContent(
                     Button(
                         onClick = onSubmitClick,
                         enabled = disabledReason == null,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -518,7 +552,7 @@ fun UploadResourceContent(
                 if (fileName.isEmpty()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -532,7 +566,7 @@ fun UploadResourceContent(
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -563,7 +597,7 @@ fun UploadResourceContent(
                         } else {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                         },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(
                             1.dp,
                             if (isTooLarge || fileError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -654,7 +688,7 @@ fun UploadResourceContent(
                     onValueChange = onTitleChange,
                     placeholder = { Text("Enter a clear study title") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(10.dp),
                     isError = title.isNotEmpty() && title.trim().length < 3,
                     supportingText = if (title.isNotEmpty() && title.trim().length < 3) {
                         { Text("Title must be at least 3 characters", color = MaterialTheme.colorScheme.error) }
@@ -702,7 +736,7 @@ fun UploadResourceContent(
                     ResourceType.entries.forEach { type ->
                         val isSelected = selectedType == type
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else noteKoiCardContainerColor(),
                             border = BorderStroke(
                                 1.dp,
@@ -726,23 +760,32 @@ fun UploadResourceContent(
                     }
                 }
 
-                // Category Picker (100+ Scale)
+                // Course Category Picker (CR-managed categories for the selected course)
                 var isCategorySheetOpen by remember { mutableStateOf(false) }
-                val sampleCategories = listOf("Sir's slides", "Midterm Exam Qs", "Lab Manuals & Code", "Assignments", "Lecture Notes")
+                val courseCategories = remember(selectedCourse?.id, options.semesterCourses) {
+                    options.semesterCourses
+                        .filter { it.courseId == selectedCourse?.id }
+                        .flatMap { it.categories }
+                        .filter { !it.isSystem && !it.id.isNullOrBlank() }
+                        .distinctBy { it.id }
+                }
                 NoteKoiSelectorField(
-                    label = "Category / Folder (Optional)",
-                    selectedTitle = selectedCategory,
-                    placeholder = "Select Category",
-                    onClick = { isCategorySheetOpen = true },
+                    label = "Course Category (Optional)",
+                    selectedTitle = selectedCategory?.name,
+                    placeholder = if (courseCategories.isEmpty()) "No CR categories for this course" else "Select Course Category",
+                    onClick = { if (courseCategories.isNotEmpty()) isCategorySheetOpen = true },
                 )
 
                 if (isCategorySheetOpen) {
+                    val categoryOptions = listOf(PickerOption("", "None (General)")) +
+                        courseCategories.mapNotNull { cat -> cat.id?.let { PickerOption(it, cat.name) } }
                     SearchableSingleSelectSheet(
-                        title = "Select Category",
-                        groups = listOf(PickerGroup("Categories", sampleCategories.map { PickerOption(it, it) })),
-                        selectedId = selectedCategory,
+                        title = "Select Course Category",
+                        groups = listOf(PickerGroup("CR-Managed Categories", categoryOptions)),
+                        selectedId = selectedCategory?.id ?: "",
                         onSelect = { opt ->
-                            onCategoryChange(opt.title)
+                            if (opt.id.isEmpty()) onCategoryChange(null)
+                            else onCategoryChange(courseCategories.find { it.id == opt.id })
                         },
                         onDismiss = { isCategorySheetOpen = false },
                     )
@@ -751,7 +794,7 @@ fun UploadResourceContent(
 
             // COLLAPSIBLE "MORE OPTIONS" ACCORDION
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
@@ -770,8 +813,11 @@ fun UploadResourceContent(
                                 text = "More options",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             )
+                            val folderSummary = if (options.canUsePersonalFolders) {
+                                "Folder (${selectedFolder?.name ?: "None"}), "
+                            } else ""
                             Text(
-                                text = "Folder (${selectedFolder?.name ?: "None"}), Protected (${if (isProtected) "On" else "Off"}), Audience (${selectedAudience.lowercase()}), ${tags.size} tags",
+                                text = "${folderSummary}Protected (${if (isProtected) "On" else "Off"}), Audience (${selectedAudience.lowercase()}), ${tags.size} tags",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -794,7 +840,7 @@ fun UploadResourceContent(
 
                             // Protected Switch with Amethyst Styling & Proactive Conflict
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = if (isProtected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -833,28 +879,30 @@ fun UploadResourceContent(
                                 }
                             }
 
-                            // Personal Folder Picker (100+ Scale)
-                            var isFolderSheetOpen by remember { mutableStateOf(false) }
-                            NoteKoiSelectorField(
-                                label = "Personal folder",
-                                selectedTitle = selectedFolder?.name ?: "None (Unassigned)",
-                                placeholder = "Select Personal Folder",
-                                onClick = { isFolderSheetOpen = true },
-                            )
-
-                            if (isFolderSheetOpen) {
-                                val folderOptions = listOf(PickerOption("", "None (Unassigned)")) +
-                                    options.folders.map { PickerOption(it.id, it.name) }
-                                SearchableSingleSelectSheet(
-                                    title = "Select Personal Folder",
-                                    groups = listOf(PickerGroup("Folders", folderOptions)),
-                                    selectedId = selectedFolder?.id ?: "",
-                                    onSelect = { opt ->
-                                        if (opt.id.isEmpty()) onFolderChange(null)
-                                        else options.folders.find { it.id == opt.id }?.let { onFolderChange(it) }
-                                    },
-                                    onDismiss = { isFolderSheetOpen = false },
+                            // Personal Folder Picker (Strictly Teachers & Platform Admins)
+                            if (options.canUsePersonalFolders) {
+                                var isFolderSheetOpen by remember { mutableStateOf(false) }
+                                NoteKoiSelectorField(
+                                    label = "Personal folder",
+                                    selectedTitle = selectedFolder?.name ?: "None (Unassigned)",
+                                    placeholder = "Select Personal Folder",
+                                    onClick = { isFolderSheetOpen = true },
                                 )
+
+                                if (isFolderSheetOpen) {
+                                    val folderOptions = listOf(PickerOption("", "None (Unassigned)")) +
+                                        options.folders.map { PickerOption(it.id, it.name) }
+                                    SearchableSingleSelectSheet(
+                                        title = "Select Personal Folder",
+                                        groups = listOf(PickerGroup("Folders", folderOptions)),
+                                        selectedId = selectedFolder?.id ?: "",
+                                        onSelect = { opt ->
+                                            if (opt.id.isEmpty()) onFolderChange(null)
+                                            else options.folders.find { it.id == opt.id }?.let { onFolderChange(it) }
+                                        },
+                                        onDismiss = { isFolderSheetOpen = false },
+                                    )
+                                }
                             }
 
                             // Audience & Approval (Role-Adapted)

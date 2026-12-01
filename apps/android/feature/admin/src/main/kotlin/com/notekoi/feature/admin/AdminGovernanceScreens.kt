@@ -33,16 +33,24 @@ import com.notekoi.core.network.AuditLogItem
 import com.notekoi.core.network.CollegeAdminItem
 import com.notekoi.core.network.RoleAssignmentItem
 import com.notekoi.core.network.TeacherDirectoryItem
+import com.notekoi.core.ui.components.CompactRowTagSpec
+import com.notekoi.core.ui.components.FileRowAction
+import com.notekoi.core.ui.components.FileRowTagTone
+import com.notekoi.core.ui.components.NoteKoiCompactListRow
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
+import com.notekoi.core.ui.components.NoteKoiFileActionsSheet
+import com.notekoi.core.ui.components.NoteKoiFileRow
 import com.notekoi.core.ui.components.NoteKoiLoadingState
-import com.notekoi.core.ui.components.NoteKoiResourceCard
+import com.notekoi.core.ui.components.NoteKoiRowActionsSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.PaginatedFooter
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.components.SearchableSingleSelectSheet
+import com.notekoi.core.ui.components.buildFileActionSubtitle
+import com.notekoi.core.ui.components.fileTypeBadgeFor
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import kotlinx.serialization.json.JsonNull
@@ -70,6 +78,83 @@ fun AdminSubAdminsScreen(
 ) {
     var showCollegeFilterPicker by remember { mutableStateOf(false) }
     var revokeTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+    var actionTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+    var detailTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+
+    actionTarget?.let { assignment ->
+        val isEmergency = assignment.appointmentType.equals("EMERGENCY", ignoreCase = true)
+        NoteKoiRowActionsSheet(
+            title = assignment.name,
+            subtitle = "${assignment.college?.name ?: "College"} · ${assignment.email}",
+            leadingBadge = if (isEmergency) "EMG" else "SUB",
+            badgeTone = if (isEmergency) FileRowTagTone.ERROR else FileRowTagTone.PRIMARY,
+            actions = listOf(
+                FileRowAction(
+                    id = "details",
+                    label = "Details",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailTarget = assignment },
+                ),
+                FileRowAction(
+                    id = "revoke",
+                    label = "Revoke Sub Admin",
+                    icon = Icons.Outlined.PersonRemove,
+                    isDestructive = true,
+                    onClick = { revokeTarget = assignment },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    detailTarget?.let { assignment ->
+        val isEmergency = assignment.appointmentType.equals("EMERGENCY", ignoreCase = true)
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = assignment.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(assignment.email, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "College: ${assignment.college?.name ?: "—"}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Appointment: ${if (isEmergency) "EMERGENCY" else "STANDARD"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isEmergency) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Assigned: ${formatAdminShortDate(assignment.assignedAt)}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    assignment.expiresAt?.let { expiry ->
+                        Text(
+                            text = "Expires: ${formatAdminShortDate(expiry)}",
+                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { detailTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
 
     if (showCollegeFilterPicker) {
         val allOption = PickerOption(
@@ -143,7 +228,7 @@ fun AdminSubAdminsScreen(
             )
             Button(
                 onClick = onOpenAppointSheet,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -171,78 +256,42 @@ fun AdminSubAdminsScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.visibleSubAdmins, key = { it.id }) { assignment ->
                                 val isEmergency = assignment.appointmentType.equals("EMERGENCY", ignoreCase = true)
-                                AdminCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        ) {
-                                            AdminPillBadge(
-                                                text = assignment.college?.name ?: "College",
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            )
-                                            AdminPillBadge(
-                                                text = if (isEmergency) "EMERGENCY" else "STANDARD",
-                                                containerColor = if (isEmergency) {
-                                                    MaterialTheme.colorScheme.errorContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.secondaryContainer
-                                                },
-                                                contentColor = if (isEmergency) {
-                                                    MaterialTheme.colorScheme.onErrorContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                                },
-                                            )
-                                        }
-                                        Text(
-                                            text = formatAdminShortDate(assignment.assignedAt),
-                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-
-                                    Text(
-                                        text = assignment.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                val tags = buildList {
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = assignment.college?.name ?: "College",
+                                            tone = FileRowTagTone.PRIMARY,
+                                        ),
                                     )
-                                    Text(
-                                        text = assignment.email,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = if (isEmergency) "EMERGENCY" else "STANDARD",
+                                            tone = if (isEmergency) FileRowTagTone.ERROR else FileRowTagTone.SECONDARY,
+                                        ),
                                     )
-
                                     assignment.expiresAt?.let { expiry ->
-                                        Text(
-                                            text = "Expires: ${formatAdminShortDate(expiry)}",
-                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                            color = MaterialTheme.colorScheme.tertiary,
+                                        add(
+                                            CompactRowTagSpec(
+                                                label = "Exp ${formatAdminShortDate(expiry)}",
+                                                tone = FileRowTagTone.TERTIARY,
+                                            ),
                                         )
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = { revokeTarget = assignment },
-                                        enabled = !state.isMutating,
-                                        shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Revoke", color = MaterialTheme.colorScheme.error)
                                     }
                                 }
+                                NoteKoiCompactListRow(
+                                    leadingBadge = if (isEmergency) "EMG" else "SUB",
+                                    badgeTone = if (isEmergency) FileRowTagTone.ERROR else FileRowTagTone.PRIMARY,
+                                    title = assignment.name,
+                                    subtitle = "${assignment.email} · Assigned ${formatAdminShortDate(assignment.assignedAt)}",
+                                    tags = tags,
+                                    onClick = { detailTarget = assignment },
+                                    onMoreClick = { actionTarget = assignment },
+                                )
                             }
 
                             item(key = "subadmins_footer") {
@@ -328,7 +377,7 @@ fun AppointSubAdminSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -378,7 +427,7 @@ fun AppointSubAdminSheet(
 
             Surface(
                 color = if (sheet.emergency) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
                     if (sheet.emergency) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
@@ -431,7 +480,7 @@ fun AppointSubAdminSheet(
                 label = { Text("Expires At (optional)") },
                 placeholder = { Text("YYYY-MM-DD") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -447,7 +496,7 @@ fun AppointSubAdminSheet(
                 placeholder = { Text("Reason recorded in audit log...") },
                 minLines = 2,
                 maxLines = 4,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -455,7 +504,7 @@ fun AppointSubAdminSheet(
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -469,7 +518,7 @@ fun AppointSubAdminSheet(
             Button(
                 onClick = onSubmit,
                 enabled = !sheet.isSubmitting && sheet.selectedCollege != null && sheet.selectedTeacher != null,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = if (sheet.emergency) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
@@ -528,6 +577,47 @@ fun AdminOverridesScreen(
     var detailsTarget by remember { mutableStateOf<ResourceListItem?>(null) }
     var overrideTarget by remember { mutableStateOf<ResourceListItem?>(null) }
     var deleteTarget by remember { mutableStateOf<ResourceListItem?>(null) }
+    var actionTarget by remember { mutableStateOf<ResourceListItem?>(null) }
+
+    actionTarget?.let { item ->
+        NoteKoiFileActionsSheet(
+            title = item.title,
+            subtitle = buildFileActionSubtitle(item),
+            fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+            isProtected = item.isProtected,
+            actions = listOf(
+                FileRowAction(
+                    id = "details",
+                    label = "Details & provenance",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailsTarget = item },
+                ),
+                FileRowAction(
+                    id = "open",
+                    label = "Open resource",
+                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    onClick = { onOpenResource(item.id) },
+                ),
+                FileRowAction(
+                    id = "override",
+                    label = "Override metadata & state",
+                    icon = Icons.Outlined.Tune,
+                    onClick = {
+                        onClearOverrideError()
+                        overrideTarget = item
+                    },
+                ),
+                FileRowAction(
+                    id = "force_delete",
+                    label = "Force Delete",
+                    icon = Icons.Outlined.DeleteOutline,
+                    isDestructive = true,
+                    onClick = { deleteTarget = item },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     if (showCollegePicker) {
         val allOption = PickerOption("__ALL__", "All Colleges")
@@ -684,59 +774,17 @@ fun AdminOverridesScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.filteredResources, key = { it.id }) { item ->
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    NoteKoiResourceCard(
-                                        item = item,
-                                        onDetailsClick = { detailsTarget = item },
-                                        onClick = { onOpenResource(item.id) },
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { onOpenResource(item.id) },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(0.9f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.AutoMirrored.Outlined.OpenInNew,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Open")
-                                        }
-                                        Button(
-                                            onClick = {
-                                                onClearOverrideError()
-                                                overrideTarget = item
-                                            },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1.1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Override")
-                                        }
-                                        OutlinedButton(
-                                            onClick = { deleteTarget = item },
-                                            shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Delete", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
+                                NoteKoiFileRow(
+                                    item = item,
+                                    showStatusTag = true,
+                                    showAudienceTag = true,
+                                    onClick = { onOpenResource(item.id) },
+                                    onMoreClick = { actionTarget = item },
+                                )
                             }
 
                             item(key = "overrides_footer") {
@@ -820,7 +868,7 @@ fun AdminOverrideResourceSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -862,7 +910,7 @@ fun AdminOverrideResourceSheet(
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -872,7 +920,7 @@ fun AdminOverrideResourceSheet(
                 label = { Text("Description") },
                 minLines = 2,
                 maxLines = 4,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -881,7 +929,7 @@ fun AdminOverrideResourceSheet(
                 onValueChange = { tagsText = it },
                 label = { Text("Tags (comma-separated)") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -898,7 +946,7 @@ fun AdminOverrideResourceSheet(
                         selected = resourceType == type.name,
                         onClick = { resourceType = type.name },
                         label = { Text(type.label) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                 }
@@ -917,7 +965,7 @@ fun AdminOverrideResourceSheet(
                         selected = audience == aud.name,
                         onClick = { audience = aud.name },
                         label = { Text(aud.label) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                 }
@@ -941,7 +989,7 @@ fun AdminOverrideResourceSheet(
                         selected = state == st.name,
                         onClick = { state = st.name },
                         label = { Text(st.label) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                 }
@@ -962,7 +1010,7 @@ fun AdminOverrideResourceSheet(
                         style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                     )
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -971,7 +1019,7 @@ fun AdminOverrideResourceSheet(
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -995,7 +1043,7 @@ fun AdminOverrideResourceSheet(
                     )
                 },
                 enabled = !isMutating && localError == null,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp),
@@ -1059,8 +1107,7 @@ fun AdminAuditLogsScreen(
                         )
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.auditLogs, key = { it.id }) { log ->
@@ -1100,91 +1147,79 @@ private fun AuditLogCard(log: AuditLogItem) {
     val metadataText = remember(log.metadata) {
         log.metadata?.takeIf { it != JsonNull }?.toString()
     }
+    val hasExpandableDetails = !log.justification.isNullOrBlank() || metadataText != null
 
-    AdminCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            ) {
-                AdminPillBadge(
-                    text = log.action,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                AdminPillBadge(
-                    text = resolvedTargetType,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-            Text(
-                text = formatAdminShortDate(log.createdAt),
-                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val tags = buildList {
+        add(CompactRowTagSpec(resolvedTargetType, FileRowTagTone.SECONDARY))
+        if (!log.justification.isNullOrBlank()) {
+            add(CompactRowTagSpec("Justification", FileRowTagTone.PRIMARY))
+        }
+        if (metadataText != null) {
+            add(
+                CompactRowTagSpec(
+                    label = if (expanded) "Hide metadata" else "Metadata",
+                    tone = FileRowTagTone.NEUTRAL,
+                ),
             )
         }
+    }
 
-        Text(
-            text = "Actor: $actorDisplay",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        NoteKoiCompactListRow(
+            leadingBadge = log.action.take(3).uppercase().ifBlank { "LOG" },
+            badgeTone = FileRowTagTone.PRIMARY,
+            title = log.action,
+            subtitle = listOfNotNull(
+                "By $actorDisplay",
+                resolvedTargetId.takeIf { it.isNotBlank() }?.let { "Target $it" },
+                formatAdminShortDate(log.createdAt),
+            ).joinToString(" · "),
+            tags = tags,
+            showDivider = !(expanded && hasExpandableDetails),
+            onClick = if (hasExpandableDetails) { { expanded = !expanded } } else null,
+            onMoreClick = if (hasExpandableDetails) { { expanded = !expanded } } else null,
         )
 
-        if (resolvedTargetId.isNotBlank()) {
-            Text(
-                text = "Target ID: $resolvedTargetId",
-                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        log.justification?.takeIf { it.isNotBlank() }?.let { reason ->
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+        if (expanded && hasExpandableDetails) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 68.dp, end = 16.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "\"$reason\"",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
-        }
-
-        if (metadataText != null) {
-            TextButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (expanded) "Hide Metadata" else "View Metadata")
-            }
-
-            if (expanded) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = metadataText,
-                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(10.dp),
-                    )
+                log.justification?.takeIf { it.isNotBlank() }?.let { reason ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "\"$reason\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+                if (metadataText != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = metadataText,
+                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
                 }
             }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
         }
     }
 }

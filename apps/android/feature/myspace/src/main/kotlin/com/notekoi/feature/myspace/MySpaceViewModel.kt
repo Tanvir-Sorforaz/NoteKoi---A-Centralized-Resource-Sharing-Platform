@@ -12,6 +12,7 @@ import com.notekoi.core.model.FolderItem
 import com.notekoi.core.model.PageMeta
 import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
+import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.ApiErrorMapper
 import com.notekoi.core.network.CreateFolderRequest
@@ -60,6 +61,7 @@ data class MySpaceUiState(
     val selectedResourceTypeFilter: String? = null,
     val isFilterSheetOpen: Boolean = false,
     val isTeacher: Boolean = false,
+    val isPlatformAdmin: Boolean = false,
     val teacherBulkMode: Boolean = false,
     val selectedUploadIds: Set<String> = emptySet(),
     val isBulkShareSheetOpen: Boolean = false,
@@ -74,7 +76,10 @@ data class MySpaceUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
-)
+) {
+    val canUsePersonalFolders: Boolean
+        get() = isTeacher || isPlatformAdmin
+}
 
 fun flattenFolderTree(nodes: List<FolderItem>): List<FolderItem> {
     val result = mutableListOf<FolderItem>()
@@ -183,6 +188,9 @@ class MySpaceViewModel @Inject constructor(
             .onEach { sessionState ->
                 val user = (sessionState as? SessionState.Authenticated)?.user
                 val isTeacher = user?.type == UserType.TEACHER
+                val isPlatformAdmin = user?.type == UserType.PLATFORM_ADMIN ||
+                    user?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
+                val canFolders = isTeacher || isPlatformAdmin
                 val userSessions = buildList {
                     user?.profile?.session?.let { add(it) }
                     user?.roles?.forEach { r ->
@@ -192,6 +200,12 @@ class MySpaceViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(
                         isTeacher = isTeacher,
+                        isPlatformAdmin = isPlatformAdmin,
+                        folders = if (canFolders) state.folders else emptyList(),
+                        flatFolders = if (canFolders) state.flatFolders else emptyList(),
+                        folderPaths = if (canFolders) state.folderPaths else emptyMap(),
+                        activeFolderId = if (canFolders) state.activeFolderId else null,
+                        isFolderPickerOpen = if (canFolders) state.isFolderPickerOpen else false,
                         currentCollegeId = user?.profile?.college?.id,
                         availableSessions = if (userSessions.isNotEmpty()) userSessions else state.availableSessions,
                     )
@@ -218,6 +232,7 @@ class MySpaceViewModel @Inject constructor(
             val resourceTypeParam = snapshot.selectedResourceTypeFilter
             val activeFolderId = snapshot.activeFolderId
             val isTeacher = snapshot.isTeacher
+            val canUseFolders = snapshot.canUsePersonalFolders
 
             coroutineScope {
                 val uploadsDeferred = async {
@@ -233,16 +248,16 @@ class MySpaceViewModel @Inject constructor(
                         )
                     }
                 }
-                val foldersDeferred = async {
-                    runCatching { api.listFolders().data }.getOrNull()
-                }
+                val foldersDeferred = if (canUseFolders) {
+                    async { runCatching { api.listFolders().data }.getOrNull() }
+                } else null
                 val promoDeferred = if (isTeacher) {
                     async { runCatching { api.listPromotionRequests("PENDING").data }.getOrNull() }
                 } else null
                 val sessionsDeferred = if (isTeacher) {
                     async { runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }.getOrNull() }
                 } else null
-                val folderResDeferred = if (activeFolderId != null) {
+                val folderResDeferred = if (canUseFolders && activeFolderId != null) {
                     async {
                         runCatching {
                             api.listMyResources(folderId = activeFolderId, page = 1, pageSize = FOLDER_RESOURCES_PAGE_SIZE).data
@@ -251,7 +266,7 @@ class MySpaceViewModel @Inject constructor(
                 } else null
 
                 val uploadsResult = uploadsDeferred.await()
-                val folderTree = foldersDeferred.await()
+                val folderTree = foldersDeferred?.await()
                 val promos = promoDeferred?.await()
                 val sessions = sessionsDeferred?.await()
                 val folderResources = folderResDeferred?.await()

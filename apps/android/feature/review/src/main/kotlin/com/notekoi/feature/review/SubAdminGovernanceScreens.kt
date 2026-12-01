@@ -24,14 +24,18 @@ import com.notekoi.core.network.DeletionRequestItem
 import com.notekoi.core.network.EscalationItem
 import com.notekoi.core.network.EscalationResourceRef
 import com.notekoi.core.network.EscalationSourceRef
-import com.notekoi.core.network.ReportItem
 import com.notekoi.core.network.RoleAssignmentItem
 import com.notekoi.core.network.StudentDirectoryItem
 import com.notekoi.core.network.TeacherDirectoryItem
 import com.notekoi.core.network.VerificationCandidateItem
+import com.notekoi.core.ui.components.CompactRowTagSpec
+import com.notekoi.core.ui.components.FileRowAction
+import com.notekoi.core.ui.components.FileRowTagTone
+import com.notekoi.core.ui.components.NoteKoiCompactListRow
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiRowActionsSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.PaginatedFooter
 import com.notekoi.core.ui.components.PickerGroup
@@ -102,7 +106,7 @@ fun SubAdminTeacherVerificationScreen(
             )
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -149,7 +153,7 @@ fun SubAdminTeacherVerificationScreen(
 
                             Button(
                                 onClick = { verifyTarget = teacher },
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 4.dp)
@@ -204,7 +208,7 @@ private fun TeacherVerifySheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -248,7 +252,7 @@ private fun TeacherVerifySheet(
             ) {
                 OutlinedButton(
                     onClick = onRequestReject,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
@@ -258,7 +262,7 @@ private fun TeacherVerifySheet(
                 Button(
                     onClick = { onApprove(selectedDeptIds.toList()) },
                     enabled = selectedDeptIds.isNotEmpty(),
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Approve Teacher")
@@ -295,8 +299,83 @@ fun SubAdminRolesScreen(
     onSubmitAppoint: () -> Unit,
 ) {
     var revokeTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+    var actionTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+    var detailTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
     var showDeptFilterSheet by remember { mutableStateOf(false) }
     var showSessionFilterSheet by remember { mutableStateOf(false) }
+
+    actionTarget?.let { role ->
+        val isCr = role.role == UserRoleType.CR
+        val batchLabel = listOfNotNull(role.department?.name, role.session?.name)
+            .joinToString(" · ")
+            .ifBlank { role.scope }
+        NoteKoiRowActionsSheet(
+            title = role.name,
+            subtitle = "$batchLabel · ${role.email}",
+            leadingBadge = if (isCr) "CR" else "COCR",
+            badgeTone = if (isCr) FileRowTagTone.PRIMARY else FileRowTagTone.SECONDARY,
+            actions = listOf(
+                FileRowAction(
+                    id = "details",
+                    label = "Details",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailTarget = role },
+                ),
+                FileRowAction(
+                    id = "revoke",
+                    label = "Revoke Role",
+                    icon = Icons.Outlined.PersonRemove,
+                    isDestructive = true,
+                    onClick = { revokeTarget = role },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    detailTarget?.let { role ->
+        val batchLabel = listOfNotNull(role.department?.name, role.session?.name)
+            .joinToString(" · ")
+            .ifBlank { role.scope }
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = role.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(role.email, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "Role: ${role.role.name.replace("_", "-")} (${role.appointmentType.replace("_", " ")})",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Batch: $batchLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Assigned: ${formatShortDate(role.assignedAt)}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { detailTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
 
     revokeTarget?.let { role ->
         RejectReasonBottomSheet(
@@ -384,7 +463,7 @@ fun SubAdminRolesScreen(
             )
             Button(
                 onClick = onOpenAppointSheet,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
                 Icon(Icons.Outlined.PersonAddAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -459,66 +538,28 @@ fun SubAdminRolesScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.roles, key = { it.id }) { role ->
                             val isCr = role.role == UserRoleType.CR
-                            GovernanceCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        GovernancePillBadge(
-                                            text = if (isCr) "CR" else "CO-CR",
-                                            containerColor = if (isCr) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = if (isCr) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                        GovernancePillBadge(
-                                            text = role.appointmentType.replace("_", " "),
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        text = formatShortDate(role.assignedAt),
-                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Text(
-                                    text = role.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                )
-                                Text(
-                                    text = role.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                val batchLabel = listOfNotNull(role.department?.name, role.session?.name)
-                                    .joinToString(" · ")
-                                    .ifBlank { role.scope }
-                                Text(
-                                    text = batchLabel,
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-
-                                OutlinedButton(
-                                    onClick = { revokeTarget = role },
-                                    shape = RoundedCornerShape(999.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text("Revoke Role")
-                                }
-                            }
+                            val batchLabel = listOfNotNull(role.department?.name, role.session?.name)
+                                .joinToString(" · ")
+                                .ifBlank { role.scope }
+                            NoteKoiCompactListRow(
+                                leadingBadge = if (isCr) "CR" else "COCR",
+                                badgeTone = if (isCr) FileRowTagTone.PRIMARY else FileRowTagTone.SECONDARY,
+                                title = role.name,
+                                subtitle = "$batchLabel · ${formatShortDate(role.assignedAt)}",
+                                tags = listOf(
+                                    CompactRowTagSpec(
+                                        label = role.appointmentType.replace("_", " "),
+                                        tone = FileRowTagTone.NEUTRAL,
+                                    ),
+                                ),
+                                onClick = { detailTarget = role },
+                                onMoreClick = { actionTarget = role },
+                            )
                         }
                     }
                 }
@@ -618,7 +659,7 @@ private fun AppointCrSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = modalSheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         AppointCrSheetContent(
@@ -732,14 +773,14 @@ internal fun AppointCrSheetContent(
             placeholder = { Text("e.g. Elected batch representative for 2023-24") },
             minLines = 2,
             maxLines = 4,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth(),
         )
 
         if (!sheetState.inlineError.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -767,7 +808,7 @@ internal fun AppointCrSheetContent(
         ) {
             OutlinedButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
             ) {
                 Text("Cancel")
@@ -778,7 +819,7 @@ internal fun AppointCrSheetContent(
                     sheetState.session != null &&
                     sheetState.student != null &&
                     !sheetState.isSubmitting,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp),
             ) {
                 if (sheetState.isSubmitting) {
@@ -813,6 +854,68 @@ fun SubAdminStudentsScreen(
 ) {
     var showDeptSheet by remember { mutableStateOf(false) }
     var showSessionSheet by remember { mutableStateOf(false) }
+    var actionTarget by remember { mutableStateOf<StudentDirectoryItem?>(null) }
+    var detailTarget by remember { mutableStateOf<StudentDirectoryItem?>(null) }
+
+    actionTarget?.let { student ->
+        NoteKoiRowActionsSheet(
+            title = student.name,
+            subtitle = "${student.department.name} · ${student.session.name} · Reg ${student.regNo}",
+            leadingBadge = student.name.trim().take(2).uppercase().ifBlank { "ST" },
+            actions = listOf(
+                FileRowAction(
+                    id = "details",
+                    label = "View Details",
+                    icon = Icons.Outlined.Badge,
+                    onClick = { detailTarget = student },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    detailTarget?.let { student ->
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = student.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(student.email, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "Registration No: ${student.regNo}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "${student.department.name} · ${student.session.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (student.roles.isNotEmpty()) {
+                        Text(
+                            text = "Roles: ${student.roles.joinToString(", ") { it.role.name.replace("_", "-") }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { detailTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
 
     if (showDeptSheet) {
         SearchableSingleSelectSheet(
@@ -921,56 +1024,29 @@ fun SubAdminStudentsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.students, key = { it.profileId }) { student ->
-                            GovernanceCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = student.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.weight(1f),
+                            val tags = buildList {
+                                add(CompactRowTagSpec("Reg ${student.regNo}", FileRowTagTone.NEUTRAL))
+                                student.roles.forEach { roleSummary ->
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = roleSummary.role.name.replace("_", "-"),
+                                            tone = FileRowTagTone.SECONDARY,
+                                        ),
                                     )
-                                    GovernancePillBadge(
-                                        text = "Reg ${student.regNo}",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-
-                                Text(
-                                    text = student.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${student.department.name} · ${student.session.name}",
-                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        student.roles.forEach { roleSummary ->
-                                            GovernancePillBadge(
-                                                text = roleSummary.role.name.replace("_", "-"),
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            )
-                                        }
-                                    }
                                 }
                             }
+                            NoteKoiCompactListRow(
+                                leadingBadge = student.name.trim().take(2).uppercase().ifBlank { "ST" },
+                                title = student.name,
+                                subtitle = "${student.department.name} · ${student.session.name} · ${student.email}",
+                                tags = tags,
+                                onClick = { detailTarget = student },
+                                onMoreClick = { actionTarget = student },
+                            )
                         }
 
                         item(key = "students_footer") {
@@ -1007,6 +1083,74 @@ fun SubAdminTeachersScreen(
 ) {
     var showDeptFilterSheet by remember { mutableStateOf(false) }
     var manageTarget by remember { mutableStateOf<TeacherDirectoryItem?>(null) }
+    var actionTarget by remember { mutableStateOf<TeacherDirectoryItem?>(null) }
+    var detailTarget by remember { mutableStateOf<TeacherDirectoryItem?>(null) }
+
+    actionTarget?.let { teacher ->
+        val deptNames = teacher.departments.joinToString(", ") { it.name }
+            .ifBlank { "No departments assigned" }
+        NoteKoiRowActionsSheet(
+            title = teacher.name,
+            subtitle = "${teacher.email} · $deptNames",
+            leadingBadge = teacher.name.trim().take(2).uppercase().ifBlank { "TR" },
+            badgeTone = FileRowTagTone.SECONDARY,
+            actions = listOf(
+                FileRowAction(
+                    id = "manage_depts",
+                    label = "Manage Departments",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { manageTarget = teacher },
+                ),
+                FileRowAction(
+                    id = "details",
+                    label = "View Details",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailTarget = teacher },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    detailTarget?.let { teacher ->
+        val deptNames = teacher.departments.joinToString(", ") { it.name }
+            .ifBlank { "No departments assigned" }
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = teacher.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(teacher.email, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "Departments: $deptNames",
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (teacher.roles.isNotEmpty()) {
+                        Text(
+                            text = "Roles: ${teacher.roles.joinToString(", ") { it.role.name.replace("_", " ") }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { detailTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
 
     if (showDeptFilterSheet) {
         SearchableSingleSelectSheet(
@@ -1092,55 +1236,27 @@ fun SubAdminTeachersScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.teachers, key = { it.profileId }) { teacher ->
-                            GovernanceCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = teacher.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (teacher.roles.isNotEmpty()) {
-                                        GovernancePillBadge(
-                                            text = teacher.roles.first().role.name.replace("_", " "),
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text = teacher.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            val deptNames = teacher.departments.joinToString(", ") { it.name }
+                                .ifBlank { "No departments assigned" }
+                            val tags = teacher.roles.map { roleSummary ->
+                                CompactRowTagSpec(
+                                    label = roleSummary.role.name.replace("_", " "),
+                                    tone = FileRowTagTone.PRIMARY,
                                 )
-
-                                val deptNames = teacher.departments.joinToString(", ") { it.name }
-                                    .ifBlank { "No departments assigned" }
-                                Text(
-                                    text = "Departments: $deptNames",
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-
-                                OutlinedButton(
-                                    onClick = { manageTarget = teacher },
-                                    shape = RoundedCornerShape(999.dp),
-                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Manage Departments")
-                                }
                             }
+                            NoteKoiCompactListRow(
+                                leadingBadge = teacher.name.trim().take(2).uppercase().ifBlank { "TR" },
+                                badgeTone = FileRowTagTone.SECONDARY,
+                                title = teacher.name,
+                                subtitle = "${teacher.email} · $deptNames",
+                                tags = tags,
+                                onClick = { manageTarget = teacher },
+                                onMoreClick = { actionTarget = teacher },
+                            )
                         }
 
                         item(key = "teachers_footer") {
@@ -1234,7 +1350,7 @@ fun SubAdminReportsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -1281,7 +1397,7 @@ fun SubAdminReportsScreen(
 
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
@@ -1298,7 +1414,7 @@ fun SubAdminReportsScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { onOpenResource(rep.resourceId) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1306,7 +1422,7 @@ fun SubAdminReportsScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { onDismissReport(rep.id) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1314,7 +1430,7 @@ fun SubAdminReportsScreen(
                                         }
                                         Button(
                                             onClick = { onResolve(rep.id) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1324,7 +1440,7 @@ fun SubAdminReportsScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = { onOpenResource(rep.resourceId) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Open Resource")
@@ -1424,7 +1540,7 @@ fun SubAdminDeletionsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -1477,7 +1593,7 @@ fun SubAdminDeletionsScreen(
 
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
@@ -1494,7 +1610,7 @@ fun SubAdminDeletionsScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { onOpenResource(req.resourceId) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier.weight(0.85f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1502,7 +1618,7 @@ fun SubAdminDeletionsScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { denyTarget = req },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier.weight(0.85f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1510,7 +1626,7 @@ fun SubAdminDeletionsScreen(
                                         }
                                         Button(
                                             onClick = { approveTarget = req },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.error,
@@ -1524,7 +1640,7 @@ fun SubAdminDeletionsScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = { onOpenResource(req.resourceId) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Open Resource")
@@ -1607,7 +1723,7 @@ fun SubAdminEscalationsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -1662,7 +1778,7 @@ fun SubAdminEscalationsScreen(
                                 if (!sourceReason.isNullOrBlank()) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainer,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Column(
@@ -1684,7 +1800,7 @@ fun SubAdminEscalationsScreen(
 
                                 Surface(
                                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -1711,7 +1827,7 @@ fun SubAdminEscalationsScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { onOpenResource(esc.resourceId) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier.weight(0.85f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1719,7 +1835,7 @@ fun SubAdminEscalationsScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { onDecideEscalation(esc.id, spec.secondaryDecision) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             modifier = Modifier.weight(0.95f).defaultMinSize(minHeight = 48.dp),
                                         ) {
@@ -1733,7 +1849,7 @@ fun SubAdminEscalationsScreen(
                                                     onDecideEscalation(esc.id, spec.primaryDecision)
                                                 }
                                             },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             colors = if (isDeletion) {
                                                 ButtonDefaults.buttonColors(
@@ -1751,7 +1867,7 @@ fun SubAdminEscalationsScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = { onOpenResource(esc.resourceId) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Open Resource")
@@ -1888,6 +2004,81 @@ fun SubAdminEscalationsLightPreview() {
                 onLoadMore = {},
                 onOpenResource = {},
                 onDecideEscalation = { _, _ -> },
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "SubAdmin Roles Drive List (Dark)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
+@Composable
+fun SubAdminRolesDriveListDarkPreview() {
+    NoteKoiTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            SubAdminRolesScreen(
+                state = SubAdminGovernanceUiState(
+                    scope = SubAdminScopeInfo("col-1", "Rajshahi College"),
+                    roles = listOf(
+                        RoleAssignmentItem(
+                            id = "role-1",
+                            userId = "u-1",
+                            name = "Tanvir Ahmed",
+                            email = "tanvir.cse@rc.edu",
+                            role = UserRoleType.CR,
+                            scope = "CSE · 2023-24",
+                            appointmentType = "ELECTED",
+                            assignedAt = "2026-09-12T00:00:00Z",
+                            department = EntityRef("d-1", "CSE"),
+                            session = EntityRef("s-1", "2023-24"),
+                        ),
+                        RoleAssignmentItem(
+                            id = "role-2",
+                            userId = "u-2",
+                            name = "Sadia Islam",
+                            email = "sadia.cse@rc.edu",
+                            role = UserRoleType.CO_CR,
+                            scope = "CSE · 2023-24",
+                            appointmentType = "APPOINTED",
+                            assignedAt = "2026-09-14T00:00:00Z",
+                            department = EntityRef("d-1", "CSE"),
+                            session = EntityRef("s-1", "2023-24"),
+                        ),
+                        RoleAssignmentItem(
+                            id = "role-3",
+                            userId = "u-3",
+                            name = "Mehedi Hasan",
+                            email = "mehedi.eee@rc.edu",
+                            role = UserRoleType.CR,
+                            scope = "EEE · 2024-25",
+                            appointmentType = "ELECTED",
+                            assignedAt = "2026-10-01T00:00:00Z",
+                            department = EntityRef("d-2", "EEE"),
+                            session = EntityRef("s-2", "2024-25"),
+                        ),
+                    ),
+                ),
+                onSelectRoleType = {},
+                onSelectDeptFilter = {},
+                onSelectSessionFilter = {},
+                onRoleSessionSearchChange = {},
+                onLoadMoreRoleSessions = {},
+                onRefresh = {},
+                onRevokeRole = { _, _ -> },
+                onOpenAppointSheet = {},
+                onDismissAppointSheet = {},
+                onSelectAppointDept = {},
+                onAppointSessionSearchChange = {},
+                onLoadMoreAppointSessions = {},
+                onSelectAppointSession = {},
+                onAppointStudentSearchChange = {},
+                onSelectAppointStudent = {},
+                onSelectAppointRoleType = {},
+                onAppointReasonChange = {},
+                onSubmitAppoint = {},
             )
         }
     }

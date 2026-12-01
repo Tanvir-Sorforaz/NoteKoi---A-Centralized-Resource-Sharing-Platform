@@ -38,7 +38,6 @@ fun ProfileScreen(
     user: MeResponse,
     savedFiles: List<DownloadedFileEntity> = emptyList(),
     onUpdateDisplayName: (String) -> Unit,
-    onToggleCrossCollege: (Boolean) -> Unit,
     onClearPreviewCache: () -> Unit,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -51,8 +50,6 @@ fun ProfileScreen(
     val isStudentOrCr = profile?.kind == "student"
     val isTeacher = profile?.kind == "teacher"
     val isPlatformAdmin = user.type == UserType.PLATFORM_ADMIN
-    val currentCrossCollege = profile?.includeOtherColleges == true
-    var crossCollegeOptIn by remember(currentCrossCollege) { mutableStateOf(currentCrossCollege) }
 
     val standardFiles = remember(savedFiles) { savedFiles.filter { !it.isProtected } }
     val protectedFiles = remember(savedFiles) { savedFiles.filter { it.isProtected } }
@@ -90,9 +87,9 @@ fun ProfileScreen(
             color = MaterialTheme.colorScheme.onBackground,
         )
 
-        // 1. Verified Identity Card (24dp rounded, 1dp hairline border)
+        // 1. Verified Identity Card (12dp rounded, 1dp hairline border)
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(12.dp),
             color = noteKoiCardContainerColor(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -146,12 +143,12 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
-                            // Verification Status Pill
+                            // Verification Status Badge
                             val status = profile?.verificationStatus ?: ProfileVerificationStatus.PENDING_VERIFICATION
                             when (status) {
                                 ProfileVerificationStatus.ACTIVE -> {
                                     Surface(
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(6.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ) {
@@ -167,7 +164,7 @@ fun ProfileScreen(
                                 }
                                 ProfileVerificationStatus.PENDING_VERIFICATION -> {
                                     Surface(
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(6.dp),
                                         color = extColors.warningContainer,
                                         contentColor = extColors.onWarningContainer,
                                     ) {
@@ -183,7 +180,7 @@ fun ProfileScreen(
                                 }
                                 ProfileVerificationStatus.REJECTED -> {
                                     Surface(
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(6.dp),
                                         color = MaterialTheme.colorScheme.errorContainer,
                                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                     ) {
@@ -199,9 +196,9 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Account Type Pill
+                            // Account Type Badge
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ) {
@@ -219,7 +216,7 @@ fun ProfileScreen(
                 if (profile?.verificationStatus == ProfileVerificationStatus.REJECTED) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -234,7 +231,7 @@ fun ProfileScreen(
                             if (onOpenResubmitDialog != null) {
                                 Button(
                                     onClick = onOpenResubmitDialog,
-                                    shape = RoundedCornerShape(999.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.error,
                                         contentColor = MaterialTheme.colorScheme.onError,
@@ -331,9 +328,9 @@ fun ProfileScreen(
             }
         }
 
-        // 2. Account & Scope Settings Card
+        // 2. Account Settings Card
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
             color = noteKoiCardContainerColor(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -343,7 +340,7 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
-                    text = "Account & Scope Settings",
+                    text = "Account Settings",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
 
@@ -363,7 +360,7 @@ fun ProfileScreen(
                             value = editedName,
                             onValueChange = { editedName = it },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
                         )
                         Button(
@@ -373,46 +370,11 @@ fun ProfileScreen(
                                 }
                             },
                             enabled = editedName.isNotBlank() && editedName.trim() != user.name,
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         ) {
                             Text("Save", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                         }
-                    }
-                }
-
-                // Student Cross-College Opt-In
-                if (isStudentOrCr) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f).padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Include resources from other colleges",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            )
-                            Text(
-                                text = "Enables read-only access to approved study materials and notes shared across other colleges.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp,
-                            )
-                        }
-
-                        Switch(
-                            checked = crossCollegeOptIn,
-                            onCheckedChange = { checked ->
-                                crossCollegeOptIn = checked
-                                onToggleCrossCollege(checked)
-                            },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        )
                     }
                 }
             }
@@ -420,7 +382,7 @@ fun ProfileScreen(
 
         // 3. Offline Storage Card
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(12.dp),
             color = noteKoiCardContainerColor(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
@@ -450,7 +412,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
                     val standardRatio = if (totalBytes > 0) (standardBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -500,7 +462,7 @@ fun ProfileScreen(
                         onClearPreviewCache()
                         cacheClearedMessage = "Temporary preview cache cleared"
                     },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -521,7 +483,7 @@ fun ProfileScreen(
         // 4. Session & Security Card: Sign Out CTA (52dp height)
         Button(
             onClick = onSignOutClick,
-            shape = RoundedCornerShape(999.dp),
+            shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -635,7 +597,6 @@ private fun ProfileIdentityStudentCrPreview() {
             user = sampleUserStudentCr,
             savedFiles = emptyList(),
             onUpdateDisplayName = {},
-            onToggleCrossCollege = {},
             onClearPreviewCache = {},
             onSignOutClick = {},
         )
@@ -650,7 +611,6 @@ private fun ProfileIdentityTeacherDarkPreview() {
             user = sampleUserTeacher,
             savedFiles = emptyList(),
             onUpdateDisplayName = {},
-            onToggleCrossCollege = {},
             onClearPreviewCache = {},
             onSignOutClick = {},
         )

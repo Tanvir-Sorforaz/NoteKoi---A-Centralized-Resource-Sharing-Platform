@@ -381,7 +381,7 @@ fun HomeContent(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // =====================================================================
@@ -472,7 +472,7 @@ fun HomeContent(
 
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -567,7 +567,7 @@ fun HomeContent(
                     } else {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -578,7 +578,7 @@ fun HomeContent(
                             ) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.size(44.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -627,7 +627,7 @@ fun HomeContent(
                         } else if (uiState.activities.isEmpty()) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -643,7 +643,7 @@ fun HomeContent(
                                 uiState.activities.forEach { act ->
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainer,
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
@@ -654,7 +654,7 @@ fun HomeContent(
                                         ) {
                                             Surface(
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = RoundedCornerShape(8.dp),
                                                 modifier = Modifier.size(38.dp),
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
@@ -720,7 +720,7 @@ fun HomeContent(
                         } else if (uiState.courses.isEmpty()) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {

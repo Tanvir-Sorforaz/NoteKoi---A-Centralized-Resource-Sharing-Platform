@@ -50,6 +50,12 @@ enum class FileRowTagTone {
     NEUTRAL,
 }
 
+data class CompactRowTagSpec(
+    val label: String,
+    val tone: FileRowTagTone = FileRowTagTone.NEUTRAL,
+    val icon: ImageVector? = null,
+)
+
 fun fileTypeBadgeFor(mimeType: String?, resourceType: String? = null): String = when (mimeType) {
     "application/pdf" -> "PDF"
     "image/png" -> "PNG"
@@ -141,20 +147,12 @@ fun NoteKoiFileTypeTile(
 }
 
 @Composable
-private fun CompactRowTag(
+fun CompactRowTag(
     label: String,
     tone: FileRowTagTone,
     icon: ImageVector? = null,
 ) {
-    val extendedColors = LocalNoteKoiColors.current
-    val (bgColor, fgColor) = when (tone) {
-        FileRowTagTone.PRIMARY -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        FileRowTagTone.SECONDARY -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        FileRowTagTone.TERTIARY -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        FileRowTagTone.WARNING -> extendedColors.warningContainer to extendedColors.onWarningContainer
-        FileRowTagTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        FileRowTagTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val (bgColor, fgColor) = compactTagColors(tone)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -187,6 +185,166 @@ private fun CompactRowTag(
     }
 }
 
+@Composable
+private fun compactTagColors(tone: FileRowTagTone): Pair<Color, Color> {
+    val extendedColors = LocalNoteKoiColors.current
+    return when (tone) {
+        FileRowTagTone.PRIMARY -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        FileRowTagTone.SECONDARY -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        FileRowTagTone.TERTIARY -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        FileRowTagTone.WARNING -> extendedColors.warningContainer to extendedColors.onWarningContainer
+        FileRowTagTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        FileRowTagTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+/**
+ * Reusable Google Drive–style compact list row (~64–76.dp tall) for dense directories,
+ * governance queues, role lists, and academic structure CRUD lists.
+ */
+@Composable
+fun NoteKoiCompactListRow(
+    leadingBadge: String,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    tags: List<CompactRowTagSpec> = emptyList(),
+    badgeTone: FileRowTagTone = FileRowTagTone.PRIMARY,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    showDivider: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
+) {
+    val rowBg = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val (badgeBg, badgeFg) = compactTagColors(badgeTone)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(rowBg),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 64.dp)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(
+                    start = 16.dp,
+                    end = if (!selectionMode && onMoreClick != null) 4.dp else 16.dp,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (selectionMode) {
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = null,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = leadingBadge.take(4),
+                        style = NoteKoiMonoStyle.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp,
+                        ),
+                        color = badgeFg,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.5.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (tags.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        tags.forEach { tag ->
+                            CompactRowTag(
+                                label = tag.label,
+                                tone = tag.tone,
+                                icon = tag.icon,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!selectionMode && onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "More actions for $title",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+        }
+    }
+}
+
 /**
  * Google Drive–style compact file row (~68–76.dp height) for high-density file lists.
  */
@@ -210,6 +368,7 @@ fun NoteKoiFileRow(
     rejectionReason: String? = null,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    showMoreInSelectionMode: Boolean = false,
     showDivider: Boolean = true,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
@@ -368,7 +527,7 @@ fun NoteKoiFileRow(
                 }
             }
 
-            if (!selectionMode) {
+            if (!selectionMode || showMoreInSelectionMode) {
                 IconButton(
                     onClick = onMoreClick,
                     modifier = Modifier.size(48.dp),
@@ -406,6 +565,7 @@ fun NoteKoiFileRow(
     folderName: String? = null,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    showMoreInSelectionMode: Boolean = false,
     showDivider: Boolean = true,
 ) {
     val fileBadge = fileTypeBadgeFor(item.mimeType, item.resourceType)
@@ -430,6 +590,7 @@ fun NoteKoiFileRow(
         } else null,
         selectionMode = selectionMode,
         isSelected = isSelected,
+        showMoreInSelectionMode = showMoreInSelectionMode,
         showDivider = showDivider,
         onClick = onClick,
         onMoreClick = onMoreClick,
@@ -525,71 +686,167 @@ fun FileActionsSheetContent(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
 
-        actions.forEach { action ->
-            val tint = if (action.isDestructive) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
-            val iconTint = if (action.isDestructive) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
+        ActionSheetActionList(actions = actions, onDismiss = onDismiss)
+    }
+}
 
-            ListItem(
-                leadingContent = {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                    )
-                },
-                headlineContent = {
-                    Text(
-                        text = action.label,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = tint,
-                    )
-                },
-                supportingContent = action.subtitle?.let { sub ->
-                    {
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (action.isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable {
-                        onDismiss()
-                        action.onClick()
-                    },
-            )
-        }
+/**
+ * Clean ModalBottomSheet displaying row header + 52.dp ListItem actions for any NoteKoiCompactListRow.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NoteKoiRowActionsSheet(
+    title: String,
+    subtitle: String,
+    actions: List<FileRowAction>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingBadge: String? = null,
+    badgeTone: FileRowTagTone = FileRowTagTone.PRIMARY,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val (badgeBg, badgeFg) = compactTagColors(badgeTone)
 
-        Box(
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null,
+        modifier = modifier,
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
         ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Close",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                )
+                if (!leadingBadge.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = leadingBadge.take(4),
+                            style = NoteKoiMonoStyle.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp,
+                            ),
+                            color = badgeFg,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+
+            ActionSheetActionList(actions = actions, onDismiss = onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun ActionSheetActionList(
+    actions: List<FileRowAction>,
+    onDismiss: () -> Unit,
+) {
+    actions.forEach { action ->
+        val tint = if (action.isDestructive) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+        val iconTint = if (action.isDestructive) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        ListItem(
+            leadingContent = {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = action.label,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = tint,
+                )
+            },
+            supportingContent = action.subtitle?.let { sub ->
+                {
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (action.isDestructive) MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .clickable {
+                    onDismiss()
+                    action.onClick()
+                },
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        OutlinedButton(
+            onClick = onDismiss,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text(
+                text = "Close",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            )
         }
     }
 }

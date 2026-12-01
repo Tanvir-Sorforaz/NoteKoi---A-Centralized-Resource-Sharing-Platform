@@ -722,11 +722,11 @@ fun ResourceDetailContent(
 
         // Section 5: Secondary & Role Actions
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Owner folder management
-            if (state.isOwner) {
+            // Owner folder management (Teachers & Platform Admins only)
+            if (state.isOwner && state.canUsePersonalFolders) {
                 val linkedFolder = state.folders.find { it.id == detail?.folderId }
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -746,6 +746,38 @@ fun ResourceDetailContent(
                             Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
                                 text = "Folder: ${linkedFolder?.name ?: "Unassigned"}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                        Text(
+                            text = "Edit metadata",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            } else if (state.isOwner) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenEditMetadata),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = "Edit resource details",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             )
                         }

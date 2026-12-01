@@ -110,4 +110,16 @@ class LibraryPaginationTest {
         assertEquals(22, partialResult.items.size)
         assertFalse(partialResult.hasMore)
     }
+
+    @Test
+    fun `library scopes expose exact multi-scope labels and student default is My Session`() {
+        assertEquals(
+            listOf("My Session", "My College", "Platform"),
+            LibraryScope.entries.map { it.label },
+        )
+        val defaultState = LibraryUiState()
+        assertEquals(LibraryScope.MY_SESSION, defaultState.studentScope)
+        assertEquals(TeacherLibrarySubTab.MY_COURSES, defaultState.teacherSubTab)
+        assertEquals("newest", defaultState.sort)
+    }
 }

@@ -179,6 +179,8 @@ export const listResourcesQuerySchema = z.object({
   categoryId: z.preprocess(emptyToUndefined, z.uuid("Select a valid category").optional()),
   departmentId: z.preprocess(emptyToUndefined, z.uuid("Select a valid department").optional()),
   collegeId: z.preprocess(emptyToUndefined, z.uuid("Select a valid college").optional()),
+  sessionId: z.preprocess(emptyToUndefined, z.uuid("Select a valid session").optional()),
+  audience: z.preprocess(emptyToUndefined, z.enum(AUDIENCES, "Select an audience").optional()),
   resourceType: z.preprocess(emptyToUndefined, z.enum(RESOURCE_TYPES, "Select a resource type").optional()),
   keyword: z.preprocess(
     emptyToUndefined,

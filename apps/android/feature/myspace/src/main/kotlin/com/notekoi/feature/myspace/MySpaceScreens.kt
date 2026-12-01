@@ -45,6 +45,18 @@ import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 
 private const val UNASSIGNED_FOLDER_ID = "__UNASSIGNED__"
 
+enum class MySpaceTab(val label: String) {
+    UPLOADS("Uploads"),
+    FOLDERS("Folders"),
+    SAVED_OFFLINE("Saved offline"),
+}
+
+private fun initialMySpaceTab(initialTab: Int, canUsePersonalFolders: Boolean): MySpaceTab = when {
+    initialTab >= 2 -> MySpaceTab.SAVED_OFFLINE
+    initialTab == 1 && canUsePersonalFolders -> MySpaceTab.FOLDERS
+    else -> MySpaceTab.UPLOADS
+}
+
 // ---------------------------------------------------------------------------
 // Stateful My Space Screen
 // ---------------------------------------------------------------------------
@@ -60,8 +72,18 @@ fun MySpaceScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val savedOffline by viewModel.savedOffline.collectAsStateWithLifecycle()
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var selectedTab by remember(initialTab) {
+        mutableStateOf(initialMySpaceTab(initialTab, state.canUsePersonalFolders))
+    }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(initialTab, state.canUsePersonalFolders) {
+        if (initialTab == 1 && state.canUsePersonalFolders) {
+            selectedTab = MySpaceTab.FOLDERS
+        } else if (selectedTab == MySpaceTab.FOLDERS && !state.canUsePersonalFolders) {
+            selectedTab = MySpaceTab.UPLOADS
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadAll()
@@ -212,7 +234,7 @@ fun MySpaceScreen(
         )
     }
 
-    if (state.isFolderPickerOpen && state.movingResourceId != null) {
+    if (state.isFolderPickerOpen && state.movingResourceId != null && state.canUsePersonalFolders) {
         val movingResource = state.uploads.find { it.id == state.movingResourceId }
             ?: state.activeFolderResources.find { it.id == state.movingResourceId }
         FolderPickerBottomSheet(
@@ -244,7 +266,9 @@ fun MySpaceScreen(
         )
     }
 
-    val activeFolder = allFolders.find { it.id == state.activeFolderId }
+    val activeFolder = if (state.canUsePersonalFolders) {
+        allFolders.find { it.id == state.activeFolderId }
+    } else null
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeFolder != null) {
@@ -304,7 +328,7 @@ fun MySpaceScreen(
                 onUpdateOfflineCopy = onOpenResource,
                 onRemoveOffline = viewModel::removeOffline,
                 onUploadClick = onUploadClick,
-                onBrowseLibraryClick = { selectedTab = 0 },
+                onBrowseLibraryClick = { selectedTab = MySpaceTab.UPLOADS },
                 onOpenPromotionSheet = viewModel::openPromotionSheet,
                 onRefresh = viewModel::refreshAll,
                 onLoadMoreUploads = viewModel::loadNextUploadsPage,
@@ -330,8 +354,8 @@ fun MySpaceScreen(
 fun MySpaceContent(
     state: MySpaceUiState,
     savedOffline: List<DownloadedFileEntity>,
-    selectedTab: Int,
-    onTabSelect: (Int) -> Unit,
+    selectedTab: MySpaceTab,
+    onTabSelect: (MySpaceTab) -> Unit,
     onSearchQueryChange: (String) -> Unit = {},
     onOpenFilterSheet: () -> Unit = {},
     onResetFilters: () -> Unit = {},
@@ -356,6 +380,21 @@ fun MySpaceContent(
     onLoadMoreUploads: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val canUsePersonalFolders = state.canUsePersonalFolders
+    val visibleTabs = remember(canUsePersonalFolders) {
+        if (canUsePersonalFolders) {
+            listOf(MySpaceTab.UPLOADS, MySpaceTab.FOLDERS, MySpaceTab.SAVED_OFFLINE)
+        } else {
+            listOf(MySpaceTab.UPLOADS, MySpaceTab.SAVED_OFFLINE)
+        }
+    }
+    val resolvedTab = if (selectedTab == MySpaceTab.FOLDERS && !canUsePersonalFolders) {
+        MySpaceTab.UPLOADS
+    } else {
+        selectedTab
+    }
+    val selectedTabIndex = visibleTabs.indexOf(resolvedTab).coerceAtLeast(0)
+
     val allFolders = remember(state.folders, state.flatFolders) {
         if (state.flatFolders.isNotEmpty()) state.flatFolders else flattenFolderTree(state.folders)
     }
@@ -370,7 +409,7 @@ fun MySpaceContent(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (state.isTeacher && state.teacherBulkMode && selectedTab == 0) {
+            if (state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -414,60 +453,40 @@ fun MySpaceContent(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // M3 Primary Tab Row: Uploads | Folders | Saved offline
+            // M3 Primary Tab Row:
+            // Students & CRs: Uploads | Saved offline (2 tabs)
+            // Teachers & Platform Admins: Uploads | Folders | Saved offline (3 tabs)
             PrimaryTabRow(
-                selectedTabIndex = selectedTab,
+                selectedTabIndex = selectedTabIndex,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.primary,
                 divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
             ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { onTabSelect(0) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    text = {
-                        Text(
-                            text = "Uploads",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                        )
-                    },
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { onTabSelect(1) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    text = {
-                        Text(
-                            text = "Folders",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                        )
-                    },
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { onTabSelect(2) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    text = {
-                        Text(
-                            text = "Saved offline",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                        )
-                    },
-                )
+                visibleTabs.forEach { tab ->
+                    val isSelected = resolvedTab == tab
+                    Tab(
+                        selected = isSelected,
+                        onClick = { onTabSelect(tab) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        text = {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            )
+                        },
+                    )
+                }
             }
 
             // Tab Content
-            when (selectedTab) {
-                0 -> UploadsTabContent(
+            when (resolvedTab) {
+                MySpaceTab.UPLOADS -> UploadsTabContent(
                     uploads = state.uploads,
                     allFolders = allFolders,
                     folderPaths = folderPaths,
+                    canUsePersonalFolders = canUsePersonalFolders,
                     currentCollegeId = state.currentCollegeId,
                     searchQuery = state.searchQuery,
                     sortOption = state.sortOption,
@@ -498,7 +517,7 @@ fun MySpaceContent(
                     onRefresh = onRefresh,
                     onLoadMore = onLoadMoreUploads,
                 )
-                1 -> FoldersTabContent(
+                MySpaceTab.FOLDERS -> FoldersTabContent(
                     folders = rootFolders,
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
@@ -507,7 +526,7 @@ fun MySpaceContent(
                     onOpenEditFolder = onOpenEditFolder,
                     onOpenDeleteFolder = onOpenDeleteFolder,
                 )
-                2 -> SavedOfflineTabContent(
+                MySpaceTab.SAVED_OFFLINE -> SavedOfflineTabContent(
                     files = savedOffline,
                     onOpenOfflineFile = onOpenOfflineFile,
                     onUpdateOfflineCopy = onUpdateOfflineCopy,
@@ -529,6 +548,7 @@ private fun UploadsTabContent(
     uploads: List<ResourceListItem>,
     allFolders: List<FolderItem>,
     folderPaths: Map<String, String>,
+    canUsePersonalFolders: Boolean,
     currentCollegeId: String?,
     searchQuery: String,
     sortOption: String,
@@ -833,7 +853,7 @@ private fun UploadsTabContent(
                                 currentCollegeId = currentCollegeId,
                                 showStatusTag = true,
                                 showAudienceTag = true,
-                                folderName = linkedFolderPath,
+                                folderName = if (canUsePersonalFolders) linkedFolderPath else null,
                                 selectionMode = teacherBulkMode,
                                 isSelected = isSelected,
                                 onClick = {
@@ -880,15 +900,17 @@ private fun UploadsTabContent(
                             onClick = { detailsItem = item },
                         ),
                     )
-                    add(
-                        FileRowAction(
-                            id = "move_folder",
-                            label = "Assign / Move folder",
-                            icon = Icons.AutoMirrored.Outlined.DriveFileMove,
-                            subtitle = linkedFolderPath ?: "Currently unassigned",
-                            onClick = { onOpenMoveFolder(item.id) },
-                        ),
-                    )
+                    if (canUsePersonalFolders) {
+                        add(
+                            FileRowAction(
+                                id = "move_folder",
+                                label = "Assign / Move folder",
+                                icon = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                subtitle = linkedFolderPath ?: "Currently unassigned",
+                                onClick = { onOpenMoveFolder(item.id) },
+                            ),
+                        )
+                    }
                     add(
                         FileRowAction(
                             id = "upload_version",
@@ -2268,7 +2290,7 @@ private fun MySpaceUploadsDriveListLightPreview() {
                 selectedStatusFilter = "All",
             ),
             savedOffline = previewOffline,
-            selectedTab = 0,
+            selectedTab = MySpaceTab.UPLOADS,
             onTabSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
@@ -2301,7 +2323,7 @@ private fun MySpaceUploadsTeacherBulkSharePreview() {
                 selectedUploadIds = setOf("r1", "r2"),
             ),
             savedOffline = previewOffline,
-            selectedTab = 0,
+            selectedTab = MySpaceTab.UPLOADS,
             onTabSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
@@ -2326,9 +2348,9 @@ private fun MySpaceUploadsTeacherBulkSharePreview() {
 private fun MySpaceFoldersLightPreview() {
     NoteKoiTheme(darkTheme = false) {
         MySpaceContent(
-            state = MySpaceUiState(uploads = previewUploads, folders = previewFolders),
+            state = MySpaceUiState(uploads = previewUploads, folders = previewFolders, isTeacher = true),
             savedOffline = previewOffline,
-            selectedTab = 1,
+            selectedTab = MySpaceTab.FOLDERS,
             onTabSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},
@@ -2355,7 +2377,7 @@ private fun MySpaceSavedOfflineDarkPreview() {
         MySpaceContent(
             state = MySpaceUiState(uploads = previewUploads, folders = previewFolders),
             savedOffline = previewOffline,
-            selectedTab = 2,
+            selectedTab = MySpaceTab.SAVED_OFFLINE,
             onTabSelect = {},
             onToggleTeacherBulkMode = {},
             onToggleUploadSelect = {},

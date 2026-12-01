@@ -32,16 +32,24 @@ import com.notekoi.core.network.ModerationQueueItem
 import com.notekoi.core.network.ReportItem
 import com.notekoi.core.network.SemesterItem
 import com.notekoi.core.network.VerificationCandidateItem
+import com.notekoi.core.ui.components.CompactRowTagSpec
+import com.notekoi.core.ui.components.FileRowAction
+import com.notekoi.core.ui.components.FileRowTagTone
+import com.notekoi.core.ui.components.NoteKoiCompactListRow
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
+import com.notekoi.core.ui.components.NoteKoiFileActionsSheet
+import com.notekoi.core.ui.components.NoteKoiFileRow
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiRowActionsSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.PaginatedFooter
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
-import com.notekoi.core.ui.components.ProtectedBadge
 import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.components.SearchableSingleSelectSheet
+import com.notekoi.core.ui.components.buildFileActionSubtitle
+import com.notekoi.core.ui.components.fileTypeBadgeFor
 import com.notekoi.core.ui.theme.LocalNoteKoiColors
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
@@ -63,6 +71,72 @@ fun CrUploadQueueScreen(
 ) {
     var detailsTarget by remember { mutableStateOf<ResourceListItem?>(null) }
     var rejectTarget by remember { mutableStateOf<ModerationQueueItem?>(null) }
+    var actionTarget by remember { mutableStateOf<Pair<ModerationQueueItem, ResourceListItem>?>(null) }
+
+    val fallbackDept = EntityRef(
+        id = state.scope.departmentId ?: "",
+        name = state.scope.departmentName ?: "Department",
+    )
+    val fallbackCollege = state.scope.collegeId?.let {
+        EntityRef(it, state.scope.collegeName ?: "College")
+    }
+
+    actionTarget?.let { (queueItem, asResourceItem) ->
+        val inReview = queueItem.state == ResourceState.IN_REVIEW
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "preview",
+                    label = "Preview resource",
+                    icon = Icons.Outlined.Visibility,
+                    onClick = { onOpenResource(queueItem.id) },
+                ),
+            )
+            add(
+                FileRowAction(
+                    id = "details",
+                    label = "Details & provenance",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailsTarget = asResourceItem },
+                ),
+            )
+            if (!inReview) {
+                add(
+                    FileRowAction(
+                        id = "claim",
+                        label = "Claim review",
+                        icon = Icons.Outlined.AssignmentInd,
+                        onClick = { onClaimReview(queueItem.id) },
+                    ),
+                )
+            }
+            add(
+                FileRowAction(
+                    id = "approve",
+                    label = "Approve upload",
+                    icon = Icons.Outlined.CheckCircle,
+                    onClick = { onApprove(queueItem.id) },
+                ),
+            )
+            add(
+                FileRowAction(
+                    id = "reject",
+                    label = "Reject upload",
+                    icon = Icons.Outlined.Cancel,
+                    isDestructive = true,
+                    onClick = { rejectTarget = queueItem },
+                ),
+            )
+        }
+        NoteKoiFileActionsSheet(
+            title = queueItem.title,
+            subtitle = "${queueItem.course.name} · ${queueItem.category ?: "General"} · ${formatFileSize(queueItem.sizeBytes)} · Uploaded by ${queueItem.uploader.name}",
+            fileTypeBadge = fileTypeBadgeFor(queueItem.mimeType, queueItem.resourceType),
+            isProtected = queueItem.isProtected,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     detailsTarget?.let { item ->
         ResourceInfoBottomSheet(
@@ -110,18 +184,10 @@ fun CrUploadQueueScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.queueItems, key = { it.id }) { item ->
-                            val fallbackDept = EntityRef(
-                                id = state.scope.departmentId ?: "",
-                                name = state.scope.departmentName ?: "Department",
-                            )
-                            val fallbackCollege = state.scope.collegeId?.let {
-                                EntityRef(it, state.scope.collegeName ?: "College")
-                            }
                             val asResourceItem = item.toResourceListItem(
                                 fallbackCollegeId = state.scope.collegeId ?: "",
                                 fallbackDepartment = fallbackDept,
@@ -129,114 +195,14 @@ fun CrUploadQueueScreen(
                                 if (res.college == null && fallbackCollege != null) res.copy(college = fallbackCollege) else res
                             }
 
-                            val inReview = item.state == ResourceState.IN_REVIEW
-                            GovernanceCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        GovernancePillBadge(
-                                            text = fileBadgeFor(item.mimeType, item.resourceType),
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                        GovernancePillBadge(
-                                            text = if (inReview) "IN REVIEW" else "PENDING",
-                                            containerColor = if (inReview) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
-                                            contentColor = if (inReview) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                                        )
-                                        if (item.isProtected) {
-                                            ProtectedBadge()
-                                        }
-                                    }
-                                    Text(
-                                        text = formatShortDate(item.createdAt),
-                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-
-                                Text(
-                                    text = "${item.course.name} • ${item.category ?: "General"} • ${formatFileSize(item.sizeBytes)}",
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-
-                                Text(
-                                    text = "Uploaded by ${item.uploader.name}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-
-                                // Action Row 1: Preview, Details, Claim (when PENDING)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { onOpenResource(item.id) },
-                                        shape = RoundedCornerShape(999.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Preview", maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { detailsTarget = asResourceItem },
-                                        shape = RoundedCornerShape(999.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Details", maxLines = 1)
-                                    }
-                                    if (!inReview) {
-                                        OutlinedButton(
-                                            onClick = { onClaimReview(item.id) },
-                                            shape = RoundedCornerShape(999.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text("Claim", maxLines = 1)
-                                        }
-                                    }
-                                }
-
-                                // Action Row 2: Reject, Approve
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { rejectTarget = item },
-                                        shape = RoundedCornerShape(999.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Reject")
-                                    }
-                                    Button(
-                                        onClick = { onApprove(item.id) },
-                                        shape = RoundedCornerShape(999.dp),
-                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                                    ) {
-                                        Text("Approve")
-                                    }
-                                }
-                            }
+                            NoteKoiFileRow(
+                                item = asResourceItem,
+                                showStatusTag = true,
+                                showAudienceTag = false,
+                                folderName = item.category,
+                                onClick = { onOpenResource(item.id) },
+                                onMoreClick = { actionTarget = item to asResourceItem },
+                            )
                         }
 
                         item(key = "queue_footer") {
@@ -270,6 +236,82 @@ fun CrModerationHistoryScreen(
     onLoadMore: () -> Unit,
     onOpenResource: (String) -> Unit,
 ) {
+    var actionTarget by remember { mutableStateOf<com.notekoi.core.network.ModerationHistoryItem?>(null) }
+    var reasonTarget by remember { mutableStateOf<com.notekoi.core.network.ModerationHistoryItem?>(null) }
+
+    actionTarget?.let { h ->
+        val isApproved = h.decision == "APPROVED"
+        val actions = buildList {
+            add(
+                FileRowAction(
+                    id = "open",
+                    label = "Open resource",
+                    icon = Icons.Outlined.Visibility,
+                    onClick = { onOpenResource(h.id) },
+                ),
+            )
+            if (!h.reason.isNullOrBlank()) {
+                add(
+                    FileRowAction(
+                        id = "reason",
+                        label = "View decision reason",
+                        icon = Icons.Outlined.Info,
+                        onClick = { reasonTarget = h },
+                    ),
+                )
+            }
+        }
+        NoteKoiRowActionsSheet(
+            title = h.title,
+            subtitle = "By ${h.uploader.name} · ${h.course.name} · ${formatShortDate(h.decidedAt)}",
+            leadingBadge = if (isApproved) "OK" else "REJ",
+            badgeTone = if (isApproved) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+            actions = actions,
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    reasonTarget?.let { h ->
+        AlertDialog(
+            onDismissRequest = { reasonTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = if (h.decision == "APPROVED") "Approval Note" else "Rejection Reason",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = h.title,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = h.reason.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { reasonTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
     PullToRefreshBox(
         isRefreshing = state.isHistoryRefreshing,
         onRefresh = onRefresh,
@@ -288,62 +330,36 @@ fun CrModerationHistoryScreen(
             )
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(state.historyItems, key = { it.id }) { h ->
                         val isApproved = h.decision == "APPROVED"
-                        GovernanceCard(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable { onOpenResource(h.id) },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                GovernancePillBadge(
-                                    text = if (isApproved) "APPROVED" else "REJECTED",
-                                    containerColor = if (isApproved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = if (isApproved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                                Text(
-                                    text = formatShortDate(h.decidedAt),
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            Text(
-                                text = h.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                        val tags = buildList {
+                            add(
+                                CompactRowTagSpec(
+                                    label = if (isApproved) "Approved" else "Rejected",
+                                    tone = if (isApproved) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                ),
                             )
-
-                            Text(
-                                text = "By ${h.uploader.name} • ${h.course.name}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            if (!h.reason.isNullOrBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "Reason: ${h.reason}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(10.dp),
-                                    )
-                                }
+                            h.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                                add(
+                                    CompactRowTagSpec(
+                                        label = reason,
+                                        tone = FileRowTagTone.ERROR,
+                                    ),
+                                )
                             }
                         }
+                        NoteKoiCompactListRow(
+                            leadingBadge = if (isApproved) "OK" else "REJ",
+                            badgeTone = if (isApproved) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                            title = h.title,
+                            subtitle = "By ${h.uploader.name} · ${h.course.name} · ${formatShortDate(h.decidedAt)}",
+                            tags = tags,
+                            onClick = { onOpenResource(h.id) },
+                            onMoreClick = { actionTarget = h },
+                        )
                     }
 
                     item(key = "history_footer") {
@@ -382,7 +398,39 @@ fun CrBulkPromoteScreen(
     onOpenResource: (String) -> Unit,
 ) {
     var detailsTarget by remember { mutableStateOf<ResourceListItem?>(null) }
+    var actionTarget by remember { mutableStateOf<ResourceListItem?>(null) }
     var showConfirmDialog by remember { mutableStateOf(false) }
+
+    actionTarget?.let { item ->
+        val isSelected = item.id in state.bulkSelectedIds
+        NoteKoiFileActionsSheet(
+            title = item.title,
+            subtitle = buildFileActionSubtitle(item),
+            fileTypeBadge = fileTypeBadgeFor(item.mimeType, item.resourceType),
+            isProtected = item.isProtected,
+            actions = listOf(
+                FileRowAction(
+                    id = "toggle",
+                    label = if (isSelected) "Remove from selection" else "Select for promotion",
+                    icon = if (isSelected) Icons.Outlined.CheckBoxOutlineBlank else Icons.Outlined.CheckBox,
+                    onClick = { onToggleSelect(item.id) },
+                ),
+                FileRowAction(
+                    id = "details",
+                    label = "Details & provenance",
+                    icon = Icons.Outlined.Info,
+                    onClick = { detailsTarget = item },
+                ),
+                FileRowAction(
+                    id = "open",
+                    label = "Open resource",
+                    icon = Icons.Outlined.Visibility,
+                    onClick = { onOpenResource(item.id) },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
 
     detailsTarget?.let { item ->
         ResourceInfoBottomSheet(
@@ -467,90 +515,22 @@ fun CrBulkPromoteScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.bulkItems, key = { it.id }) { item ->
                             val isSelected = item.id in state.bulkSelectedIds
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
-                                border = BorderStroke(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
-                                    } else {
-                                        com.notekoi.core.ui.theme.noteKoiCardContainerColor()
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clickable { onToggleSelect(item.id) },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Checkbox(
-                                        checked = isSelected,
-                                        onCheckedChange = { onToggleSelect(item.id) },
-                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                    )
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            GovernancePillBadge(
-                                                text = fileBadgeFor(item.mimeType, item.resourceType),
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            )
-                                            Text(
-                                                text = item.course.name,
-                                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "By ${item.uploader.name} • ${formatFileSize(item.sizeBytes)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (item.isProtected) {
-                                                ProtectedBadge()
-                                            }
-                                            OutlinedButton(
-                                                onClick = { detailsTarget = item },
-                                                shape = RoundedCornerShape(999.dp),
-                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                            ) {
-                                                Text("Details")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            NoteKoiFileRow(
+                                item = item,
+                                currentCollegeId = state.scope.collegeId,
+                                showStatusTag = false,
+                                showAudienceTag = false,
+                                selectionMode = true,
+                                isSelected = isSelected,
+                                showMoreInSelectionMode = true,
+                                onClick = { onToggleSelect(item.id) },
+                                onMoreClick = { actionTarget = item },
+                            )
                         }
 
                         item(key = "bulk_footer") {
@@ -584,7 +564,7 @@ fun CrBulkPromoteScreen(
                     Button(
                         onClick = { showConfirmDialog = true },
                         enabled = selectedCount > 0 && !state.isBulkPromoting,
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 52.dp),
@@ -657,7 +637,7 @@ fun CrStudentVerificationScreen(
             )
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -714,7 +694,7 @@ fun CrStudentVerificationScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { rejectTarget = student },
-                                    shape = RoundedCornerShape(999.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
@@ -723,7 +703,7 @@ fun CrStudentVerificationScreen(
                                 }
                                 Button(
                                     onClick = { onApprove(student.profileId) },
-                                    shape = RoundedCornerShape(999.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                 ) {
                                     Text("Approve")
@@ -755,6 +735,65 @@ fun CrBatchDirectoryScreen(
     onSearchChange: (String) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    var detailTarget by remember { mutableStateOf<com.notekoi.core.network.BatchStudentItem?>(null) }
+    var actionTarget by remember { mutableStateOf<com.notekoi.core.network.BatchStudentItem?>(null) }
+
+    actionTarget?.let { student ->
+        NoteKoiRowActionsSheet(
+            title = student.name,
+            subtitle = "Reg ${student.regNo ?: "—"} · Verified batch member",
+            leadingBadge = student.name.trim().take(2).uppercase().ifBlank { "ST" },
+            actions = listOf(
+                FileRowAction(
+                    id = "details",
+                    label = "View student details",
+                    icon = Icons.Outlined.Badge,
+                    onClick = { detailTarget = student },
+                ),
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
+
+    detailTarget?.let { student ->
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = student.name,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Registration No: ${student.regNo ?: "—"}",
+                        style = NoteKoiMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    )
+                    Text(
+                        text = "Batch role: ${student.role.replace("_", "-")}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Status: Verified student",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { detailTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -794,50 +833,29 @@ fun CrBatchDirectoryScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(state.batchStudents, key = { it.profileId }) { student ->
-                            GovernanceCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = student.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            GovernancePillBadge(
-                                                text = "Reg ${student.regNo ?: "—"}",
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            if (student.role != "STUDENT") {
-                                                GovernancePillBadge(
-                                                    text = student.role.replace("_", "-"),
-                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    GovernancePillBadge(
-                                        text = "Verified",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            val tags = buildList {
+                                add(CompactRowTagSpec("Verified", FileRowTagTone.PRIMARY))
+                                if (student.role != "STUDENT") {
+                                    add(
+                                        CompactRowTagSpec(
+                                            label = student.role.replace("_", "-"),
+                                            tone = FileRowTagTone.SECONDARY,
+                                        ),
                                     )
                                 }
                             }
+                            NoteKoiCompactListRow(
+                                leadingBadge = student.name.trim().take(2).uppercase().ifBlank { "ST" },
+                                title = student.name,
+                                subtitle = "Reg ${student.regNo ?: "—"}",
+                                tags = tags,
+                                onClick = { detailTarget = student },
+                                onMoreClick = { actionTarget = student },
+                            )
                         }
                     }
                 }
@@ -899,7 +917,7 @@ fun CrBatchReportsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -937,7 +955,7 @@ fun CrBatchReportsScreen(
 
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
@@ -954,14 +972,14 @@ fun CrBatchReportsScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { onOpenResource(rep.resourceId) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("Open")
                                         }
                                         Button(
                                             onClick = { onResolve(rep.id) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("Resolve")
@@ -973,14 +991,14 @@ fun CrBatchReportsScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { onDismissReport(rep.id) },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                                         ) {
                                             Text("Dismiss")
                                         }
                                         OutlinedButton(
                                             onClick = { escalateTarget = rep },
-                                            shape = RoundedCornerShape(999.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
                                             modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 48.dp),
@@ -991,7 +1009,7 @@ fun CrBatchReportsScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = { onOpenResource(rep.resourceId) },
-                                        shape = RoundedCornerShape(999.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                                     ) {
                                         Text("Open Resource")
@@ -1181,7 +1199,7 @@ fun CrCourseCategoriesScreen(
                 Button(
                     onClick = { showAddDialog = true },
                     enabled = !state.isCategoryMutating,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1192,7 +1210,7 @@ fun CrCourseCategoriesScreen(
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                contentPadding = PaddingValues(bottom = 96.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // Locked system category row
@@ -1287,6 +1305,7 @@ private fun CategoryNameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
         title = { Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) },
         text = {
             OutlinedTextField(
@@ -1295,7 +1314,7 @@ private fun CategoryNameDialog(
                 label = { Text("Category name") },
                 placeholder = { Text("e.g. Midterm Notes") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
                 supportingText = {
                     if (value.trim().equals("sir's slides", ignoreCase = true)) {
@@ -1310,7 +1329,7 @@ private fun CategoryNameDialog(
             Button(
                 onClick = { onConfirm(value.trim()) },
                 enabled = valid,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(confirmLabel)
@@ -1371,7 +1390,7 @@ fun CrPromotionRequestsScreen(
                 )
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -1453,7 +1472,7 @@ private fun PromotionRequestCard(
         if (!item.note.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -1467,7 +1486,7 @@ private fun PromotionRequestCard(
         if (item.status == PromotionRequestStatus.DISMISSED && !item.decisionReason.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(

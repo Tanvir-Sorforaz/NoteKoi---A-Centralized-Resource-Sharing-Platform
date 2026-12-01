@@ -110,7 +110,7 @@ fun GovernanceCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = noteKoiCardContainerColor()),
         modifier = modifier.fillMaxWidth(),
@@ -149,7 +149,7 @@ fun GovernanceFilterRow(
                         ),
                     )
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             )
         }
@@ -191,7 +191,7 @@ fun GovernanceSearchField(
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp),
@@ -208,7 +208,7 @@ fun GovernancePillBadge(
     Surface(
         color = containerColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(6.dp),
         modifier = modifier,
     ) {
         Text(
@@ -216,7 +216,7 @@ fun GovernancePillBadge(
             style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
@@ -237,7 +237,7 @@ fun RejectReasonBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -267,7 +267,7 @@ fun RejectReasonBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
                 maxLines = 6,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(10.dp),
                 supportingText = {
                     Text(
                         text = if (trimmedLen < minLength) {
@@ -286,7 +286,7 @@ fun RejectReasonBottomSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Cancel")
@@ -294,7 +294,7 @@ fun RejectReasonBottomSheet(
                 Button(
                     onClick = { onConfirm(reason.trim()) },
                     enabled = trimmedLen >= minLength,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
@@ -320,7 +320,7 @@ fun EscalateReasonBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
@@ -350,7 +350,7 @@ fun EscalateReasonBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
                 maxLines = 5,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(10.dp),
                 supportingText = {
                     Text(
                         text = if (trimmedLen < minLength) {
@@ -369,7 +369,7 @@ fun EscalateReasonBottomSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Cancel")
@@ -377,7 +377,7 @@ fun EscalateReasonBottomSheet(
                 Button(
                     onClick = { onConfirm(reason.trim()) },
                     enabled = trimmedLen >= minLength,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Escalate")
@@ -398,6 +398,7 @@ fun ConfirmActionDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
         title = {
             Text(
                 text = title,
@@ -414,7 +415,7 @@ fun ConfirmActionDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = if (isDestructive) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,

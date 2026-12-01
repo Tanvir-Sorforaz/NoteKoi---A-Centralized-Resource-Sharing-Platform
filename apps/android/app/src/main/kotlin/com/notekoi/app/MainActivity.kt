@@ -36,7 +36,6 @@ import com.notekoi.core.model.UserType
 import com.notekoi.core.network.LogoutRequest
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.UpdateProfileRequest
-import com.notekoi.core.network.UpdateStudentProfileRequest
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
 import com.notekoi.core.ui.components.NoteKoiUploadFab
@@ -110,14 +109,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
-                    onToggleCrossCollege = { enabled ->
-                        scope.launch {
-                            runCatching {
-                                val updated = api.updateStudentOtherColleges(UpdateStudentProfileRequest(includeOtherColleges = enabled)).data
-                                sessionManager.updateUser(updated)
-                            }
-                        }
-                    },
                     onClearPreviewCache = {
                         runCatching {
                             cacheDir.deleteRecursively()
@@ -144,7 +135,6 @@ fun NoteKoiAppShell(
     onAcknowledgeRevocation: () -> Unit,
     onSignOut: () -> Unit,
     onUpdateDisplayName: (String) -> Unit = {},
-    onToggleCrossCollege: (Boolean) -> Unit = {},
     onClearPreviewCache: () -> Unit = {},
     savedFiles: List<DownloadedFileEntity> = emptyList(),
 ) {
@@ -515,7 +505,6 @@ fun NoteKoiAppShell(
                                         user = auth.user,
                                         savedFiles = savedFiles,
                                         onUpdateDisplayName = onUpdateDisplayName,
-                                        onToggleCrossCollege = onToggleCrossCollege,
                                         onClearPreviewCache = onClearPreviewCache,
                                         onSignOutClick = { showSignOutConfirm = true },
                                         onOpenResubmitDialog = { showResubmitDialog = true },

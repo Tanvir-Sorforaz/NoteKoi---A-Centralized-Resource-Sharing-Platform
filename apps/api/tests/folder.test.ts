@@ -201,8 +201,8 @@ describeWithDatabase("folders (S4-B1)", () => {
     expect(guest.body.code).toBe("NOT_AUTHENTICATED");
 
     const studentFolder = await createFolder(fixtures.student.cookie, `Student Folder ${runId}`);
-    expect(studentFolder.status).toBe(201);
-    expect(studentFolder.body.data.name).toBe(`Student Folder ${runId}`);
+    expect(studentFolder.status).toBe(403);
+    expect(studentFolder.body.code).toBe("FORBIDDEN_ROLE");
   });
 
   it("scopes folders and course-linked roots to the owner's assigned departments", async () => {

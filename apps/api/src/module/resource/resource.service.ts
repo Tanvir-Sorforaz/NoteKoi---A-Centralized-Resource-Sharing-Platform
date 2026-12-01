@@ -252,6 +252,8 @@ const resolveUploadContext = async (
       if (!category) throw AppError.badRequest("Choose a category in this semester course", "INVALID_CATEGORY");
       categoryId = category.id;
     }
+  } else if (input.categoryId) {
+    throw AppError.badRequest("Choose a semester course before selecting a category", "INVALID_CATEGORY");
   }
 
   const audience = input.audience ?? policy.defaultAudience;
@@ -405,6 +407,18 @@ const assertProtectedCompatibleMime = (mimeType: string | null | undefined): voi
   }
 };
 
+const canManagePersonalFolders = (auth: AuthUser): boolean =>
+  isPlatformAdmin(auth.roles) || (auth.type === "TEACHER" && auth.profile?.kind === "teacher");
+
+const assertPersonalFolderAllowed = (auth: AuthUser, folderId: string | null | undefined): void => {
+  if (folderId !== undefined && folderId !== null && !canManagePersonalFolders(auth)) {
+    throw AppError.forbidden(
+      "Only teachers and Platform Admins can assign personal folders",
+      "FORBIDDEN_ROLE",
+    );
+  }
+};
+
 const ensureOwnedActiveFolder = async (userId: string, folderId: string): Promise<void> => {
   const folder = await prisma.folder.findFirst({
     where: { id: folderId, ownerId: userId, state: "ACTIVE" },
@@ -490,6 +504,17 @@ export const completeUploadSession = async (
   }
 
   const isDrive = storageDriver() === "GOOGLE_DRIVE";
+  if (input.folderId !== undefined && input.folderId !== null) {
+    try {
+      assertPersonalFolderAllowed(auth, input.folderId);
+    } catch (err) {
+      if (isDrive && input.driveFileId) {
+        await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
   let verifiedFile: VerifiedDriveFile | null = null;
 
   if (isDrive) {
@@ -674,7 +699,13 @@ export const completeUploadSession = async (
   };
 
   if (uploadInput.folderId) {
-    await ensureOwnedActiveFolder(auth.userId, uploadInput.folderId);
+    try {
+      assertPersonalFolderAllowed(auth, uploadInput.folderId);
+      await ensureOwnedActiveFolder(auth.userId, uploadInput.folderId);
+    } catch (err) {
+      if (input.driveFileId && isDrive) await deleteDriveFile(input.driveFileId).catch(() => undefined);
+      throw err;
+    }
   }
 
   const context = await resolveUploadContext(auth, uploadInput);
@@ -781,6 +812,7 @@ export const uploadResource = async (
   if (input.isProtected) {
     assertProtectedCompatibleMime(file.mimetype);
   }
+  assertPersonalFolderAllowed(auth, input.folderId);
   if (input.folderId) {
     await ensureOwnedActiveFolder(auth.userId, input.folderId);
   }
@@ -988,6 +1020,7 @@ export const editResourceMetadata = async (
   if (input.isProtected === true && !owned.isProtected) {
     assertProtectedCompatibleMime(owned.currentVersion?.physicalFile?.mimeType);
   }
+  assertPersonalFolderAllowed(auth, input.folderId);
   if (typeof input.folderId === "string") {
     await ensureOwnedActiveFolder(auth.userId, input.folderId);
   }
@@ -1866,6 +1899,15 @@ const buildListFilters = (query: ListResourcesQuery): Prisma.ResourceWhereInput[
   if (query.categoryId) filters.push({ categoryId: query.categoryId });
   if (query.departmentId) filters.push({ departmentId: query.departmentId });
   if (query.collegeId) filters.push({ collegeId: query.collegeId });
+  if (query.sessionId) {
+    filters.push({
+      OR: [
+        { sessionId: query.sessionId },
+        { batchGrants: { some: { sessionId: query.sessionId } } },
+      ],
+    });
+  }
+  if (query.audience) filters.push({ audience: query.audience });
   if (query.resourceType) filters.push({ resourceType: query.resourceType });
 
   if (query.keyword) {

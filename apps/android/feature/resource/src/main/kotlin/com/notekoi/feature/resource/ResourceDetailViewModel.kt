@@ -71,6 +71,7 @@ data class ResourceDetailUiState(
     val isTeacher: Boolean = false,
     val isCr: Boolean = false,
     val isAdmin: Boolean = false,
+    val canUsePersonalFolders: Boolean = false,
     val isPromotionRequestSheetOpen: Boolean = false,
     val isPromotionRequested: Boolean = false,
     val userEmail: String = "",
@@ -113,7 +114,12 @@ class ResourceDetailViewModel @Inject constructor(
             val existingOffline = downloadedFileDao.getById(resourceId)
             val currentUser = (sessionManager.state.value as? SessionState.Authenticated)?.user
 
-            val foldersResult = if (currentUser != null) {
+            val isTeacherUser = currentUser?.type == UserType.TEACHER
+            val isPlatformAdminUser = currentUser?.type == UserType.PLATFORM_ADMIN ||
+                currentUser?.roles?.any { it.role == UserRoleType.PLATFORM_ADMIN } == true
+            val canFolders = isTeacherUser || isPlatformAdminUser
+
+            val foldersResult = if (canFolders) {
                 runCatching { api.listFolders().data }.getOrDefault(emptyList())
             } else {
                 emptyList()
@@ -122,7 +128,7 @@ class ResourceDetailViewModel @Inject constructor(
             runCatching { api.getResource(resourceId).data }
                 .onSuccess { detail ->
                     val isOwner = currentUser != null && currentUser.id == detail.uploader.id
-                    val isTeacher = currentUser?.type == UserType.TEACHER
+                    val isTeacher = isTeacherUser
                     val isCr = currentUser?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
                     val isAdmin = currentUser?.roles?.any {
                         it.role == UserRoleType.SUB_ADMIN || it.role == UserRoleType.PLATFORM_ADMIN
@@ -153,6 +159,7 @@ class ResourceDetailViewModel @Inject constructor(
                             isTeacher = isTeacher,
                             isCr = isCr,
                             isAdmin = isAdmin,
+                            canUsePersonalFolders = canFolders,
                             userEmail = currentUser?.email ?: "",
                         )
                     }
@@ -164,6 +171,7 @@ class ResourceDetailViewModel @Inject constructor(
                             isLoading = false,
                             offlineFile = existingOffline,
                             folders = foldersResult,
+                            canUsePersonalFolders = canFolders,
                             errorMessage = if (existingOffline != null) null else mapped.message,
                             isOfflineSaved = existingOffline != null,
                             userEmail = currentUser?.email ?: "",
