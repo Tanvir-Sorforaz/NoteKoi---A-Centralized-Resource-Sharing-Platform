@@ -348,12 +348,25 @@ fun NoteKoiCompactListRow(
 /**
  * Google Drive–style compact file row (~68–76.dp height) for high-density file lists.
  */
+fun formatFileRowMetaPrefix(
+    courseName: String,
+    sessionName: String? = null,
+    versionLabel: String? = "v1",
+    sizeLabel: String? = null,
+): String = listOfNotNull(
+    courseName.takeIf { it.isNotBlank() },
+    sessionName?.takeIf { it.isNotBlank() },
+    versionLabel?.takeIf { it.isNotBlank() },
+    sizeLabel?.takeIf { it.isNotBlank() },
+).joinToString(" · ")
+
 @Composable
 fun NoteKoiFileRow(
     title: String,
     courseName: String,
     fileTypeBadge: String,
     modifier: Modifier = Modifier,
+    sessionName: String? = null,
     versionLabel: String? = "v1",
     sizeLabel: String? = null,
     collegeName: String? = null,
@@ -379,11 +392,12 @@ fun NoteKoiFileRow(
         MaterialTheme.colorScheme.surface
     }
 
-    val metaPrefix = listOfNotNull(
-        courseName.takeIf { it.isNotBlank() },
-        versionLabel?.takeIf { it.isNotBlank() },
-        sizeLabel?.takeIf { it.isNotBlank() },
-    ).joinToString(" · ")
+    val metaPrefix = formatFileRowMetaPrefix(
+        courseName = courseName,
+        sessionName = sessionName,
+        versionLabel = versionLabel,
+        sizeLabel = sizeLabel,
+    )
 
     val hasTags = !statusLabel.isNullOrBlank() ||
         !audienceLabel.isNullOrBlank() ||
@@ -576,6 +590,7 @@ fun NoteKoiFileRow(
         title = item.title,
         courseName = item.course.name,
         fileTypeBadge = fileBadge,
+        sessionName = item.session?.name,
         versionLabel = "v${item.versionNo ?: 1}",
         sizeLabel = sizeText,
         collegeName = item.college?.name ?: if (isCrossCollege) "Other college" else null,
@@ -614,12 +629,9 @@ fun NoteKoiFileActionsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
         modifier = modifier,
     ) {
         FileActionsSheetContent(
@@ -707,18 +719,14 @@ fun NoteKoiRowActionsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val (badgeBg, badgeFg) = compactTagColors(badgeTone)
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
         modifier = modifier,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(bottom = 12.dp),
         ) {
             Row(

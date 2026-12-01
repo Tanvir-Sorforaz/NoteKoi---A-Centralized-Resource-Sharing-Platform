@@ -35,6 +35,7 @@ import com.notekoi.core.ui.components.NoteKoiCompactListRow
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
 import com.notekoi.core.ui.components.NoteKoiRowActionsSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.PaginatedFooter
@@ -206,10 +207,8 @@ private fun TeacherVerifySheet(
         allDepts.filter { it.id in selectedDeptIds }.map { it.name }
     }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -656,11 +655,9 @@ private fun AppointCrSheet(
     }
 
     val modalSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = modalSheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         AppointCrSheetContent(
             collegeName = collegeName,

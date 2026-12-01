@@ -65,6 +65,7 @@ private fun initialMySpaceTab(initialTab: Int, canUsePersonalFolders: Boolean): 
 fun MySpaceScreen(
     initialTab: Int = 0,
     onOpenResource: (String) -> Unit,
+    onViewNow: (String) -> Unit = onOpenResource,
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
     onUploadClick: () -> Unit,
     onOpenUploadNewVersion: (String) -> Unit = onOpenResource,
@@ -301,6 +302,7 @@ fun MySpaceScreen(
                 onDeleteFolder = viewModel::openDeleteFolderDialog,
                 onRefresh = viewModel::refreshActiveFolder,
                 onOpenResource = onOpenResource,
+                onViewNow = onViewNow,
                 onUnlinkResource = { resId -> viewModel.moveResourceToFolder(resId, null) },
                 onUploadToFolder = onUploadClick,
             )
@@ -318,6 +320,7 @@ fun MySpaceScreen(
                 onOpenBulkShare = viewModel::openBulkShareSheet,
                 onOpenShareForResource = viewModel::openShareSheetForResource,
                 onOpenResource = onOpenResource,
+                onViewNow = onViewNow,
                 onOpenUploadNewVersion = onOpenUploadNewVersion,
                 onOpenMoveFolder = viewModel::openMoveFolder,
                 onOpenFolder = viewModel::openFolder,
@@ -364,6 +367,7 @@ fun MySpaceContent(
     onOpenBulkShare: () -> Unit,
     onOpenShareForResource: (String) -> Unit = {},
     onOpenResource: (String) -> Unit,
+    onViewNow: (String) -> Unit = onOpenResource,
     onOpenUploadNewVersion: (String) -> Unit,
     onOpenMoveFolder: (String) -> Unit,
     onOpenFolder: (String) -> Unit,
@@ -408,6 +412,7 @@ fun MySpaceContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS) {
                 Surface(
@@ -507,6 +512,7 @@ fun MySpaceContent(
                     onSearchQueryChange = onSearchQueryChange,
                     onOpenFilterSheet = onOpenFilterSheet,
                     onResetFilters = onResetFilters,
+                    onViewNow = onViewNow,
                     onToggleTeacherBulkMode = onToggleTeacherBulkMode,
                     onToggleUploadSelect = onToggleUploadSelect,
                     onOpenShareForResource = onOpenShareForResource,
@@ -569,6 +575,7 @@ private fun UploadsTabContent(
     onSearchQueryChange: (String) -> Unit,
     onOpenFilterSheet: () -> Unit,
     onResetFilters: () -> Unit,
+    onViewNow: (String) -> Unit = {},
     onToggleTeacherBulkMode: () -> Unit,
     onToggleUploadSelect: (String) -> Unit,
     onOpenShareForResource: (String) -> Unit,
@@ -886,9 +893,17 @@ private fun UploadsTabContent(
                 val actions = buildList {
                     add(
                         FileRowAction(
-                            id = "open",
-                            label = "Open resource",
+                            id = "view_now",
+                            label = "View now",
                             icon = Icons.Outlined.Visibility,
+                            onClick = { onViewNow(item.id) },
+                        ),
+                    )
+                    add(
+                        FileRowAction(
+                            id = "open",
+                            label = "Open details",
+                            icon = Icons.Outlined.Description,
                             onClick = { onOpenResource(item.id) },
                         ),
                     )
@@ -982,12 +997,9 @@ private fun UploadsFilterSortSheet(
     var draftResourceType by remember(currentResourceType) { mutableStateOf(currentResourceType) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Header
@@ -1369,6 +1381,7 @@ fun FolderDetailContent(
     onDeleteFolder: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenResource: (String) -> Unit,
+    onViewNow: (String) -> Unit = onOpenResource,
     onUnlinkResource: (String) -> Unit,
     onUploadToFolder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1379,8 +1392,10 @@ fun FolderDetailContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         text = folder.name,
@@ -1580,9 +1595,15 @@ fun FolderDetailContent(
                     isProtected = item.isProtected,
                     actions = listOf(
                         FileRowAction(
-                            id = "open",
-                            label = "Open resource",
+                            id = "view_now",
+                            label = "View now",
                             icon = Icons.Outlined.Visibility,
+                            onClick = { onViewNow(item.id) },
+                        ),
+                        FileRowAction(
+                            id = "open",
+                            label = "Open details",
+                            icon = Icons.Outlined.Description,
                             onClick = { onOpenResource(item.id) },
                         ),
                         FileRowAction(
@@ -1884,11 +1905,9 @@ private fun TeacherPromotionRequestsSheet(
     var dismissReason by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier

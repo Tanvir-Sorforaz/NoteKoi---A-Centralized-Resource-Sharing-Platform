@@ -16,11 +16,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
+import com.notekoi.core.ui.theme.NoteKoiTheme
 
 /**
  * Scale Primitives data model for 100+ items (Colleges, Departments, Sessions, Courses).
@@ -183,7 +186,45 @@ fun NoteKoiSelectorField(
 }
 
 /**
- * Full-height ModalBottomSheet for single-item selection at 100+ scale.
+ * Standardized ModalBottomSheet wrapper across NoteKoi:
+ * - Guaranteed status bar clearance (never touches or overflows top system bar).
+ * - Content-adaptive max height (up to 78% of screen height; short lists wrap compactly).
+ * - Extends sheet surface edge-to-edge behind navigation bar while padding inner content cleanly.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NoteKoiModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    maxHeightFraction: Float = 0.78f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, height = 4.dp) },
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(top = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .navigationBarsPadding()
+                .imePadding(),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Content-adaptive ModalBottomSheet for single-item selection at 100+ scale.
  * Supports local filtering, sticky headers, deterministic key LazyColumn, total badge, and pagination.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -220,102 +261,127 @@ fun SearchableSingleSelectSheet(
     val calculatedTotal = remember(filteredGroups) { filteredGroups.sumOf { it.items.size } }
     val badgeCount = totalCount ?: calculatedTotal
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-        modifier = modifier.fillMaxHeight(0.92f),
+        modifier = modifier,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Sticky Header
+        SearchableSingleSelectSheetContent(
+            title = title,
+            filteredGroups = filteredGroups,
+            selectedId = selectedId,
+            badgeCount = badgeCount,
+            localQuery = localQuery,
+            onLocalQueryChange = { q ->
+                localQuery = q
+                onQueryChange?.invoke(q)
+            },
+            onSelect = onSelect,
+            onDismiss = onDismiss,
+            onLoadMore = onLoadMore,
+            hasMore = hasMore,
+            isLoadingMore = isLoadingMore,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SearchableSingleSelectSheetContent(
+    title: String,
+    filteredGroups: List<PickerGroup>,
+    selectedId: String?,
+    badgeCount: Int,
+    localQuery: String,
+    onLocalQueryChange: (String) -> Unit,
+    onSelect: (PickerOption) -> Unit,
+    onDismiss: () -> Unit,
+    onLoadMore: (() -> Unit)? = null,
+    hasMore: Boolean = false,
+    isLoadingMore: Boolean = false,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Sticky Header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                text = "$badgeCount",
+                                style = NoteKoiMonoStyle.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = "$badgeCount",
-                                    style = NoteKoiMonoStyle.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Close")
                         }
                     }
 
-                    // Search Pill Field
-                    OutlinedTextField(
-                        value = localQuery,
-                        onValueChange = { q ->
-                            localQuery = q
-                            onQueryChange?.invoke(q)
-                        },
-                        placeholder = { Text("Search $title...") },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        trailingIcon = {
-                            if (localQuery.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    localQuery = ""
-                                    onQueryChange?.invoke("")
-                                }) {
-                                    Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
+                    }
                 }
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            }
 
-            // LazyColumn with deterministic key & contentType
-            if (filteredGroups.isEmpty()) {
-                NoteKoiEmptyState(
-                    title = "No matching items",
-                    description = "Try searching with a different keyword.",
-                    icon = Icons.Outlined.SearchOff,
+                // Search Pill Field
+                OutlinedTextField(
+                    value = localQuery,
+                    onValueChange = onLocalQueryChange,
+                    placeholder = { Text("Search $title...") },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    trailingIcon = {
+                        if (localQuery.isNotEmpty()) {
+                            IconButton(onClick = { onLocalQueryChange("") }) {
+                                Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
+            }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        }
+
+        // LazyColumn with deterministic key & contentType
+        if (filteredGroups.isEmpty()) {
+            NoteKoiEmptyState(
+                title = "No matching items",
+                description = "Try searching with a different keyword.",
+                icon = Icons.Outlined.SearchOff,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
                     filteredGroups.forEach { group ->
                         if (group.title.isNotBlank() && filteredGroups.size > 1) {
                             stickyHeader(key = "header_${group.title}") {
@@ -410,10 +476,9 @@ fun SearchableSingleSelectSheet(
             }
         }
     }
-}
 
 /**
- * Full-height ModalBottomSheet for multi-item selection at 100+ scale.
+ * Content-adaptive ModalBottomSheet for multi-item selection at 100+ scale.
  * Includes Segmented All/Selected tabs, group select all/deselect, sticky bottom Apply CTA, and pagination.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -452,15 +517,12 @@ fun SearchableMultiSelectSheet(
 
     val totalItemsCount = remember(groups) { groups.sumOf { it.items.size } }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = null,
-        modifier = modifier.fillMaxHeight(0.92f),
+        modifier = modifier,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             // Header + Search + Tabs
             Column(
                 modifier = Modifier
@@ -559,7 +621,7 @@ fun SearchableMultiSelectSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     filteredGroups.forEach { group ->
@@ -804,6 +866,46 @@ private fun NoteKoiSelectorFieldPreview() {
                 onRemovePill = {},
                 onClick = {},
             )
+        }
+    }
+}
+
+@Preview(name = "Compact Sheet Short List", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun CompactSheetShortListPreview() {
+    NoteKoiTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = (844 * 0.78f).dp),
+            ) {
+                SearchableSingleSelectSheetContent(
+                    title = "Select College",
+                    filteredGroups = listOf(
+                        PickerGroup(
+                            "Colleges",
+                            listOf(
+                                PickerOption("c1", "NoteKoi Demo College", badge = "NDC"),
+                                PickerOption("c2", "Rajshahi University of Engineering & Technology", badge = "RUET"),
+                            ),
+                        ),
+                    ),
+                    selectedId = "c1",
+                    badgeCount = 2,
+                    localQuery = "",
+                    onLocalQueryChange = {},
+                    onSelect = {},
+                    onDismiss = {},
+                )
+            }
         }
     }
 }

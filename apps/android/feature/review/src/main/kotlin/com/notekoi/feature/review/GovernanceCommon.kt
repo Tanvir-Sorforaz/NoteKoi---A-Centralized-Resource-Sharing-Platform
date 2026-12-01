@@ -21,6 +21,7 @@ import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.ResourceState
 import com.notekoi.core.model.UploaderType
 import com.notekoi.core.network.EscalationItem
+import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 import java.util.Locale
@@ -235,10 +236,8 @@ fun RejectReasonBottomSheet(
     var reason by remember { mutableStateOf("") }
     val trimmedLen = reason.trim().length
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -318,10 +317,8 @@ fun EscalateReasonBottomSheet(
     var reason by remember { mutableStateOf("") }
     val trimmedLen = reason.trim().length
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier

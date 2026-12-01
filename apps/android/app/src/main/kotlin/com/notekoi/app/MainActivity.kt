@@ -140,6 +140,7 @@ fun NoteKoiAppShell(
 ) {
     var showAuthScreen by remember { mutableStateOf(false) }
     var openResourceId by remember { mutableStateOf<String?>(null) }
+    var autoPreviewResource by remember { mutableStateOf(false) }
     var showUploadDialog by remember { mutableStateOf(false) }
     var showResubmitDialog by remember { mutableStateOf(false) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
@@ -171,6 +172,7 @@ fun NoteKoiAppShell(
     }
 
     if (showAuthScreen && session !is SessionState.Authenticated) {
+        BackHandler { showAuthScreen = false }
         AuthFlowScreen(
             onAuthenticated = { showAuthScreen = false },
             onContinueAsGuest = { showAuthScreen = false },
@@ -179,9 +181,17 @@ fun NoteKoiAppShell(
     }
 
     openResourceId?.let { resourceId ->
+        BackHandler {
+            openResourceId = null
+            autoPreviewResource = false
+        }
         ResourceDetailScreen(
             resourceId = resourceId,
-            onBack = { openResourceId = null },
+            autoPreview = autoPreviewResource,
+            onBack = {
+                openResourceId = null
+                autoPreviewResource = false
+            },
         )
         return
     }
@@ -203,11 +213,26 @@ fun NoteKoiAppShell(
     }
 
     var selectedTab by remember(tabs) { mutableStateOf(tabs.first()) }
+    val tabHistory = remember(tabs) { mutableStateListOf<RootTab>() }
+    val selectRootTab: (RootTab) -> Unit = { target ->
+        pushTabHistory(selectedTab, target, tabHistory)
+        selectedTab = target
+    }
     var mySpaceInitialTab by remember { mutableIntStateOf(0) }
     val isGuest = auth == null
     val isActiveUser = auth != null &&
         (auth.user.type == UserType.PLATFORM_ADMIN ||
             auth.user.profile?.verificationStatus == ProfileVerificationStatus.ACTIVE)
+
+    BackHandler(enabled = selectedTab != tabs.first() || tabHistory.isNotEmpty()) {
+        popTabHistory(selectedTab, tabs.first(), tabHistory)?.let { selectedTab = it }
+    }
+
+    if (!useRail && drawerState.isOpen) {
+        BackHandler {
+            scope.launch { drawerState.close() }
+        }
+    }
 
     if (showInboxOverlay) {
         BackHandler { showInboxOverlay = false }
@@ -229,7 +254,7 @@ fun NoteKoiAppShell(
                     onOpenMySpace = {
                         activeAuthorityDestination = null
                         mySpaceInitialTab = 0
-                        selectedTab = RootTab.MY_SPACE
+                        selectRootTab(RootTab.MY_SPACE)
                         showInboxOverlay = false
                     },
                     onOpenReview = {
@@ -238,7 +263,7 @@ fun NoteKoiAppShell(
                     },
                     onBrowseLibrary = {
                         activeAuthorityDestination = null
-                        selectedTab = RootTab.LIBRARY
+                        selectRootTab(RootTab.LIBRARY)
                         showInboxOverlay = false
                     },
                 )
@@ -262,7 +287,7 @@ fun NoteKoiAppShell(
             },
             onOpenSavedOffline = {
                 onAcknowledgeRevocation()
-                selectedTab = if (RootTab.SAVED_OFFLINE in tabs) RootTab.SAVED_OFFLINE else RootTab.MY_SPACE
+                selectRootTab(if (RootTab.SAVED_OFFLINE in tabs) RootTab.SAVED_OFFLINE else RootTab.MY_SPACE)
                 mySpaceInitialTab = 2
             },
         )
@@ -364,7 +389,7 @@ fun NoteKoiAppShell(
                             showAuthScreen = true
                         } else if (RootTab.PROFILE in tabs) {
                             activeAuthorityDestination = null
-                            selectedTab = RootTab.PROFILE
+                            selectRootTab(RootTab.PROFILE)
                         }
                     },
                 )
@@ -392,7 +417,7 @@ fun NoteKoiAppShell(
                                         if (tab == RootTab.ACCOUNT) {
                                             showAuthScreen = true
                                         } else {
-                                            selectedTab = tab
+                                            selectRootTab(tab)
                                         }
                                     },
                                     icon = {
@@ -468,11 +493,11 @@ fun NoteKoiAppShell(
                             RootTab.HOME -> HomeScreen(
                                 onOpenSavedOffline = {
                                     mySpaceInitialTab = 2
-                                    selectedTab = RootTab.MY_SPACE
+                                    selectRootTab(RootTab.MY_SPACE)
                                 },
                                 onOpenResubmit = { showResubmitDialog = true },
                                 onOpenResource = { openResourceId = it },
-                                onOpenLibrary = { selectedTab = RootTab.LIBRARY },
+                                onOpenLibrary = { selectRootTab(RootTab.LIBRARY) },
                                 onOpenReview = {
                                     val userRoles = auth?.user?.roles?.map { it.role }.orEmpty()
                                     activeAuthorityDestination = when {
@@ -485,12 +510,34 @@ fun NoteKoiAppShell(
                                     activeAuthorityDestination = AuthorityDestination.ADMIN_HEALTH
                                 },
                             )
-                            RootTab.LIBRARY -> LibraryScreen(onOpenResource = { openResourceId = it })
+                            RootTab.LIBRARY -> LibraryScreen(
+                                onOpenResource = {
+                                    autoPreviewResource = false
+                                    openResourceId = it
+                                },
+                                onViewNow = {
+                                    autoPreviewResource = true
+                                    openResourceId = it
+                                },
+                            )
                             RootTab.MY_SPACE -> MySpaceScreen(
                                 initialTab = mySpaceInitialTab,
-                                onOpenResource = { openResourceId = it },
-                                onOpenOfflineFile = { openResourceId = it.resourceId },
-                                onOpenUploadNewVersion = { openResourceId = it },
+                                onOpenResource = {
+                                    autoPreviewResource = false
+                                    openResourceId = it
+                                },
+                                onViewNow = {
+                                    autoPreviewResource = true
+                                    openResourceId = it
+                                },
+                                onOpenOfflineFile = {
+                                    autoPreviewResource = false
+                                    openResourceId = it.resourceId
+                                },
+                                onOpenUploadNewVersion = {
+                                    autoPreviewResource = false
+                                    openResourceId = it
+                                },
                                 onUploadClick = {
                                     if (auth?.user?.profile?.verificationStatus == ProfileVerificationStatus.REJECTED) {
                                         showResubmitDialog = true
@@ -571,4 +618,26 @@ fun NoteKoiAppShell(
             mainScaffoldContent()
         }
     }
+}
+
+internal fun pushTabHistory(
+    currentTab: RootTab,
+    targetTab: RootTab,
+    history: MutableList<RootTab>,
+) {
+    if (targetTab != currentTab && history.lastOrNull() != currentTab) {
+        history.add(currentTab)
+    }
+}
+
+internal fun popTabHistory(
+    currentTab: RootTab,
+    startTab: RootTab,
+    history: MutableList<RootTab>,
+): RootTab? {
+    while (history.isNotEmpty()) {
+        val prev = history.removeAt(history.lastIndex)
+        if (prev != currentTab) return prev
+    }
+    return if (currentTab != startTab) startTab else null
 }
