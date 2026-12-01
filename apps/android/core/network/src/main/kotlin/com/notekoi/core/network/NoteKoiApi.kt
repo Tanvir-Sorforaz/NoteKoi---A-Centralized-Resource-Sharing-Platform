@@ -390,9 +390,19 @@ interface NoteKoiApi {
         @Query("token") token: String,
     ): ApiEnvelope<Unit>
 
+    @GET("/api/v1/departments")
+    @Headers("No-Auth: true")
+    suspend fun listDepartments(
+        @Query("collegeId") collegeId: String? = null,
+        @Query("search") search: String? = null,
+    ): ApiEnvelope<List<EntityRef>>
+
     @GET("/api/v1/courses")
     @Headers("No-Auth: true")
-    suspend fun listCourses(): ApiEnvelope<List<EntityRef>>
+    suspend fun listCourses(
+        @Query("departmentId") departmentId: String? = null,
+        @Query("search") search: String? = null,
+    ): ApiEnvelope<List<EntityRef>>
 
     // Resources
     @GET("/api/v1/resources")
@@ -458,6 +468,12 @@ interface NoteKoiApi {
     suspend fun editResource(
         @Path("id") id: String,
         @Body body: EditResourceRequest,
+    ): ApiEnvelope<ResourceDetail>
+
+    @PATCH("/api/v1/resources/{id}")
+    suspend fun editResourceRaw(
+        @Path("id") id: String,
+        @Body body: kotlinx.serialization.json.JsonObject,
     ): ApiEnvelope<ResourceDetail>
 
     @Multipart

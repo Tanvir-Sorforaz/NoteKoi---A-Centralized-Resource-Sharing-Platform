@@ -65,7 +65,6 @@ enum class RootTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     LIBRARY("Library", Icons.AutoMirrored.Outlined.MenuBook),
     MY_SPACE("My Space", Icons.Outlined.FolderOpen),
-    MANAGE("Manage", Icons.Outlined.AdminPanelSettings),
     PROFILE("Profile", Icons.Outlined.AccountCircle),
     SAVED_OFFLINE("Saved offline", Icons.Outlined.DownloadDone),
     ACCOUNT("Account", Icons.Outlined.Login),
@@ -160,13 +159,25 @@ fun NoteKoiAppShell(
     val inboxState by inboxViewModel.uiState.collectAsStateWithLifecycle()
     val unreadCount = inboxState.unreadCount
 
+    val authorityBadgeViewModel: AuthorityBadgeViewModel = hiltViewModel()
+    val authorityPendingCounts by authorityBadgeViewModel.pendingCounts.collectAsStateWithLifecycle()
+    val authorityTotalPending = remember(authorityPendingCounts) { authorityPendingCounts.values.sum() }
+
     val auth = session as? SessionState.Authenticated
     val isOffline = auth?.isOffline == true
+    val authoritySections = remember(auth?.user) { authoritySectionsFor(auth?.user) }
+    val hasAuthorityAccess = authoritySections.isNotEmpty()
+    var activeAuthorityDestination by remember(auth?.user?.id) { mutableStateOf<AuthorityDestination?>(null) }
 
-    LaunchedEffect(auth?.user?.id, isOffline) {
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var isExpandedDrawerVisible by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(auth?.user?.id, auth?.user?.roles, isOffline) {
         if (auth != null && !isOffline) {
             inboxViewModel.load()
         }
+        authorityBadgeViewModel.refresh(auth?.user, isOffline)
     }
 
     if (showAuthScreen && session !is SessionState.Authenticated) {
@@ -192,19 +203,12 @@ fun NoteKoiAppShell(
                 RootTab.SAVED_OFFLINE,
                 RootTab.ACCOUNT,
             )
-            is SessionState.Authenticated -> {
-                val roleTypes = session.user.roles.map { it.role }
-                val hasManageRole = session.user.type == UserType.PLATFORM_ADMIN ||
-                    UserRoleType.SUB_ADMIN in roleTypes ||
-                    UserRoleType.CR in roleTypes ||
-                    UserRoleType.CO_CR in roleTypes
-
-                if (hasManageRole) {
-                    listOf(RootTab.HOME, RootTab.LIBRARY, RootTab.MY_SPACE, RootTab.MANAGE, RootTab.PROFILE)
-                } else {
-                    listOf(RootTab.HOME, RootTab.LIBRARY, RootTab.MY_SPACE, RootTab.PROFILE)
-                }
-            }
+            is SessionState.Authenticated -> listOf(
+                RootTab.HOME,
+                RootTab.LIBRARY,
+                RootTab.MY_SPACE,
+                RootTab.PROFILE,
+            )
         }
     }
 
@@ -233,15 +237,17 @@ fun NoteKoiAppShell(
                         showInboxOverlay = false
                     },
                     onOpenMySpace = {
+                        activeAuthorityDestination = null
                         mySpaceInitialTab = 0
                         selectedTab = RootTab.MY_SPACE
                         showInboxOverlay = false
                     },
                     onOpenReview = {
-                        selectedTab = RootTab.MANAGE
+                        activeAuthorityDestination = defaultAuthorityDestinationFor(auth?.user)
                         showInboxOverlay = false
                     },
                     onBrowseLibrary = {
+                        activeAuthorityDestination = null
                         selectedTab = RootTab.LIBRARY
                         showInboxOverlay = false
                     },
@@ -249,6 +255,12 @@ fun NoteKoiAppShell(
             }
         }
         return
+    }
+
+    if (activeAuthorityDestination != null) {
+        BackHandler {
+            activeAuthorityDestination = null
+        }
     }
 
     if (session is SessionState.Revoked) {
@@ -284,13 +296,14 @@ fun NoteKoiAppShell(
         SignOutConfirmDialog(
             onConfirmSignOut = {
                 showSignOutConfirm = false
+                activeAuthorityDestination = null
                 onSignOut()
             },
             onDismiss = { showSignOutConfirm = false },
         )
     }
 
-    val showUploadFab = isActiveUser && !isOffline &&
+    val showUploadFab = activeAuthorityDestination == null && isActiveUser && !isOffline &&
         (selectedTab == RootTab.HOME || selectedTab == RootTab.LIBRARY || selectedTab == RootTab.MY_SPACE)
 
     val userInitials = auth?.user?.name
@@ -323,45 +336,108 @@ fun NoteKoiAppShell(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            NoteKoiTopAppBar(
-                title = selectedTab.label,
-                subtitle = topAppBarSubtitle,
-                isOffline = isOffline,
-                isGuest = isGuest,
-                userInitials = userInitials,
-                unreadNotificationCount = unreadCount,
-                onNotificationClick = { showInboxOverlay = true },
-                onSearchClick = null,
-                onProfileOrSignInClick = {
-                    if (isGuest) {
-                        showAuthScreen = true
-                    } else if (RootTab.PROFILE in tabs) {
-                        selectedTab = RootTab.PROFILE
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            if (showUploadFab) {
-                NoteKoiUploadFab(
-                    onClick = { showUploadDialog = true },
+    val activeAuthoritySection = remember(activeAuthorityDestination, authoritySections) {
+        val dest = activeAuthorityDestination ?: return@remember null
+        authoritySections.firstOrNull { it.tier == dest.tier }
+    }
+
+    val mainScaffoldContent: @Composable () -> Unit = {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                NoteKoiTopAppBar(
+                    title = activeAuthorityDestination?.label ?: selectedTab.label,
+                    subtitle = activeAuthoritySection?.scopeSubtitle ?: topAppBarSubtitle,
+                    isOffline = isOffline,
+                    isGuest = isGuest,
+                    userInitials = userInitials,
+                    unreadNotificationCount = unreadCount,
+                    showAuthorityMenu = hasAuthorityAccess,
+                    authorityPendingCount = authorityTotalPending,
+                    onAuthorityMenuClick = {
+                        if (useRail) {
+                            isExpandedDrawerVisible = !isExpandedDrawerVisible
+                        } else {
+                            scope.launch {
+                                authorityBadgeViewModel.refresh(auth?.user, isOffline)
+                                drawerState.open()
+                            }
+                        }
+                    },
+                    onExitAuthorityClick = if (activeAuthorityDestination != null) {
+                        { activeAuthorityDestination = null }
+                    } else null,
+                    onNotificationClick = { showInboxOverlay = true },
+                    onSearchClick = null,
+                    onProfileOrSignInClick = {
+                        if (isGuest) {
+                            showAuthScreen = true
+                        } else if (RootTab.PROFILE in tabs) {
+                            activeAuthorityDestination = null
+                            selectedTab = RootTab.PROFILE
+                        }
+                    },
                 )
-            }
-        },
-        bottomBar = {
-            if (!useRail) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    NavigationBar(
-                        containerColor = Color.Transparent,
+            },
+            floatingActionButton = {
+                if (showUploadFab) {
+                    NoteKoiUploadFab(
+                        onClick = { showUploadDialog = true },
+                    )
+                }
+            },
+            bottomBar = {
+                if (!useRail && activeAuthorityDestination == null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                        ) {
+                            tabs.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = selectedTab == tab,
+                                    onClick = {
+                                        if (tab == RootTab.ACCOUNT) {
+                                            showAuthScreen = true
+                                        } else {
+                                            selectedTab = tab
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                if (useRail && activeAuthorityDestination == null) {
+                    NavigationRail {
                         tabs.forEach { tab ->
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = selectedTab == tab,
                                 onClick = {
                                     if (tab == RootTab.ACCOUNT) {
@@ -370,108 +446,129 @@ fun NoteKoiAppShell(
                                         selectedTab = tab
                                     }
                                 },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                    )
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val currentAuthorityDest = activeAuthorityDestination
+                    if (currentAuthorityDest != null) {
+                        if (currentAuthorityDest.tier == AuthorityTier.PLATFORM_ADMIN) {
+                            AdminScreen(initialSection = adminSectionIndexFor(currentAuthorityDest))
+                        } else {
+                            ReviewScreen(
+                                onOpenResource = { openResourceId = it },
+                                initialSection = reviewSectionIndexFor(currentAuthorityDest),
+                                forceSubAdmin = currentAuthorityDest.tier == AuthorityTier.SUB_ADMIN,
+                            )
+                        }
+                    } else {
+                        when (selectedTab) {
+                            RootTab.HOME -> HomeScreen(
+                                onOpenSavedOffline = {
+                                    mySpaceInitialTab = 2
+                                    selectedTab = RootTab.MY_SPACE
                                 },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium,
-                                        ),
-                                    )
+                                onOpenResubmit = { showResubmitDialog = true },
+                                onOpenResource = { openResourceId = it },
+                                onOpenLibrary = { selectedTab = RootTab.LIBRARY },
+                                onOpenReview = {
+                                    val userRoles = auth?.user?.roles?.map { it.role }.orEmpty()
+                                    activeAuthorityDestination = when {
+                                        UserRoleType.SUB_ADMIN in userRoles -> AuthorityDestination.SUBADMIN_TEACHER_VERIFICATION
+                                        UserRoleType.CR in userRoles || UserRoleType.CO_CR in userRoles -> AuthorityDestination.CR_UPLOAD_QUEUE
+                                        else -> defaultAuthorityDestinationFor(auth?.user)
+                                    }
                                 },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
+                                onOpenAdmin = {
+                                    activeAuthorityDestination = AuthorityDestination.ADMIN_HEALTH
+                                },
+                            )
+                            RootTab.LIBRARY -> LibraryScreen(onOpenResource = { openResourceId = it })
+                            RootTab.MY_SPACE -> MySpaceScreen(
+                                initialTab = mySpaceInitialTab,
+                                onOpenResource = { openResourceId = it },
+                                onOpenOfflineFile = { openResourceId = it.resourceId },
+                                onUploadClick = {
+                                    if (auth?.user?.profile?.verificationStatus == ProfileVerificationStatus.REJECTED) {
+                                        showResubmitDialog = true
+                                    } else if (isActiveUser && !isOffline) {
+                                        showUploadDialog = true
+                                    }
+                                },
+                            )
+                            RootTab.PROFILE -> {
+                                if (auth != null) {
+                                    ProfileScreen(
+                                        user = auth.user,
+                                        savedFiles = savedFiles,
+                                        onUpdateDisplayName = onUpdateDisplayName,
+                                        onToggleCrossCollege = onToggleCrossCollege,
+                                        onClearPreviewCache = onClearPreviewCache,
+                                        onSignOutClick = { showSignOutConfirm = true },
+                                        onOpenResubmitDialog = { showResubmitDialog = true },
+                                    )
+                                }
+                            }
+                            RootTab.SAVED_OFFLINE, RootTab.ACCOUNT -> SavedOfflineScreen(
+                                onOpenOfflineFile = { openResourceId = it.resourceId },
                             )
                         }
                     }
                 }
             }
-        },
-    ) { innerPadding ->
-        Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (useRail) {
-                NavigationRail {
-                    tabs.forEach { tab ->
-                        NavigationRailItem(
-                            selected = selectedTab == tab,
-                            onClick = {
-                                if (tab == RootTab.ACCOUNT) {
-                                    showAuthScreen = true
-                                } else {
-                                    selectedTab = tab
-                                }
+        }
+    }
+
+    if (useRail && hasAuthorityAccess && isExpandedDrawerVisible) {
+        PermanentNavigationDrawer(
+            drawerContent = {
+                PermanentDrawerSheet(
+                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.width(296.dp),
+                ) {
+                    NoteKoiAuthorityDrawerContent(
+                        sections = authoritySections,
+                        activeDestination = activeAuthorityDestination,
+                        pendingCounts = authorityPendingCounts,
+                        onSelectDestination = { dest -> activeAuthorityDestination = dest },
+                        onReturnToApp = { activeAuthorityDestination = null },
+                    )
+                }
+            },
+        ) {
+            mainScaffoldContent()
+        }
+    } else {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = hasAuthorityAccess && drawerState.isOpen,
+            drawerContent = {
+                if (hasAuthorityAccess) {
+                    ModalDrawerSheet(
+                        drawerContainerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.width(310.dp),
+                    ) {
+                        NoteKoiAuthorityDrawerContent(
+                            sections = authoritySections,
+                            activeDestination = activeAuthorityDestination,
+                            pendingCounts = authorityPendingCounts,
+                            onSelectDestination = { dest ->
+                                activeAuthorityDestination = dest
+                                scope.launch { drawerState.close() }
                             },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
+                            onReturnToApp = {
+                                activeAuthorityDestination = null
+                                scope.launch { drawerState.close() }
+                            },
                         )
                     }
                 }
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (selectedTab) {
-                    RootTab.HOME -> HomeScreen(
-                        onOpenSavedOffline = {
-                            mySpaceInitialTab = 2
-                            selectedTab = RootTab.MY_SPACE
-                        },
-                        onOpenResubmit = { showResubmitDialog = true },
-                        onOpenResource = { openResourceId = it },
-                        onOpenLibrary = { selectedTab = RootTab.LIBRARY },
-                        onOpenReview = {
-                            if (RootTab.MANAGE in tabs) selectedTab = RootTab.MANAGE
-                        },
-                        onOpenAdmin = {
-                            if (RootTab.MANAGE in tabs) selectedTab = RootTab.MANAGE
-                        },
-                    )
-                    RootTab.LIBRARY -> LibraryScreen(onOpenResource = { openResourceId = it })
-                    RootTab.MY_SPACE -> MySpaceScreen(
-                        initialTab = mySpaceInitialTab,
-                        onOpenResource = { openResourceId = it },
-                        onOpenOfflineFile = { openResourceId = it.resourceId },
-                        onUploadClick = {
-                            if (auth?.user?.profile?.verificationStatus == ProfileVerificationStatus.REJECTED) {
-                                showResubmitDialog = true
-                            } else if (isActiveUser && !isOffline) {
-                                showUploadDialog = true
-                            }
-                        },
-                    )
-                    RootTab.MANAGE -> {
-                        if (auth?.user?.type == UserType.PLATFORM_ADMIN) {
-                            AdminScreen()
-                        } else {
-                            ReviewScreen(onOpenResource = { openResourceId = it })
-                        }
-                    }
-                    RootTab.PROFILE -> {
-                        if (auth != null) {
-                            ProfileScreen(
-                                user = auth.user,
-                                savedFiles = savedFiles,
-                                onUpdateDisplayName = onUpdateDisplayName,
-                                onToggleCrossCollege = onToggleCrossCollege,
-                                onClearPreviewCache = onClearPreviewCache,
-                                onSignOutClick = { showSignOutConfirm = true },
-                                onOpenResubmitDialog = { showResubmitDialog = true },
-                            )
-                        }
-                    }
-                    RootTab.SAVED_OFFLINE, RootTab.ACCOUNT -> SavedOfflineScreen(
-                        onOpenOfflineFile = { openResourceId = it.resourceId },
-                    )
-                }
-            }
+            },
+        ) {
+            mainScaffoldContent()
         }
     }
 }

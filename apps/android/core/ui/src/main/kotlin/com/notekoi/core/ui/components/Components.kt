@@ -88,6 +88,10 @@ fun NoteKoiTopAppBar(
     isGuest: Boolean = false,
     userInitials: String = "NK",
     unreadNotificationCount: Int = 0,
+    showAuthorityMenu: Boolean = false,
+    authorityPendingCount: Int = 0,
+    onAuthorityMenuClick: (() -> Unit)? = null,
+    onExitAuthorityClick: (() -> Unit)? = null,
     onNotificationClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
@@ -116,20 +120,53 @@ fun NoteKoiTopAppBar(
                         )
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 12.dp, end = 8.dp)
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp)),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = if (showAuthorityMenu) 4.dp else 12.dp, end = 8.dp),
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.notekoi_logo_mark),
-                            contentDescription = "NoteKoi Logo",
-                            contentScale = ContentScale.Crop,
+                        if (showAuthorityMenu && onAuthorityMenuClick != null) {
+                            IconButton(
+                                onClick = onAuthorityMenuClick,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                if (authorityPendingCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(
+                                                containerColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.onError,
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Menu,
+                                            contentDescription = "Open authority menu",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Menu,
+                                        contentDescription = "Open authority menu",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(scaleX = 1.25f, scaleY = 1.25f),
-                        )
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp)),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.notekoi_logo_mark),
+                                contentDescription = "NoteKoi Logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer(scaleX = 1.25f, scaleY = 1.25f),
+                            )
+                        }
                     }
                 }
             },
@@ -233,7 +270,25 @@ fun NoteKoiTopAppBar(
                     }
                 }
 
-                if (isGuest) {
+                if (onExitAuthorityClick != null) {
+                    TextButton(
+                        onClick = onExitAuthorityClick,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Exit",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                } else if (isGuest) {
                     Button(
                         onClick = onProfileOrSignInClick,
                         shape = RoundedCornerShape(999.dp),

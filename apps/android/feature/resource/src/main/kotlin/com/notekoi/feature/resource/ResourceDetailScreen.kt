@@ -1858,8 +1858,8 @@ private val previewSampleStats = ResourceStatsResponse(
 )
 
 private val previewSampleFolders = listOf(
-    FolderItem("f1", "Midterm Preparation", null, "c1", 0, FolderState.ACTIVE, 4, "2026-11-20", "2026-11-20"),
-    FolderItem("f2", "Lab Sheets", null, "c1", 0, FolderState.ACTIVE, 2, "2026-11-20", "2026-11-20"),
+    FolderItem(id = "f1", name = "Midterm Preparation", parentId = null, courseId = "c1", depth = 0, state = FolderState.ACTIVE, resourceCount = 4, createdAt = "2026-11-20", updatedAt = "2026-11-20"),
+    FolderItem(id = "f2", name = "Lab Sheets", parentId = null, courseId = "c1", depth = 0, state = FolderState.ACTIVE, resourceCount = 2, createdAt = "2026-11-20", updatedAt = "2026-11-20"),
 )
 
 @Preview(name = "Resource Detail - Owner Light (Warm Paper)", showBackground = true, widthDp = 390, heightDp = 844)

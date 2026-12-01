@@ -112,6 +112,7 @@ class AdminViewModel @Inject constructor(
 
 @Composable
 fun AdminScreen(
+    initialSection: Int = 0,
     viewModel: AdminViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,6 +123,7 @@ fun AdminScreen(
 
     AdminContent(
         state = state,
+        initialSection = initialSection,
         onRenameSemester = viewModel::renameSemester,
         onRefreshHealth = viewModel::checkHealth,
         onSearchQueryChange = viewModel::onSearchQueryChange,
@@ -137,9 +139,10 @@ fun AdminContent(
     onRefreshHealth: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    initialSection: Int = 0,
     onClearMessage: () -> Unit = {},
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialSection) { mutableIntStateOf(initialSection.coerceIn(0, 1)) }
     var renameTarget by remember { mutableStateOf<SemesterItem?>(null) }
 
     renameTarget?.let { sem ->

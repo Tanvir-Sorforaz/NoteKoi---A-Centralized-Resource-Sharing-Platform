@@ -169,10 +169,12 @@ class ReviewViewModel @Inject constructor(
 @Composable
 fun ReviewScreen(
     onOpenResource: (String) -> Unit,
+    initialSection: Int = 0,
+    forceSubAdmin: Boolean? = null,
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val isSubAdmin = remember { viewModel.isSubAdmin() }
+    val isSubAdmin = forceSubAdmin ?: remember { viewModel.isSubAdmin() }
 
     LaunchedEffect(Unit) {
         viewModel.load()
@@ -181,6 +183,7 @@ fun ReviewScreen(
     ReviewContent(
         isSubAdmin = isSubAdmin,
         state = state,
+        initialSection = initialSection,
         onRefresh = viewModel::load,
         onClearMessage = viewModel::clearMessage,
         onOpenResource = onOpenResource,
@@ -226,9 +229,10 @@ fun ReviewContent(
     onDecideEscalation: (String, String, String?) -> Unit,
     onAppointCr: (String, String, String, String, String) -> Unit,
     onRevokeRole: (String, String) -> Unit,
+    initialSection: Int = 0,
     api: NoteKoiApi? = null,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialSection, isSubAdmin) { mutableIntStateOf(initialSection.coerceIn(0, 2)) }
     var rejectTarget by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
     var escalateTarget by remember { mutableStateOf<String?>(null) }
     var teacherVerifyTarget by remember { mutableStateOf<VerificationCandidateItem?>(null) }

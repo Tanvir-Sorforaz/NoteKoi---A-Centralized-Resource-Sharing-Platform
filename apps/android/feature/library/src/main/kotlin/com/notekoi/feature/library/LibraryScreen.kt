@@ -5,10 +5,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,25 +37,27 @@ import com.notekoi.core.model.CategoryItem
 import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.MeResponse
 import com.notekoi.core.model.ProfileVerificationStatus
-import com.notekoi.core.model.PublicRole
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.ResourceState
 import com.notekoi.core.model.ResourceType
-import com.notekoi.core.model.RoleScope
 import com.notekoi.core.model.SemesterCourseItem
 import com.notekoi.core.model.SemesterDetailResponse
 import com.notekoi.core.model.UploaderType
 import com.notekoi.core.model.UserProfileView
-import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.ui.components.NoteKoiCourseCard
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiResourceCard
+import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
+import com.notekoi.core.ui.components.PaginatedFooter
+import com.notekoi.core.ui.components.PickerGroup
+import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ResourceInfoBottomSheet
+import com.notekoi.core.ui.components.SearchableSingleSelectSheet
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
 @Composable
@@ -67,6 +70,7 @@ fun LibraryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
     val user = (session as? SessionState.Authenticated)?.user
+    val currentCollegeId = user?.profile?.college?.id
     val isGuest = state.roleMode == LibraryRoleMode.GUEST
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -97,13 +101,20 @@ fun LibraryScreen(
                     course = state.selectedCourse!!,
                     selectedCategory = state.selectedCategory,
                     resources = state.items,
+                    currentCollegeId = currentCollegeId,
                     isLoading = state.isLoading,
+                    isRefreshing = state.isRefreshing,
+                    isLoadingMore = state.isLoadingMore,
+                    hasMore = state.hasMore,
+                    paginationError = state.paginationError,
                     errorMessage = state.errorMessage,
                     isCr = state.isCr,
                     onBack = viewModel::backToCourses,
                     onSelectCategory = viewModel::selectCategory,
                     onOpenManageCategories = { viewModel.setManageCategoriesVisible(true) },
                     onOpenResource = onOpenResource,
+                    onRefresh = viewModel::refreshActiveMode,
+                    onLoadMore = viewModel::loadNextPage,
                     onRetry = viewModel::loadActiveMode,
                 )
             } else {
@@ -119,6 +130,8 @@ fun LibraryScreen(
                     onOpenTeacherCourseLinker = { viewModel.setTeacherCourseLinkerVisible(true) },
                     onProfileClick = onProfileClick,
                     onOpenResource = onOpenResource,
+                    onRefresh = viewModel::refreshActiveMode,
+                    onLoadMore = viewModel::loadNextPage,
                     onRetry = viewModel::loadActiveMode,
                 )
             }
@@ -126,10 +139,10 @@ fun LibraryScreen(
             // Bottom Sheets
             if (state.isFilterSheetVisible) {
                 FilterBottomSheet(
-                    roleMode = state.roleMode,
-                    selectedType = state.selectedType,
-                    sort = state.sort,
-                    includeOtherColleges = state.includeOtherColleges,
+                    state = state,
+                    onSelectCollege = viewModel::selectFilterCollege,
+                    onSelectDepartment = viewModel::selectFilterDepartment,
+                    onSelectCourse = viewModel::selectFilterCourse,
                     onSelectType = viewModel::setFilterType,
                     onSelectSort = viewModel::setFilterSort,
                     onToggleOtherColleges = viewModel::toggleOtherColleges,
@@ -179,11 +192,14 @@ fun LibraryContent(
     onOpenResource: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefresh: () -> Unit = onRetry,
+    onLoadMore: () -> Unit = {},
     showTopBar: Boolean = false,
 ) {
     val isGuest = state.roleMode == LibraryRoleMode.GUEST
     val isTeacher = state.roleMode == LibraryRoleMode.TEACHER
     val isAdmin = state.roleMode == LibraryRoleMode.ADMIN
+    val currentCollegeId = user?.profile?.college?.id
 
     Column(modifier = modifier.fillMaxSize()) {
         if (showTopBar) {
@@ -436,132 +452,166 @@ fun LibraryContent(
             }
         }
 
-        // Main Feed / List content
-        when {
-            state.isLoading -> NoteKoiLoadingState("Loading library...")
-            state.errorMessage != null && state.items.isEmpty() && state.selectedSemesterDetail == null && state.teacherCourses.isEmpty() -> {
-                NoteKoiErrorState(message = state.errorMessage, onRetry = onRetry)
-            }
-            // Student course list view (when a semester is selected and search is empty)
-            state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber != 0 && state.keyword.isEmpty() -> {
-                val courses = state.selectedSemesterDetail?.courses.orEmpty()
-                if (courses.isEmpty() && !state.isLoading) {
+        // Main Feed / List content wrapped in PullToRefreshBox
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.isLoading -> NoteKoiLoadingState("Loading library...")
+                state.errorMessage != null && state.items.isEmpty() && state.selectedSemesterDetail == null && state.teacherCourses.isEmpty() -> {
+                    NoteKoiErrorState(message = state.errorMessage, onRetry = onRetry)
+                }
+                // Student course list view (when a semester is selected and search is empty)
+                state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber != 0 && state.keyword.isEmpty() -> {
+                    val courses = state.selectedSemesterDetail?.courses.orEmpty()
+                    if (courses.isEmpty() && !state.isLoading) {
+                        NoteKoiEmptyState(
+                            title = "No catalog courses",
+                            description = "No courses configured for Semester ${state.selectedSemesterNumber}.",
+                            icon = Icons.Outlined.School,
+                            actionLabel = "Refresh",
+                            onAction = onRetry,
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item {
+                                Text(
+                                    text = "Semester ${state.selectedSemesterNumber} courses • Tap a course for categories & files",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                            }
+                            items(courses, key = { it.id }) { course ->
+                                NoteKoiCourseCard(
+                                    codeLabel = course.department ?: "COURSE",
+                                    title = course.displayName(),
+                                    subtitle = course.teacherNames.joinToString(", ").ifEmpty {
+                                        course.categories.joinToString(" · ") { it.name }
+                                    },
+                                    fileCount = course.fileCount,
+                                    onClick = { onSelectCourse(course) },
+                                )
+                            }
+                        }
+                    }
+                }
+                // Teacher My Courses view
+                isTeacher && state.teacherSubTab == TeacherLibrarySubTab.MY_COURSES -> {
+                    if (state.teacherCourses.isEmpty() && !state.isLoading) {
+                        NoteKoiEmptyState(
+                            title = "No courses linked",
+                            description = "Link catalog courses you teach so your slides stay organized.",
+                            icon = Icons.Outlined.School,
+                            actionLabel = "Link courses",
+                            onAction = onOpenTeacherCourseLinker,
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.teacherCourses, key = { it.id }) { course ->
+                                NoteKoiCourseCard(
+                                    codeLabel = course.department ?: "COURSE",
+                                    title = course.displayName(),
+                                    subtitle = course.teacherNames.joinToString(", ").ifEmpty {
+                                        course.categories.joinToString(" · ") { it.name }
+                                    },
+                                    fileCount = course.fileCount,
+                                    onClick = { onSelectCourse(course) },
+                                )
+                            }
+                        }
+                    }
+                }
+                // Global / Search / Platform / All Files paginated resource list
+                state.items.isEmpty() && !state.isLoading -> {
                     NoteKoiEmptyState(
-                        title = "No catalog courses",
-                        description = "No courses configured for Semester ${state.selectedSemesterNumber}.",
-                        icon = Icons.Outlined.School,
+                        title = if (state.keyword.isNotEmpty()) "No matching resources" else "No resources found",
+                        description = "Try adjusting your search query or reset your filters.",
+                        icon = Icons.Outlined.Description,
                         actionLabel = "Refresh",
                         onAction = onRetry,
                     )
-                } else {
+                }
+                else -> {
+                    var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+                    val listState = rememberLazyListState()
+                    val shouldLoadMore by remember {
+                        derivedStateOf {
+                            val info = listState.layoutInfo
+                            val total = info.totalItemsCount
+                            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            total > 0 && lastVisible >= total - 3
+                        }
+                    }
+
+                    LaunchedEffect(shouldLoadMore, state.hasMore, state.isLoadingMore, state.isLoading, state.paginationError) {
+                        if (shouldLoadMore && state.hasMore && !state.isLoadingMore && !state.isLoading && state.paginationError == null) {
+                            onLoadMore()
+                        }
+                    }
+
                     LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item {
-                            Text(
-                                text = "Semester ${state.selectedSemesterNumber} courses • Tap a course for categories & files",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 4.dp),
+                        if (state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber == 0) {
+                            item(key = "other_colleges_summary") {
+                                Text(
+                                    text = "${state.items.size} resources loaded • Other colleges: ${if (state.includeOtherColleges) "Included" else "Off"}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                            }
+                        }
+                        items(state.items, key = { it.id }) { item ->
+                            LibraryResourceItemCard(
+                                item = item,
+                                currentCollegeId = currentCollegeId,
+                                onClick = { onOpenResource(item.id) },
+                                onDetailsClick = { detailsItem = item },
                             )
                         }
-                        items(courses, key = { it.id }) { course ->
-                            NoteKoiCourseCard(
-                                codeLabel = course.department ?: "COURSE",
-                                title = course.displayName(),
-                                subtitle = course.teacherNames.joinToString(", ").ifEmpty {
-                                    course.categories.joinToString(" · ") { it.name }
-                                },
-                                fileCount = course.fileCount,
-                                onClick = { onSelectCourse(course) },
-                            )
-                        }
-                    }
-                }
-            }
-            // Teacher My Courses view
-            isTeacher && state.teacherSubTab == TeacherLibrarySubTab.MY_COURSES -> {
-                if (state.teacherCourses.isEmpty() && !state.isLoading) {
-                    NoteKoiEmptyState(
-                        title = "No courses linked",
-                        description = "Link catalog courses you teach so your slides stay organized.",
-                        icon = Icons.Outlined.School,
-                        actionLabel = "Link courses",
-                        onAction = onOpenTeacherCourseLinker,
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.teacherCourses, key = { it.id }) { course ->
-                            NoteKoiCourseCard(
-                                codeLabel = course.department ?: "COURSE",
-                                title = course.displayName(),
-                                subtitle = course.teacherNames.joinToString(", ").ifEmpty {
-                                    course.categories.joinToString(" · ") { it.name }
-                                },
-                                fileCount = course.fileCount,
-                                onClick = { onSelectCourse(course) },
+                        item(key = "library_paginated_footer") {
+                            PaginatedFooter(
+                                isLoading = state.isLoadingMore,
+                                error = state.paginationError,
+                                hasMore = state.hasMore,
+                                onRetry = onLoadMore,
+                                endOfListText = "End of resources",
                             )
                         }
                     }
-                }
-            }
-            // Global / Search / Platform / All Files resource list
-            state.items.isEmpty() && !state.isLoading -> {
-                NoteKoiEmptyState(
-                    title = if (state.keyword.isNotEmpty()) "No matching resources" else "No resources found",
-                    description = "Try adjusting your search query or reset your filters.",
-                    icon = Icons.Outlined.Description,
-                    actionLabel = "Refresh",
-                    onAction = onRetry,
-                )
-            }
-            else -> {
-                var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber == 0) {
-                        item {
-                            Text(
-                                text = "${state.items.size} resources • Other colleges: ${if (state.includeOtherColleges) "Included" else "Off"}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 4.dp),
-                            )
-                        }
-                    }
-                    items(state.items, key = { it.id }) { item ->
-                        LibraryResourceItemCard(
+
+                    detailsItem?.let { item ->
+                        ResourceInfoBottomSheet(
                             item = item,
-                            onClick = { onOpenResource(item.id) },
-                            onDetailsClick = { detailsItem = item },
+                            onOpenResource = {
+                                onOpenResource(it)
+                                detailsItem = null
+                            },
+                            onDismiss = { detailsItem = null },
                         )
                     }
-                }
-
-                detailsItem?.let { item ->
-                    ResourceInfoBottomSheet(
-                        item = item,
-                        onOpenResource = {
-                            onOpenResource(it)
-                            detailsItem = null
-                        },
-                        onDismiss = { detailsItem = null },
-                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseDetailContent(
     course: SemesterCourseItem,
@@ -576,6 +626,13 @@ fun CourseDetailContent(
     onOpenResource: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    currentCollegeId: String? = null,
+    isRefreshing: Boolean = false,
+    isLoadingMore: Boolean = false,
+    hasMore: Boolean = false,
+    paginationError: String? = null,
+    onRefresh: () -> Unit = onRetry,
+    onLoadMore: () -> Unit = {},
 ) {
     val systemSlidesCategory = remember {
         CategoryItem(id = null, name = "Sir's slides", isSystem = true)
@@ -624,7 +681,6 @@ fun CourseDetailContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // "All" chip
             FilterChip(
                 selected = selectedCategory == null,
                 onClick = { onSelectCategory(null) },
@@ -637,7 +693,6 @@ fun CourseDetailContent(
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             )
 
-            // Virtual System "Sir's slides" chip
             val isSlidesSelected = selectedCategory?.isSystem == true
             FilterChip(
                 selected = isSlidesSelected,
@@ -658,7 +713,6 @@ fun CourseDetailContent(
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             )
 
-            // CR custom categories
             course.categories.forEach { cat ->
                 val isSelected = selectedCategory?.id == cat.id && selectedCategory?.isSystem != true
                 FilterChip(
@@ -716,47 +770,80 @@ fun CourseDetailContent(
             }
         }
 
-        // Course Resource Feed
-        when {
-            isLoading -> NoteKoiLoadingState("Loading files in ${course.displayName()}...")
-            errorMessage != null && resources.isEmpty() -> NoteKoiErrorState(errorMessage, onRetry = onRetry)
-            resources.isEmpty() -> {
-                val catLabel = selectedCategory?.name ?: "this course"
-                NoteKoiEmptyState(
-                    title = "No files in \"$catLabel\"",
-                    description = "Be the first to share study material for this category or view all files.",
-                    icon = Icons.Outlined.Description,
-                    actionLabel = if (selectedCategory != null) "Show all files" else "Refresh",
-                    onAction = {
-                        if (selectedCategory != null) onSelectCategory(null) else onRetry()
-                    },
-                )
-            }
-            else -> {
-                var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(resources, key = { it.id }) { item ->
-                        LibraryResourceItemCard(
+        // Course Resource Feed with PullToRefreshBox & Pagination
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                isLoading -> NoteKoiLoadingState("Loading files in ${course.displayName()}...")
+                errorMessage != null && resources.isEmpty() -> NoteKoiErrorState(errorMessage, onRetry = onRetry)
+                resources.isEmpty() -> {
+                    val catLabel = selectedCategory?.name ?: "this course"
+                    NoteKoiEmptyState(
+                        title = "No files in \"$catLabel\"",
+                        description = "Be the first to share study material for this category or view all files.",
+                        icon = Icons.Outlined.Description,
+                        actionLabel = if (selectedCategory != null) "Show all files" else "Refresh",
+                        onAction = {
+                            if (selectedCategory != null) onSelectCategory(null) else onRetry()
+                        },
+                    )
+                }
+                else -> {
+                    var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
+                    val listState = rememberLazyListState()
+                    val shouldLoadMore by remember {
+                        derivedStateOf {
+                            val info = listState.layoutInfo
+                            val total = info.totalItemsCount
+                            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            total > 0 && lastVisible >= total - 3
+                        }
+                    }
+
+                    LaunchedEffect(shouldLoadMore, hasMore, isLoadingMore, isLoading, paginationError) {
+                        if (shouldLoadMore && hasMore && !isLoadingMore && !isLoading && paginationError == null) {
+                            onLoadMore()
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(resources, key = { it.id }) { item ->
+                            LibraryResourceItemCard(
+                                item = item,
+                                currentCollegeId = currentCollegeId,
+                                onClick = { onOpenResource(item.id) },
+                                onDetailsClick = { detailsItem = item },
+                            )
+                        }
+                        item(key = "course_paginated_footer") {
+                            PaginatedFooter(
+                                isLoading = isLoadingMore,
+                                error = paginationError,
+                                hasMore = hasMore,
+                                onRetry = onLoadMore,
+                                endOfListText = "End of course files",
+                            )
+                        }
+                    }
+
+                    detailsItem?.let { item ->
+                        ResourceInfoBottomSheet(
                             item = item,
-                            onClick = { onOpenResource(item.id) },
-                            onDetailsClick = { detailsItem = item },
+                            onOpenResource = {
+                                onOpenResource(it)
+                                detailsItem = null
+                            },
+                            onDismiss = { detailsItem = null },
                         )
                     }
-                }
-
-                detailsItem?.let { item ->
-                    ResourceInfoBottomSheet(
-                        item = item,
-                        onOpenResource = {
-                            onOpenResource(it)
-                            detailsItem = null
-                        },
-                        onDismiss = { detailsItem = null },
-                    )
                 }
             }
         }
@@ -767,10 +854,12 @@ fun CourseDetailContent(
 fun LibraryResourceItemCard(
     item: ResourceListItem,
     onClick: () -> Unit,
+    currentCollegeId: String? = null,
     onDetailsClick: (() -> Unit)? = null,
 ) {
     NoteKoiResourceCard(
         item = item,
+        currentCollegeId = currentCollegeId,
         onDetailsClick = onDetailsClick,
         onClick = onClick,
     )
@@ -783,10 +872,10 @@ fun LibraryResourceItemCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilterBottomSheet(
-    roleMode: LibraryRoleMode,
-    selectedType: ResourceType?,
-    sort: String,
-    includeOtherColleges: Boolean,
+    state: LibraryUiState,
+    onSelectCollege: (EntityRef?) -> Unit,
+    onSelectDepartment: (EntityRef?) -> Unit,
+    onSelectCourse: (EntityRef?) -> Unit,
     onSelectType: (ResourceType?) -> Unit,
     onSelectSort: (String) -> Unit,
     onToggleOtherColleges: () -> Unit,
@@ -794,6 +883,60 @@ fun FilterBottomSheet(
     onApply: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var activePicker by remember { mutableStateOf<String?>(null) } // "college" | "department" | "course"
+
+    val showScalePickers = state.roleMode == LibraryRoleMode.GUEST ||
+        state.roleMode == LibraryRoleMode.ADMIN ||
+        (state.roleMode == LibraryRoleMode.STUDENT && state.selectedSemesterNumber == 0)
+
+    if (activePicker == "college") {
+        val options = listOf(PickerOption("__ALL__", "All Colleges", subtitle = "Show resources from every college")) +
+            state.colleges.map { PickerOption(it.id, it.name, badge = it.code) }
+        SearchableSingleSelectSheet(
+            title = "College",
+            groups = listOf(PickerGroup("Institutions", options)),
+            selectedId = state.selectedCollege?.id ?: "__ALL__",
+            onSelect = { opt ->
+                if (opt.id == "__ALL__") onSelectCollege(null)
+                else state.colleges.find { it.id == opt.id }?.let(onSelectCollege)
+            },
+            onDismiss = { activePicker = null },
+            totalCount = state.colleges.size,
+        )
+    }
+
+    if (activePicker == "department") {
+        val options = listOf(PickerOption("__ALL__", "All Departments", subtitle = "Show resources from every department")) +
+            state.departments.map { PickerOption(it.id, it.name, badge = it.code) }
+        SearchableSingleSelectSheet(
+            title = "Department",
+            groups = listOf(PickerGroup("Departments", options)),
+            selectedId = state.selectedDepartment?.id ?: "__ALL__",
+            onSelect = { opt ->
+                if (opt.id == "__ALL__") onSelectDepartment(null)
+                else state.departments.find { it.id == opt.id }?.let(onSelectDepartment)
+            },
+            onDismiss = { activePicker = null },
+            totalCount = state.departments.size,
+        )
+    }
+
+    if (activePicker == "course") {
+        val options = listOf(PickerOption("__ALL__", "All Courses", subtitle = "Show resources across all courses")) +
+            state.filterCourses.map { PickerOption(it.id, it.name, badge = it.code) }
+        SearchableSingleSelectSheet(
+            title = "Course",
+            groups = listOf(PickerGroup("Courses", options)),
+            selectedId = state.selectedCourseFilter?.id ?: "__ALL__",
+            onSelect = { opt ->
+                if (opt.id == "__ALL__") onSelectCourse(null)
+                else state.filterCourses.find { it.id == opt.id }?.let(onSelectCourse)
+            },
+            onDismiss = { activePicker = null },
+            totalCount = state.filterCourses.size,
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -826,6 +969,30 @@ fun FilterBottomSheet(
                 }
             }
 
+            if (showScalePickers) {
+                if (state.isLookupLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                NoteKoiSelectorField(
+                    label = "College",
+                    selectedTitle = state.selectedCollege?.name,
+                    placeholder = "All Colleges",
+                    onClick = { activePicker = "college" },
+                )
+                NoteKoiSelectorField(
+                    label = "Department",
+                    selectedTitle = state.selectedDepartment?.name,
+                    placeholder = "All Departments",
+                    onClick = { activePicker = "department" },
+                )
+                NoteKoiSelectorField(
+                    label = "Course",
+                    selectedTitle = state.selectedCourseFilter?.name,
+                    placeholder = "All Courses",
+                    onClick = { activePicker = "course" },
+                )
+            }
+
             // Resource Type selection
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Resource type", style = MaterialTheme.typography.titleSmall)
@@ -834,7 +1001,7 @@ fun FilterBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
-                        selected = selectedType == null,
+                        selected = state.selectedType == null,
                         onClick = { onSelectType(null) },
                         label = { Text("All") },
                         shape = RoundedCornerShape(12.dp),
@@ -842,7 +1009,7 @@ fun FilterBottomSheet(
                     )
                     ResourceType.entries.forEach { type ->
                         FilterChip(
-                            selected = selectedType == type,
+                            selected = state.selectedType == type,
                             onClick = { onSelectType(type) },
                             label = { Text(type.label) },
                             shape = RoundedCornerShape(12.dp),
@@ -861,7 +1028,7 @@ fun FilterBottomSheet(
                 ) {
                     listOf("newest" to "Newest", "oldest" to "Oldest", "title" to "Title (A–Z)").forEach { (key, label) ->
                         FilterChip(
-                            selected = sort == key,
+                            selected = state.sort == key,
                             onClick = { onSelectSort(key) },
                             label = { Text(label) },
                             shape = RoundedCornerShape(12.dp),
@@ -872,7 +1039,7 @@ fun FilterBottomSheet(
             }
 
             // Student: Cross-college toggle
-            if (roleMode == LibraryRoleMode.STUDENT) {
+            if (state.roleMode == LibraryRoleMode.STUDENT) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -897,7 +1064,7 @@ fun FilterBottomSheet(
                             )
                         }
                         Switch(
-                            checked = includeOtherColleges,
+                            checked = state.includeOtherColleges,
                             onCheckedChange = { onToggleOtherColleges() },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         )
@@ -951,7 +1118,6 @@ fun ManageCategoriesBottomSheet(
                 )
             }
 
-            // Add New Category Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -978,12 +1144,10 @@ fun ManageCategoriesBottomSheet(
                 }
             }
 
-            // Categories List
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
             ) {
-                // System virtual category
                 item {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -1015,7 +1179,6 @@ fun ManageCategoriesBottomSheet(
                     }
                 }
 
-                // Custom categories
                 items(course.categories, key = { it.id ?: it.name }) { cat ->
                     val catId = cat.id
                     if (catId != null) {
@@ -1201,6 +1364,7 @@ private val previewSampleResources = listOf(
         state = ResourceState.APPROVED,
         uploaderType = UploaderType.TEACHER,
         collegeId = "c1",
+        college = EntityRef("c1", "Rajshahi College"),
         createdAt = "2026-11-29T10:00:00Z",
         updatedAt = "2026-11-29T10:00:00Z",
         uploader = EntityRef("u1", "Dr. Mahmudul Hasan"),
@@ -1219,6 +1383,7 @@ private val previewSampleResources = listOf(
         state = ResourceState.APPROVED,
         uploaderType = UploaderType.STUDENT,
         collegeId = "c1",
+        college = EntityRef("c1", "Rajshahi College"),
         createdAt = "2026-11-29T10:00:00Z",
         updatedAt = "2026-11-29T10:00:00Z",
         uploader = EntityRef("u2", "Tanvir Ahmed"),
@@ -1228,6 +1393,29 @@ private val previewSampleResources = listOf(
         sizeBytes = 1887436,
         versionNo = 1,
         isProtected = true,
+    ),
+)
+
+private val previewCrossCollegeResources = listOf(
+    previewSampleResources[0],
+    ResourceListItem(
+        id = "r3",
+        title = "Dynamic Programming Complete Workbook",
+        resourceType = "NOTES",
+        audience = AudienceType.PLATFORM,
+        state = ResourceState.APPROVED,
+        uploaderType = UploaderType.STUDENT,
+        collegeId = "c2",
+        college = EntityRef("c2", "Dhaka College"),
+        createdAt = "2026-11-29T11:00:00Z",
+        updatedAt = "2026-11-29T11:00:00Z",
+        uploader = EntityRef("u3", "Nusrat Jahan"),
+        department = EntityRef("d1", "CSE"),
+        course = EntityRef("c1", "CSE-3101"),
+        mimeType = "application/pdf",
+        sizeBytes = 3145728,
+        versionNo = 3,
+        isProtected = false,
     ),
 )
 
@@ -1341,6 +1529,39 @@ fun LibraryGuestLightPreview() {
                 items = previewSampleResources,
             ),
             user = null,
+            onKeywordChange = {},
+            onSelectSemester = {},
+            onSelectTeacherTab = {},
+            onSelectCourse = {},
+            onOpenFilterSheet = {},
+            onOpenTeacherCourseLinker = {},
+            onProfileClick = {},
+            onOpenResource = {},
+            onRetry = {},
+            showTopBar = true,
+        )
+    }
+}
+
+@Preview(
+    name = "Library - Cross-College Paginated (Warm Paper Light)",
+    showBackground = true,
+    widthDp = 390,
+    heightDp = 844,
+)
+@Composable
+fun LibraryCrossCollegePaginatedLightPreview() {
+    NoteKoiTheme(darkTheme = false) {
+        LibraryContent(
+            state = LibraryUiState(
+                roleMode = LibraryRoleMode.STUDENT,
+                selectedSemesterNumber = 0,
+                includeOtherColleges = true,
+                items = previewCrossCollegeResources,
+                hasMore = true,
+                isLoadingMore = true,
+            ),
+            user = previewStudentUser,
             onKeywordChange = {},
             onSelectSemester = {},
             onSelectTeacherTab = {},
