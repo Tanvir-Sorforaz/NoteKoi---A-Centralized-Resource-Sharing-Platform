@@ -456,13 +456,13 @@ Key API variables are validated in [apps/api/src/config/index.ts](/home/light/Wo
 | `JWT_SECRET` | Access and session-token signing secret |
 | `JWT_EXPIRES_IN` | Access-token lifetime |
 | `SMTP_*` / `MAIL_FROM` | OTP and password-reset email |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | Drive service account JSON or safe external JSON file path |
-| `DRIVE_ROOT_FOLDER_ID` | Root Drive folder |
-| `STORAGE_DRIVER` | `google-drive` or `local` |
+| `STORAGE_PROVIDER` | `GOOGLE_DRIVE` or `LOCAL` |
+| `GOOGLE_DRIVE_CLIENT_ID` / `SECRET` / `REFRESH_TOKEN` | Google Drive OAuth 2.0 credentials |
+| `GOOGLE_DRIVE_ROOT_FOLDER_ID` | Root Drive folder |
 | `LOCAL_STORAGE_DIR` | Local-file directory |
 | `MAX_UPLOAD_MB` | Upload limit |
 | `UPLOAD_TOKEN_TTL_SECONDS` | Upload-token lifetime |
-| `ANDROID_CLIENT_SECRET` | Android protected-download client check |
+| `ANDROID_CLIENT_SECRET` | Android protected-download HMAC client check |
 | `SEED_PASSWORD` | Development demo-account password |
 | `RATE_LIMIT_DISABLED` | Test-only limiter bypass |
 
@@ -543,22 +543,21 @@ Detailed Android-facing endpoints are documented in [apps/android/docs/api-refer
 
 ## Android app
 
-The Android project is already modularized into application, core, and feature Gradle modules. It is configured for Android 8.0 minimum SDK and Android 15 target SDK with Compose and Material 3.
+The Android project is a modular Kotlin + Jetpack Compose + Material 3 app (`minSdk = 26`, `compileSdk = 35`) organized into `:app`, `:core:*` (`model`, `auth`, `network`, `database`, `ui`), and `:feature:*` (`auth`, `home`, `library`, `resource`, `upload`, `myspace`, `inbox`, `review`, `admin`) Gradle modules.
 
-Key specifications:
+Key implemented capabilities:
 
-- Role-adaptive root tabs and bottom navigation/navigation rail
-- Email and profile verification workflows
-- Guest public browsing
-- Student batch browsing and cross-college opt-in
-- Teacher course linking and publishing
-- CR/Co-CR moderation and student verification
-- Sub Admin and Platform Admin governance
-- Room-backed saved/offline file metadata
-- Protected app-private file handling
-- WorkManager-oriented upload/download reliability
+- State-driven adaptive navigation (`NoteKoiAppShell` with `NavigationBar` / `NavigationRail` and `AuthorityNavigation` drawer)
+- Persistent auth sessions via `EncryptedSharedPreferences` (`TokenStore`) and rotating refresh tokens (`TokenRefreshAuthenticator`)
+- Email OTP verification, profile verification gates, and rejected-profile resubmission (`ResubmitProfileDialog`)
+- Guest public browsing (`PLATFORM`), student batch/college browsing, and teacher `My Courses` / `Platform` browsing
+- Background uploads via `WorkManager` (`UploadWorker`) supporting `DIRECT_DRIVE` chunked uploads and multipart fallback
+- CR/Co-CR moderation, student verification, category management, and promotion requests
+- Sub-Admin teacher verification, role management, and escalation/report/deletion resolution
+- Platform Admin institutional CRUD, Sub-Admin appointment, resource overrides, and audit logs
+- Room-backed offline reading ledger (`DownloadedFileEntity`, `ReadingProgressEntity`) and Tink `StreamingAead` encrypted private storage (`ProtectedFileVault` + `FLAG_SECURE` viewer)
 
-Android specifications and flows are in [apps/android/docs/](/home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/docs/).
+Android specifications and user flows are in [apps/android/docs/](/home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/android/docs/).
 
 ## Storage and protected resources
 
@@ -566,18 +565,19 @@ The API stores a `PhysicalFile` once and may link multiple `ResourceVersion` row
 
 Storage behavior:
 
-- `google-drive`: production-oriented provider; file bytes are fetched by the API.
-- `local`: development/test provider under `LOCAL_STORAGE_DIR`.
-- `S3`: an enum/provider type exists for future support, but this repository does not define it as a configured runtime driver.
+- `GOOGLE_DRIVE`: production provider supporting both proxied uploads/downloads and `DIRECT_DRIVE` resumable upload sessions.
+- `LOCAL`: development/test provider under `LOCAL_STORAGE_DIR`.
+- `S3`: an enum/provider type exists in Prisma for future support, but no runtime driver is implemented.
 
-For protected Android downloads, the API should verify the Android client and audience; the Android app should keep the plaintext outside public storage and use app-private encrypted storage. Never expose a protected file by raw external URL or external `FileProvider` sharing.
+For protected Android downloads (`isProtected = true`, restricted to PDF, PNG, and JPG), the API verifies HMAC-signed `X-NoteKoi-*` Android client headers (`403 PROTECTED_ANDROID_ONLY` for non-Android clients). The Android app encrypts protected files in app-private storage (`ProtectedFileVault`), renders them in-app under `FLAG_SECURE`, and wipes them on explicit sign-out or `401 TOKEN_REVOKED`.
 
 ## Current implementation boundaries
 
-- The `Comment` Prisma model exists, but no comment API routes or web UI are currently present.
-- `S3` exists in the storage enum, while runtime storage currently supports local disk and Google Drive.
+- The `Comment` Prisma model exists, but no comment API routes or client UI are implemented.
+- `S3` exists in the `StorageProvider` enum, while runtime storage supports `LOCAL` and `GOOGLE_DRIVE`.
+- In `apps/web`, `/admin/*` pages exist under `RequireRole`, but `AppShell` does not link to them; `apps/web/src/features/folders/` and `Resubmit`/profile-edit UI are also not wired into web routes (these workflows are wired in `apps/android`).
+- The API exposes `/api/v1/users/me/push-token` for device push tokens, and Android defines the Retrofit endpoint, but Firebase Cloud Messaging (FCM) client registration is not yet wired in `apps/android`.
 - The seed script is development-only and is intentionally destructive to its demo namespace: rerunning it rebuilds the demo data.
-- `apps/android/docs/diffs.md` is a historical documentation comparison; implementation state should be verified against the current route and schema code.
 - `packages/` is reserved for future shared packages and is currently empty.
 - The root `npm run dev` command starts only the API; use `npm run dev:web` in a second terminal.
 

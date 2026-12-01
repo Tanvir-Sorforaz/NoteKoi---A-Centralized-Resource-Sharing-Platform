@@ -3,8 +3,14 @@ package com.notekoi.feature.resource
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -13,11 +19,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,9 +38,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -43,10 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.notekoi.core.database.DownloadedFileEntity
 import com.notekoi.core.model.*
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiStatusBadge
 import com.notekoi.core.ui.components.PickerGroup
@@ -62,6 +77,7 @@ import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 fun ResourceDetailScreen(
     resourceId: String,
     onBack: () -> Unit,
+    autoPreview: Boolean = false,
     viewModel: ResourceDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,6 +86,9 @@ fun ResourceDetailScreen(
 
     LaunchedEffect(resourceId) {
         viewModel.load(resourceId)
+        if (autoPreview) {
+            viewModel.openPreview(resourceId)
+        }
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -93,16 +112,13 @@ fun ResourceDetailScreen(
         }
     }
 
-    // Fullscreen in-app viewer mode
-    if (state.previewPages.isNotEmpty()) {
-        InAppDocumentViewer(
-            title = state.previewTitle.ifEmpty { state.detail?.title ?: "Document" },
-            courseCode = state.previewCourseCode.ifEmpty { state.detail?.course?.name ?: "" },
-            versionNo = state.previewVersionNo,
-            isProtected = state.previewProtected,
+    // Fullscreen in-app streaming viewer mode
+    state.viewerState?.let { viewer ->
+        InAppDocumentViewerScreen(
+            viewer = viewer,
             userEmail = state.userEmail,
-            pages = state.previewPages,
-            isOfflineSaved = state.isOfflineSaved,
+            onSaveOffline = { viewModel.saveOffline(viewer.resourceId, viewer.versionNo) },
+            onOpenExternalOffice = { uri, mime -> viewModel.openExternalOffice(uri, mime) },
             onClose = viewModel::closePreview,
         )
         return
@@ -456,7 +472,7 @@ fun ResourceDetailContent(
             }
         }
 
-        // Section 2: Primary Action Row (Open + Save Offline)
+        // Section 2: Primary Action Row (View now + Save offline)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -472,19 +488,16 @@ fun ResourceDetailContent(
                 Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Open",
+                    text = if (state.isStreamingPreview) "Opening..." else "View now",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
             }
 
-            Button(
+            OutlinedButton(
                 onClick = { onSaveOffline(state.selectedVersionNo) },
                 enabled = !state.isDownloading,
                 shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 50.dp),
@@ -502,6 +515,20 @@ fun ResourceDetailContent(
                         else -> "Save offline"
                     },
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+        }
+
+        if (state.isStreamingPreview) {
+            val progress = state.streamingProgress
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
                 )
             }
         }
@@ -983,36 +1010,311 @@ private fun VersionStateBadge(state: VersionState) {
 }
 
 // ---------------------------------------------------------------------------
-// In-App Document Viewer (FLAG_SECURE + Protected Dark Canvas)
+// In-App Streaming Document Viewer (FLAG_SECURE + Lazy PdfRenderer + Zoom)
 // ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InAppDocumentViewer(
-    title: String,
-    courseCode: String,
-    versionNo: Int,
-    isProtected: Boolean,
+fun InAppDocumentViewerScreen(
+    viewer: StreamingViewerState,
     userEmail: String,
-    pages: List<android.graphics.Bitmap>,
-    isOfflineSaved: Boolean,
+    onSaveOffline: () -> Unit,
+    onOpenExternalOffice: (Uri, String) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    var currentPage by remember { mutableIntStateOf(1) }
+    BackHandler { onClose() }
 
-    DisposableEffect(isProtected) {
+    DisposableEffect(viewer.isProtected, viewer.previewFile) {
         val window = (context as? Activity)?.window
-        if (isProtected) {
+        if (viewer.isProtected) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         onDispose {
-            if (isProtected) {
+            if (viewer.isProtected) {
                 window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                viewer.previewFile.delete()
             }
         }
     }
 
+    val isPdf = viewer.mimeType == "application/pdf"
+    val isImage = viewer.mimeType.startsWith("image/")
+    val pfdAndRenderer = remember(viewer.previewFile, isPdf) {
+        if (!isPdf || !viewer.previewFile.exists()) null
+        else runCatching {
+            val pfd = ParcelFileDescriptor.open(viewer.previewFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = PdfRenderer(pfd)
+            pfd to renderer
+        }.getOrNull()
+    }
+
+    DisposableEffect(pfdAndRenderer) {
+        onDispose {
+            runCatching { pfdAndRenderer?.second?.close() }
+            runCatching { pfdAndRenderer?.first?.close() }
+        }
+    }
+
+    val totalPages = pfdAndRenderer?.second?.pageCount ?: 1
+    var currentPage by remember(viewer.previewFile) { mutableIntStateOf(1) }
+
+    InAppDocumentViewerChrome(
+        title = viewer.title,
+        courseCode = viewer.courseCode,
+        versionNo = viewer.versionNo,
+        isProtected = viewer.isProtected,
+        isOfflineSaved = viewer.isOfflineSaved,
+        currentPage = currentPage,
+        totalPages = totalPages,
+        onSaveOffline = if (!viewer.isProtected && !viewer.isOfflineSaved) onSaveOffline else null,
+        onClose = onClose,
+    ) {
+        when {
+            viewer.externalOfficeUri != null -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1A1F1A),
+                        border = BorderStroke(1.dp, Color(0xFF2E332E)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Description,
+                                contentDescription = null,
+                                tint = Color(0xFF89D6A8),
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Text(
+                                text = viewer.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFEFF2ED),
+                            )
+                            Text(
+                                text = "${viewer.courseCode} • v${viewer.versionNo} • Office document ready",
+                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                color = Color(0xFFB0B5AF),
+                            )
+                            Button(
+                                onClick = { onOpenExternalOffice(viewer.externalOfficeUri, viewer.mimeType) },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Open in Office app", fontWeight = FontWeight.Bold)
+                            }
+                            if (!viewer.isOfflineSaved) {
+                                OutlinedButton(
+                                    onClick = onSaveOffline,
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF4F554F)),
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Save offline", color = Color(0xFFEFF2ED), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            isImage -> {
+                var imageBitmap by remember(viewer.previewFile) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(viewer.previewFile) {
+                    imageBitmap = withContext(Dispatchers.IO) {
+                        BitmapFactory.decodeFile(viewer.previewFile.absolutePath)
+                    }
+                }
+                var scale by remember { mutableFloatStateOf(1f) }
+                var offsetX by remember { mutableFloatStateOf(0f) }
+                var offsetY by remember { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                                scale = nextScale
+                                if (nextScale > 1f) {
+                                    offsetX += pan.x
+                                    offsetY += pan.y
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    imageBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = viewer.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offsetX,
+                                    translationY = offsetY,
+                                ),
+                        )
+                    } ?: CircularProgressIndicator(color = Color(0xFF89D6A8))
+                    if (viewer.isProtected && userEmail.isNotBlank()) {
+                        ViewerIdentityWatermark(userEmail = userEmail)
+                    }
+                }
+            }
+            pfdAndRenderer != null -> {
+                val renderer = pfdAndRenderer.second
+                val pageCache = remember(renderer) { LruCache<Int, Bitmap>(6) }
+                val listState = rememberLazyListState()
+                var zoomScale by remember { mutableFloatStateOf(1f) }
+
+                LaunchedEffect(listState.firstVisibleItemIndex) {
+                    currentPage = (listState.firstVisibleItemIndex + 1).coerceIn(1, totalPages)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    zoomScale = if (zoomScale > 1.2f) 1f else 2f
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, _, zoom, _ ->
+                                zoomScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                            }
+                        },
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(scaleX = zoomScale, scaleY = zoomScale),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        items(totalPages, key = { it }) { index ->
+                            var pageBitmap by remember(renderer, index) {
+                                mutableStateOf(pageCache.get(index))
+                            }
+                            LaunchedEffect(renderer, index) {
+                                if (pageBitmap == null) {
+                                    val rendered = withContext(Dispatchers.IO) {
+                                        synchronized(renderer) {
+                                            renderer.openPage(index).use { page ->
+                                                val scaleFactor = 2
+                                                val bmp = Bitmap.createBitmap(
+                                                    (page.width * scaleFactor).coerceAtMost(2400),
+                                                    (page.height * scaleFactor).coerceAtMost(3400),
+                                                    Bitmap.Config.ARGB_8888,
+                                                )
+                                                bmp.eraseColor(android.graphics.Color.WHITE)
+                                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                bmp
+                                            }
+                                        }
+                                    }
+                                    pageCache.put(index, rendered)
+                                    pageBitmap = rendered
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFFAF9F5), RoundedCornerShape(12.dp))
+                                    .padding(6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val bmp = pageBitmap
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Page ${index + 1}",
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().height(360.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                }
+                                if (viewer.isProtected && userEmail.isNotBlank()) {
+                                    ViewerIdentityWatermark(userEmail = userEmail)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Unable to render document", color = Color(0xFFEFF2ED))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerIdentityWatermark(userEmail: String) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "NOTEKOI PROTECTED • $userEmail",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+            color = Color.Black.copy(alpha = 0.08f),
+            modifier = Modifier.rotate(-25f),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InAppDocumentViewerChrome(
+    title: String,
+    courseCode: String,
+    versionNo: Int,
+    isProtected: Boolean,
+    isOfflineSaved: Boolean,
+    currentPage: Int,
+    totalPages: Int,
+    onSaveOffline: (() -> Unit)?,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Scaffold(
         containerColor = Color(0xFF101310),
         topBar = {
@@ -1031,7 +1333,7 @@ fun InAppDocumentViewer(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "$courseCode • v$versionNo • Page $currentPage / ${pages.size.coerceAtLeast(1)}",
+                            text = "$courseCode • v$versionNo • Page $currentPage / ${totalPages.coerceAtLeast(1)}",
                             style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                             color = Color(0xFFB0B5AF),
                         )
@@ -1046,6 +1348,18 @@ fun InAppDocumentViewer(
                     }
                 },
                 actions = {
+                    if (onSaveOffline != null && !isProtected) {
+                        IconButton(
+                            onClick = onSaveOffline,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Download,
+                                contentDescription = "Save offline",
+                                tint = Color(0xFF89D6A8),
+                            )
+                        }
+                    }
                     if (isProtected) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -1080,7 +1394,6 @@ fun InAppDocumentViewer(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Royal Amethyst FLAG_SECURE Banner
             if (isProtected) {
                 Surface(
                     color = Color(0xFFE9DDFF),
@@ -1110,55 +1423,14 @@ fun InAppDocumentViewer(
                 }
             }
 
-            // Pages Scroll Area with Watermark Overlay
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    itemsIndexed(pages) { index, bitmap ->
-                        LaunchedEffect(index) {
-                            currentPage = index + 1
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0xFFFAF9F5), RoundedCornerShape(16.dp))
-                                .padding(8.dp),
-                        ) {
-                            Image(
-                                bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Page ${index + 1}",
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-
-                            // Subtle diagonal watermark
-                            if (isProtected && userEmail.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "NOTEKOI PROTECTED • $userEmail",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                                        color = Color.Black.copy(alpha = 0.08f),
-                                        modifier = Modifier.rotate(-25f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                content()
             }
 
-            // Bottom Bar: Offline Status
             Surface(
                 color = Color(0xFF1A1F1A),
                 border = BorderStroke(1.dp, Color(0xFF2E332E)),
@@ -1189,7 +1461,7 @@ fun InAppDocumentViewer(
                     }
 
                     Text(
-                        text = "Page $currentPage of ${pages.size.coerceAtLeast(1)}",
+                        text = "Page $currentPage of ${totalPages.coerceAtLeast(1)}",
                         style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                         color = Color(0xFFB0B5AF),
                     )
@@ -1228,10 +1500,8 @@ fun EditMetadataBottomSheet(
         else -> false
     }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1388,10 +1658,8 @@ fun UploadVersionBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1494,10 +1762,8 @@ fun PublishGrantsBottomSheet(
     var selectedAudience by remember { mutableStateOf(detail.audience.name) }
     var selectedSessionIds by remember { mutableStateOf<Set<String>>(detail.grants.map { it.sessionId }.toSet()) }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1624,11 +1890,9 @@ fun RequestPromotionBottomSheet(
     var noteText by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -1718,10 +1982,8 @@ fun DeleteConfirmationBottomSheet(
 ) {
     var reason by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1787,10 +2049,8 @@ fun ReportBottomSheet(
         "Inappropriate content",
     )
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1956,23 +2216,36 @@ fun ResourceDetailStudentDarkPreview() {
     }
 }
 
-@Preview(name = "Protected Viewer Preview", showBackground = true, widthDp = 390, heightDp = 844)
+@Preview(name = "InAppDocumentViewerProtectedPreview", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun ProtectedViewerPreview() {
-    val sampleBitmap = remember {
-        android.graphics.Bitmap.createBitmap(400, 600, android.graphics.Bitmap.Config.ARGB_8888)
-    }
+fun InAppDocumentViewerProtectedPreview() {
     NoteKoiTheme(darkTheme = true) {
-        InAppDocumentViewer(
+        InAppDocumentViewerChrome(
             title = "Graph Algorithms — Sir's Slides",
             courseCode = "CSE-3101",
             versionNo = 2,
             isProtected = true,
-            userEmail = "student@notekoi.com",
-            pages = listOf(sampleBitmap),
-            isOfflineSaved = true,
+            isOfflineSaved = false,
+            currentPage = 2,
+            totalPages = 14,
+            onSaveOffline = null,
             onClose = {},
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .background(Color(0xFFFAF9F5), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Page 2 rendered via PdfRenderer",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color(0xFF1F241F),
+                )
+                ViewerIdentityWatermark(userEmail = "student@notekoi.com")
+            }
+        }
     }
 }
 

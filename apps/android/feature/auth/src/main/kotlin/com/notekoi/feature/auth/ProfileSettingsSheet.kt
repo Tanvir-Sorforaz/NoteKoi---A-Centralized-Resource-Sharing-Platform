@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notekoi.core.database.DownloadedFileEntity
 import com.notekoi.core.model.*
+import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import java.util.Locale
@@ -40,11 +41,8 @@ fun ProfileSettingsBottomSheet(
     onSignOutClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         ProfileSettingsContent(
             user = user,
@@ -52,7 +50,7 @@ fun ProfileSettingsBottomSheet(
             onUpdateDisplayName = onUpdateDisplayName,
             onClearPreviewCache = onClearPreviewCache,
             onSignOutClick = onSignOutClick,
-            modifier = Modifier.padding(bottom = 32.dp),
+            modifier = Modifier.padding(bottom = 16.dp),
         )
     }
 }

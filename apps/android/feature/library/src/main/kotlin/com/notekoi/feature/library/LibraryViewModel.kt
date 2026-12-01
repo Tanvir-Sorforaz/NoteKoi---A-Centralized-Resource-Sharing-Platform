@@ -448,11 +448,17 @@ class LibraryViewModel @Inject constructor(
                     )
                 }
             }
+            if (!_uiState.value.isFilterSheetVisible) {
+                applyFilters()
+            }
         }
     }
 
     fun selectFilterSession(session: EntityRef?) {
         _uiState.update { it.copy(selectedSessionFilter = session) }
+        if (!_uiState.value.isFilterSheetVisible) {
+            applyFilters()
+        }
     }
 
     fun selectFilterCourse(course: EntityRef?) {
@@ -881,13 +887,20 @@ class LibraryViewModel @Inject constructor(
                     else -> it.copy(isLoadingMore = true, paginationError = null)
                 }
             }
+            val snapshot = _uiState.value
+            val scopedSessionId = if (snapshot.roleMode == LibraryRoleMode.STUDENT && snapshot.studentScope == LibraryScope.MY_SESSION) {
+                snapshot.userSessionId
+            } else {
+                snapshot.selectedSessionFilter?.id
+            }
             runCatching {
                 api.listResources(
                     semesterCourseId = course.id,
                     categoryId = if (category?.isSystem == false) category.id else null,
-                    keyword = _uiState.value.keyword.trim().takeIf { it.isNotEmpty() },
-                    resourceType = _uiState.value.selectedType?.name,
-                    sort = _uiState.value.sort,
+                    sessionId = scopedSessionId,
+                    keyword = snapshot.keyword.trim().takeIf { it.isNotEmpty() },
+                    resourceType = snapshot.selectedType?.name,
+                    sort = snapshot.sort,
                     page = page,
                     pageSize = PAGE_SIZE,
                 )

@@ -59,6 +59,18 @@ data class ExternalFileOpen(
     val mimeType: String,
 )
 
+data class StreamingViewerState(
+    val resourceId: String,
+    val title: String,
+    val courseCode: String,
+    val versionNo: Int,
+    val mimeType: String,
+    val isProtected: Boolean,
+    val previewFile: File,
+    val externalOfficeUri: Uri? = null,
+    val isOfflineSaved: Boolean = false,
+)
+
 data class ResourceDetailUiState(
     val detail: ResourceDetail? = null,
     val offlineFile: DownloadedFileEntity? = null,
@@ -77,14 +89,12 @@ data class ResourceDetailUiState(
     val userEmail: String = "",
     val isLoading: Boolean = false,
     val isDownloading: Boolean = false,
+    val isStreamingPreview: Boolean = false,
+    val streamingProgress: Float? = null,
     val isActionLoading: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
-    val previewPages: List<Bitmap> = emptyList(),
-    val previewProtected: Boolean = false,
-    val previewTitle: String = "",
-    val previewCourseCode: String = "",
-    val previewVersionNo: Int = 1,
+    val viewerState: StreamingViewerState? = null,
     val externalOpenRequest: ExternalFileOpen? = null,
     val isStatsExpanded: Boolean = false,
     val selectedVersionNo: Int? = null,
@@ -315,7 +325,14 @@ class ResourceDetailViewModel @Inject constructor(
 
     fun openPreview(resourceId: String, targetVersionNo: Int? = null) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isDownloading = true, errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isDownloading = true,
+                    isStreamingPreview = true,
+                    streamingProgress = null,
+                    errorMessage = null,
+                )
+            }
             runCatching {
                 val offline = downloadedFileDao.getById(resourceId)
                 val encPath = offline?.encryptedPath
@@ -323,25 +340,58 @@ class ResourceDetailViewModel @Inject constructor(
                 val isMatchingVersion = targetVersionNo == null || offline?.versionNo == targetVersionNo
 
                 if (offline != null && isMatchingVersion && offline.isProtected && encPath != null) {
-                    val stream = protectedFileVault.openDecryptedStream(resourceId, offline.versionNo, encPath)
-                    val bitmaps = renderFromStream(stream, offline.mimeType)
-                    PreviewResult(bitmaps, true, offline.title, offline.courseName, offline.mimeType, offline.versionNo, null)
-                } else if (offline != null && isMatchingVersion && !offline.isProtected && mediaUri != null) {
-                    if (!isInAppRenderable(offline.mimeType)) {
-                        val extUri = copyToOfficePreviewUri(
-                            resourceId = resourceId,
-                            versionNo = offline.versionNo,
-                            mimeType = offline.mimeType,
-                            input = context.contentResolver.openInputStream(Uri.parse(mediaUri))
-                                ?: error("Cannot open saved offline file"),
-                        )
-                        PreviewResult(emptyList(), false, offline.title, offline.courseName, offline.mimeType, offline.versionNo, extUri)
-                    } else {
-                        val stream = context.contentResolver.openInputStream(Uri.parse(mediaUri))
-                            ?: error("Cannot open saved offline file")
-                        val bitmaps = renderFromStream(stream, offline.mimeType)
-                        PreviewResult(bitmaps, false, offline.title, offline.courseName, offline.mimeType, offline.versionNo, null)
+                    val target = EphemeralPreviewCache.targetFile(
+                        cacheDir = context.cacheDir,
+                        resourceId = resourceId,
+                        versionNo = offline.versionNo,
+                        extension = extensionForMime(offline.mimeType),
+                        isProtected = true,
+                    )
+                    withContext(Dispatchers.IO) {
+                        protectedFileVault.openDecryptedStream(resourceId, offline.versionNo, encPath).use { input ->
+                            FileOutputStream(target).use { output -> input.copyTo(output) }
+                        }
                     }
+                    StreamingViewerState(
+                        resourceId = resourceId,
+                        title = offline.title,
+                        courseCode = offline.courseName,
+                        versionNo = offline.versionNo,
+                        mimeType = offline.mimeType,
+                        isProtected = true,
+                        previewFile = target,
+                        isOfflineSaved = true,
+                    )
+                } else if (offline != null && isMatchingVersion && !offline.isProtected && mediaUri != null) {
+                    val target = EphemeralPreviewCache.targetFile(
+                        cacheDir = context.cacheDir,
+                        resourceId = resourceId,
+                        versionNo = offline.versionNo,
+                        extension = extensionForMime(offline.mimeType),
+                        isProtected = false,
+                    )
+                    withContext(Dispatchers.IO) {
+                        EphemeralPreviewCache.cleanupStreamPreviewCache(context.cacheDir)
+                        val input = context.contentResolver.openInputStream(Uri.parse(mediaUri))
+                            ?: error("Cannot open saved offline file")
+                        input.use { stream ->
+                            FileOutputStream(target).use { output -> stream.copyTo(output) }
+                        }
+                    }
+                    val extUri = if (!isInAppRenderable(offline.mimeType)) {
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+                    } else null
+                    StreamingViewerState(
+                        resourceId = resourceId,
+                        title = offline.title,
+                        courseCode = offline.courseName,
+                        versionNo = offline.versionNo,
+                        mimeType = offline.mimeType,
+                        isProtected = false,
+                        previewFile = target,
+                        externalOfficeUri = extUri,
+                        isOfflineSaved = true,
+                    )
                 } else {
                     val detail = _uiState.value.detail ?: api.getResource(resourceId).data
                     val activeVersion = if (targetVersionNo != null) {
@@ -351,35 +401,70 @@ class ResourceDetailViewModel @Inject constructor(
                     }
                     val versionNo = activeVersion?.versionNo ?: targetVersionNo ?: 1
                     val mimeType = activeVersion?.mimeType ?: "application/pdf"
+                    if (!isInAppRenderable(mimeType) && detail.isProtected) {
+                        error("Protected resources can only be viewed inside NoteKoi")
+                    }
 
-                    val resp = api.downloadResource(resourceId, versionNo = versionNo, intent = "preview")
-                    if (!resp.isSuccessful || resp.body() == null) {
-                        throw IllegalStateException("Preview failed (${resp.code()})")
-                    }
-                    val stream = resp.body()!!.byteStream()
-                    if (!isInAppRenderable(mimeType)) {
-                        if (detail.isProtected) {
-                            error("Protected resources can only be viewed inside NoteKoi")
+                    val target = EphemeralPreviewCache.targetFile(
+                        cacheDir = context.cacheDir,
+                        resourceId = resourceId,
+                        versionNo = versionNo,
+                        extension = extensionForMime(mimeType),
+                        isProtected = detail.isProtected,
+                    )
+
+                    withContext(Dispatchers.IO) {
+                        if (!detail.isProtected) {
+                            EphemeralPreviewCache.cleanupStreamPreviewCache(context.cacheDir)
                         }
-                        val extUri = copyToOfficePreviewUri(resourceId, versionNo, mimeType, stream)
-                        PreviewResult(emptyList(), false, detail.title, detail.course.name, mimeType, versionNo, extUri)
-                    } else {
-                        val bitmaps = renderFromStream(stream, mimeType)
-                        PreviewResult(bitmaps, detail.isProtected, detail.title, detail.course.name, mimeType, versionNo, null)
+                        if (!target.exists() || target.length() == 0L || detail.isProtected) {
+                            val resp = api.downloadResource(resourceId, versionNo = versionNo, intent = "preview")
+                            if (!resp.isSuccessful || resp.body() == null) {
+                                throw IllegalStateException("Preview failed (${resp.code()})")
+                            }
+                            EphemeralPreviewCache.copyStreamWithProgress(resp.body()!!, target) { pct ->
+                                _uiState.update { it.copy(streamingProgress = pct) }
+                            }
+                        }
                     }
+
+                    val extUri = if (!isInAppRenderable(mimeType)) {
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+                    } else null
+
+                    StreamingViewerState(
+                        resourceId = resourceId,
+                        title = detail.title,
+                        courseCode = detail.course.name,
+                        versionNo = versionNo,
+                        mimeType = mimeType,
+                        isProtected = detail.isProtected,
+                        previewFile = target,
+                        externalOfficeUri = extUri,
+                        isOfflineSaved = _uiState.value.isOfflineSaved,
+                    )
                 }
             }
-                .onSuccess { result ->
+                .onSuccess { viewer ->
+                    val pageCount = if (viewer.mimeType == "application/pdf") {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                ParcelFileDescriptor.open(viewer.previewFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                                    PdfRenderer(pfd).use { it.pageCount }
+                                }
+                            }
+                        }.getOrDefault(1)
+                    } else 1
                     viewModelScope.launch {
                         readingProgressDao.upsert(
                             ReadingProgressEntity(
                                 resourceId = resourceId,
-                                title = result.title,
-                                courseName = result.courseName,
-                                mimeType = result.mimeType,
-                                isProtected = result.isProtected,
+                                title = viewer.title,
+                                courseName = viewer.courseCode,
+                                mimeType = viewer.mimeType,
+                                isProtected = viewer.isProtected,
                                 lastPage = 0,
-                                totalPages = result.bitmaps.size.coerceAtLeast(1),
+                                totalPages = pageCount.coerceAtLeast(1),
                                 lastOpenedEpochMs = System.currentTimeMillis(),
                             ),
                         )
@@ -387,18 +472,22 @@ class ResourceDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isDownloading = false,
-                            previewPages = result.bitmaps,
-                            previewProtected = result.isProtected,
-                            previewTitle = result.title,
-                            previewCourseCode = result.courseName,
-                            previewVersionNo = result.versionNo,
-                            externalOpenRequest = result.externalUri?.let { uri -> ExternalFileOpen(uri, result.mimeType) },
+                            isStreamingPreview = false,
+                            streamingProgress = null,
+                            viewerState = viewer,
                         )
                     }
                 }
                 .onFailure { err ->
                     val mapped = ApiErrorMapper.fromThrowable(err)
-                    _uiState.update { it.copy(isDownloading = false, errorMessage = mapped.message) }
+                    _uiState.update {
+                        it.copy(
+                            isDownloading = false,
+                            isStreamingPreview = false,
+                            streamingProgress = null,
+                            errorMessage = mapped.message,
+                        )
+                    }
                 }
         }
     }
@@ -762,66 +851,29 @@ class ResourceDetailViewModel @Inject constructor(
     private fun isInAppRenderable(mimeType: String): Boolean =
         mimeType == "application/pdf" || mimeType.startsWith("image/")
 
-    private suspend fun copyToOfficePreviewUri(
-        resourceId: String,
-        versionNo: Int,
-        mimeType: String,
-        input: java.io.InputStream,
-    ): Uri = withContext(Dispatchers.IO) {
-        val ext = when (mimeType) {
-            "application/msword" -> "doc"
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
-            "application/vnd.ms-powerpoint" -> "ppt"
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
-            else -> "bin"
-        }
-        val dir = File(context.cacheDir, "office_previews").apply { mkdirs() }
-        val target = File(dir, "${resourceId}_v${versionNo}.$ext")
-        FileOutputStream(target).use { out -> input.use { it.copyTo(out) } }
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+    private fun extensionForMime(mimeType: String): String = when (mimeType) {
+        "application/pdf" -> "pdf"
+        "image/png" -> "png"
+        "image/jpeg" -> "jpg"
+        "image/webp" -> "webp"
+        "application/msword" -> "doc"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+        "application/vnd.ms-powerpoint" -> "ppt"
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+        else -> "bin"
     }
-
-    private data class PreviewResult(
-        val bitmaps: List<Bitmap>,
-        val isProtected: Boolean,
-        val title: String,
-        val courseName: String,
-        val mimeType: String,
-        val versionNo: Int,
-        val externalUri: Uri?,
-    )
 
     fun closePreview() {
-        _uiState.update { it.copy(previewPages = emptyList(), previewProtected = false) }
+        val current = _uiState.value.viewerState
+        if (current?.isProtected == true) {
+            current.previewFile.delete()
+            EphemeralPreviewCache.wipeProtectedPreviewCache(context.cacheDir)
+        }
+        _uiState.update { it.copy(viewerState = null) }
     }
 
-    private suspend fun renderFromStream(input: java.io.InputStream, mimeType: String): List<Bitmap> =
-        withContext(Dispatchers.IO) {
-            if (mimeType.startsWith("image/")) {
-                val bmp = input.use { BitmapFactory.decodeStream(it) }
-                return@withContext if (bmp != null) listOf(bmp) else emptyList()
-            }
-            if (mimeType == "application/pdf") {
-                val temp = File.createTempFile("notekoi_preview_", ".pdf", context.cacheDir)
-                try {
-                    FileOutputStream(temp).use { out -> input.use { it.copyTo(out) } }
-                    val pfd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
-                    val renderer = PdfRenderer(pfd)
-                    val pages = mutableListOf<Bitmap>()
-                    for (i in 0 until renderer.pageCount.coerceAtMost(30)) {
-                        renderer.openPage(i).use { page ->
-                            val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            pages.add(bmp)
-                        }
-                    }
-                    renderer.close()
-                    pfd.close()
-                    return@withContext pages
-                } finally {
-                    temp.delete()
-                }
-            }
-            emptyList()
-        }
+    fun openExternalOffice(uri: Uri, mimeType: String) {
+        _uiState.update { it.copy(externalOpenRequest = ExternalFileOpen(uri, mimeType)) }
+    }
 }

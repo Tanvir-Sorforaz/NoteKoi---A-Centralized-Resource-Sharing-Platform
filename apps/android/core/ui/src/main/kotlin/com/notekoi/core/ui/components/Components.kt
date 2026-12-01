@@ -943,11 +943,9 @@ fun ResourceInfoBottomSheet(
         if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb) else "${(bytes / 1024).coerceAtLeast(1)} KB"
     } ?: "Unknown size"
 
-    ModalBottomSheet(
+    NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier,
     ) {
         Column(

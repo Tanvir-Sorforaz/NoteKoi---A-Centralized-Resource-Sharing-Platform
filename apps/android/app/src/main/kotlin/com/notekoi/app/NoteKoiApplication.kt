@@ -17,6 +17,7 @@ class NoteKoiApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        java.io.File(cacheDir, "protected_preview").deleteRecursively()
         sessionManager.registerVaultWiper(protectedFileVault)
     }
 
