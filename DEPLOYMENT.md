@@ -32,6 +32,9 @@ instance (for example Mumbai or Singapore for a Bangladesh-based audience).
 - `apps/api/src/app.ts` default-exports the Express app (serverless entry).
   `apps/api/src/server.ts` is only for local/long-running hosting and is not
   used by Vercel.
+- The repository root has `vercel.json` + `app.mts` so a project rooted at the
+  repository deploys only the API; prefer Root Directory `apps/api` when
+  possible to avoid installing the web workspace dependencies.
 
 ## Vercel project: notekoi-api
 
@@ -39,6 +42,14 @@ instance (for example Mumbai or Singapore for a Bangladesh-based audience).
 2. Framework Preset: **Express**. Node.js Version: **24.x**.
 3. Build Command: `npm run db:generate` (also set in `apps/api/vercel.json`).
 4. Add the following Production environment variables.
+
+If you cannot change the Root Directory, the repository root also ships a
+backend-only Vercel entry: `vercel.json` (Express, build command
+`npm run db:generate`) and `app.mts` (re-exports `apps/api/src/app.ts`). With the
+Root Directory left empty, Vercel builds only this Express Function rather than
+the Next.js app, though npm still installs all workspaces. Do not point a
+repository-root project at the web app; create a separate project with Root
+Directory `apps/web` for that.
 
 | Variable | Value |
 |---|---|
