@@ -20,6 +20,7 @@ NoteKoi gives students and teachers a governed place to discover, upload, modera
 - [Running the project](#running-the-project)
 - [Environment configuration](#environment-configuration)
 - [Database workflows](#database-workflows)
+- [Deployment (Vercel)](#deployment-vercel)
 - [Testing](#testing)
 - [API contract](#api-contract)
 - [Android app](#android-app)
@@ -482,6 +483,10 @@ npm run db:seed       # rebuild the development demo dataset
 ```
 
 Prisma reads [apps/api/prisma7.config.ts](/home/light/Work/working-on/NoteKoi---A-Centralized-Resource-Sharing-Platform/apps/api/prisma7.config.ts) for the schema directory and migration configuration.
+
+## Deployment (Vercel)
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the two-project Vercel setup, hosting map, environment variables, migration order, and verification checklist.
 
 ## Testing
 
