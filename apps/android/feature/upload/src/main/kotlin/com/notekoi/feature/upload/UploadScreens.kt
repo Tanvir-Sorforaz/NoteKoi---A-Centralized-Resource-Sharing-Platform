@@ -114,16 +114,21 @@ class UploadViewModel @Inject constructor(
                 emptyList()
             }
             val sessionList = runCatching { api.listSessions().data }.getOrDefault(emptyList())
-            val semesterCourses = runCatching {
-                val semesters = api.listSemesters().data
-                val collected = mutableListOf<SemesterCourseItem>()
-                semesters.forEach { sem ->
-                    runCatching { api.getSemesterDetail(sem.id).data.courses }
-                        .getOrNull()
-                        ?.let { collected.addAll(it) }
-                }
-                collected.distinctBy { it.id }
-            }.getOrDefault(emptyList())
+            val semesterCourses = if (isTeacher) {
+                // Backend requires teacher uploads with semesterCourseId to be linked to that placement.
+                runCatching { api.listTeacherCourses().data }.getOrDefault(emptyList())
+            } else {
+                runCatching {
+                    val semesters = api.listSemesters().data
+                    val collected = mutableListOf<SemesterCourseItem>()
+                    semesters.forEach { sem ->
+                        runCatching { api.getSemesterDetail(sem.id).data.courses }
+                            .getOrNull()
+                            ?.let { collected.addAll(it) }
+                    }
+                    collected.distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
 
             val sessionName = user?.profile?.session?.name
             val availableSessions = buildList {
@@ -384,7 +389,7 @@ fun ProgressiveUploadDialog(
                         audience = selectedAudience,
                         description = description.takeIf { it.isNotBlank() },
                         semesterCourseId = matchedSemesterCourse?.id,
-                        categoryId = selectedCategory?.id,
+                        categoryId = if (options.isTeacher) null else selectedCategory?.id,
                         tags = if (tags.isNotEmpty()) tags.joinToString(",") else null,
                         sessionIds = if (selectedAudience == "PERMITTED" && selectedSessions.isNotEmpty()) selectedSessions.joinToString(",") else null,
                         isProtected = isProtected,
@@ -805,35 +810,43 @@ fun UploadResourceContent(
                     }
                 }
 
-                // Course Category Picker (CR-managed categories for the selected course)
-                var isCategorySheetOpen by remember { mutableStateOf(false) }
-                val courseCategories = remember(selectedCourse?.id, options.semesterCourses) {
-                    options.semesterCourses
-                        .filter { it.courseId == selectedCourse?.id }
-                        .flatMap { it.categories }
-                        .filter { !it.isSystem && !it.id.isNullOrBlank() }
-                        .distinctBy { it.id }
-                }
-                NoteKoiSelectorField(
-                    label = "Course Category (Optional)",
-                    selectedTitle = selectedCategory?.name,
-                    placeholder = if (courseCategories.isEmpty()) "No CR categories for this course" else "Select Course Category",
-                    onClick = { if (courseCategories.isNotEmpty()) isCategorySheetOpen = true },
-                )
-
-                if (isCategorySheetOpen) {
-                    val categoryOptions = listOf(PickerOption("", "None (General)")) +
-                        courseCategories.mapNotNull { cat -> cat.id?.let { PickerOption(it, cat.name) } }
-                    SearchableSingleSelectSheet(
-                        title = "Select Course Category",
-                        groups = listOf(PickerGroup("CR-Managed Categories", categoryOptions)),
-                        selectedId = selectedCategory?.id ?: "",
-                        onSelect = { opt ->
-                            if (opt.id.isEmpty()) onCategoryChange(null)
-                            else onCategoryChange(courseCategories.find { it.id == opt.id })
-                        },
-                        onDismiss = { isCategorySheetOpen = false },
+                if (options.isTeacher) {
+                    Text(
+                        text = "Teacher uploads appear in Sir's slides automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    // Course Category Picker (CR-managed categories for the selected course)
+                    var isCategorySheetOpen by remember { mutableStateOf(false) }
+                    val courseCategories = remember(selectedCourse?.id, options.semesterCourses) {
+                        options.semesterCourses
+                            .filter { it.courseId == selectedCourse?.id }
+                            .flatMap { it.categories }
+                            .filter { !it.isSystem && !it.id.isNullOrBlank() }
+                            .distinctBy { it.id }
+                    }
+                    NoteKoiSelectorField(
+                        label = "Course Category (Optional)",
+                        selectedTitle = selectedCategory?.name,
+                        placeholder = if (courseCategories.isEmpty()) "No CR categories for this course" else "Select Course Category",
+                        onClick = { if (courseCategories.isNotEmpty()) isCategorySheetOpen = true },
+                    )
+
+                    if (isCategorySheetOpen) {
+                        val categoryOptions = listOf(PickerOption("", "None (General)")) +
+                            courseCategories.mapNotNull { cat -> cat.id?.let { PickerOption(it, cat.name) } }
+                        SearchableSingleSelectSheet(
+                            title = "Select Course Category",
+                            groups = listOf(PickerGroup("CR-Managed Categories", categoryOptions)),
+                            selectedId = selectedCategory?.id ?: "",
+                            onSelect = { opt ->
+                                if (opt.id.isEmpty()) onCategoryChange(null)
+                                else onCategoryChange(courseCategories.find { it.id == opt.id })
+                            },
+                            onDismiss = { isCategorySheetOpen = false },
+                        )
+                    }
                 }
             }
 
