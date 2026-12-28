@@ -120,14 +120,30 @@ fun authoritySectionsFor(user: MeResponse?): List<AuthoritySection> {
 
     if (user.type == UserType.PLATFORM_ADMIN || UserRoleType.PLATFORM_ADMIN in roleTypes) {
         val adminItems = AuthorityDestination.entries.filter { it.tier == AuthorityTier.PLATFORM_ADMIN }
+        val adminGroups = adminItems.groupBy { it.groupTitle }.map { (title, items) ->
+            AuthorityGroup(title = title, items = items)
+        }.toMutableList()
+
+        // Allow Platform Admins to verify initial teachers/students and appoint CRs without seed data.
+        val bootstrapItems = buildList {
+            if (UserRoleType.SUB_ADMIN !in roleTypes) {
+                add(AuthorityDestination.SUBADMIN_TEACHER_VERIFICATION)
+                add(AuthorityDestination.SUBADMIN_ROLES)
+            }
+            if (UserRoleType.CR !in roleTypes && UserRoleType.CO_CR !in roleTypes) {
+                add(AuthorityDestination.CR_STUDENT_VERIFICATION)
+            }
+        }
+        if (bootstrapItems.isNotEmpty()) {
+            adminGroups.add(AuthorityGroup(title = "Verification & Roles", items = bootstrapItems))
+        }
+
         sections.add(
             AuthoritySection(
                 tier = AuthorityTier.PLATFORM_ADMIN,
                 title = "Platform Admin",
                 scopeSubtitle = "Global Platform",
-                groups = adminItems.groupBy { it.groupTitle }.map { (title, items) ->
-                    AuthorityGroup(title = title, items = items)
-                },
+                groups = adminGroups,
             ),
         )
     }
@@ -294,7 +310,7 @@ class AuthorityBadgeViewModel @Inject constructor(
                             .getOrNull()?.let { it.meta?.total ?: it.data.size } ?: 0
                     }
                 } else null
-                val crStudentsDeferred = if (AuthorityTier.CR in tiers) {
+                val crStudentsDeferred = if (AuthorityTier.CR in tiers || AuthorityTier.PLATFORM_ADMIN in tiers) {
                     async {
                         runCatching { api.listPendingStudents(status = "PENDING_VERIFICATION", limit = 50) }
                             .getOrNull()?.let { it.meta?.total ?: it.data.size } ?: 0
@@ -309,7 +325,7 @@ class AuthorityBadgeViewModel @Inject constructor(
                     }
                 } else null
 
-                val subTeachersDeferred = if (AuthorityTier.SUB_ADMIN in tiers) {
+                val subTeachersDeferred = if (AuthorityTier.SUB_ADMIN in tiers || AuthorityTier.PLATFORM_ADMIN in tiers) {
                     async {
                         runCatching { api.listPendingTeachers(status = "PENDING_VERIFICATION", limit = 50) }
                             .getOrNull()?.let { it.meta?.total ?: it.data.size } ?: 0
@@ -463,7 +479,7 @@ fun ConsoleHubScreen(
                             Text(
                                 text = "Console",
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = ext.onAdminHeader,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -474,7 +490,7 @@ fun ConsoleHubScreen(
                                     primarySection?.scopeSubtitle ?: "Authority tools"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.78f),
+                                color = ext.onAdminHeaderMuted,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -624,8 +640,8 @@ fun ConsoleHubScreen(
                         // Compact summary pill showing total pending items strictly inside Console
                         Surface(
                             shape = RoundedCornerShape(NoteKoiTokens.radii.md),
-                            color = Color.White.copy(alpha = 0.12f),
-                            contentColor = Color.White,
+                            color = ext.onAdminHeader.copy(alpha = 0.12f),
+                            contentColor = ext.onAdminHeader,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(

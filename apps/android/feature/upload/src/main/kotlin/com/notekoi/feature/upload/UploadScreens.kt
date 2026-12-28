@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -307,12 +308,13 @@ fun ProgressiveUploadDialog(
         fileError = FileValidator.validateFile(resolvedMime, resolvedSize)
     }
 
-    Dialog(
-        onDismissRequest = requestDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = requestDismiss)
+
+    // Render inside MainActivity's edge-to-edge window (adjustResize) instead of a separate Dialog window
+    // so status bar, 3-button/gesture navigation bar, cutout, and IME insets work reliably on all phones.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
     ) {
         UploadResourceContent(
             options = options,
@@ -473,6 +475,8 @@ fun UploadResourceContent(
         disabledReason
     }
 
+    var validationTouched by remember { mutableStateOf(false) }
+
     val fileBadge = when {
         mimeType == "application/pdf" || fileName.endsWith(".pdf", ignoreCase = true) -> "PDF"
         mimeType == "image/png" || fileName.endsWith(".png", ignoreCase = true) -> "PNG"
@@ -485,6 +489,7 @@ fun UploadResourceContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -494,7 +499,9 @@ fun UploadResourceContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -522,23 +529,37 @@ fun UploadResourceContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .windowInsetsPadding(
+                            WindowInsets.ime
+                                .union(WindowInsets.navigationBars)
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = submitHelperText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = if (disabledReason == null) NoteKoiMonoStyle.fontFamily else null,
-                        ),
-                        color = if (disabledReason == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (disabledReason == null || validationTouched) {
+                        Text(
+                            text = submitHelperText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = if (disabledReason == null) NoteKoiMonoStyle.fontFamily else null,
+                            ),
+                            color = if (disabledReason == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Button(
-                        onClick = onSubmitClick,
-                        enabled = disabledReason == null,
+                        onClick = {
+                            if (disabledReason == null) {
+                                onSubmitClick()
+                            } else {
+                                validationTouched = true
+                            }
+                        },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -1223,7 +1244,7 @@ fun UploadResourceContent(
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                             ) {
                                                 Text("Add")
                                             }
@@ -1232,7 +1253,7 @@ fun UploadResourceContent(
                                                     newTagText = ""
                                                     isAddingTag = false
                                                 },
-                                                modifier = Modifier.size(44.dp),
+                                                modifier = Modifier.size(48.dp),
                                             ) {
                                                 Icon(Icons.Outlined.Close, contentDescription = "Cancel tag")
                                             }

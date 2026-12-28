@@ -424,6 +424,14 @@ fun AppointSubAdminSheet(
                 onClick = { showTeacherPicker = true },
             )
 
+            if (sheet.selectedCollege != null && !sheet.isTeachersLoading && sheet.teachers.isEmpty()) {
+                Text(
+                    text = "Tip: Approve a pending teacher under Console → Verification & Roles → Teacher Verification first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             Surface(
                 color = if (sheet.emergency) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(12.dp),

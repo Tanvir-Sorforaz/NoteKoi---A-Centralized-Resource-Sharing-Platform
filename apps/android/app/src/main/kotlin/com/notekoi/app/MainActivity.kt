@@ -383,6 +383,7 @@ fun NoteKoiAppShell(
                 }
             },
         )
+        return
     }
 
     if (showSignOutConfirm) {

@@ -94,6 +94,8 @@ fun ReviewDestinationHost(
                     onLoadMore = { crViewModel.loadPendingStudents(loadMore = true) },
                     onApprove = crViewModel::approveStudent,
                     onReject = crViewModel::rejectStudent,
+                    onSelectCollegeFilter = crViewModel::setStudentCollegeFilter,
+                    onSelectDeptFilter = crViewModel::setStudentDeptFilter,
                 )
 
                 ReviewDestination.CR_BATCH_DIRECTORY -> CrBatchDirectoryScreen(
@@ -136,6 +138,8 @@ fun ReviewDestinationHost(
                     onRefresh = { subAdminViewModel.loadPendingTeachers(refreshing = true) },
                     onApproveTeacher = subAdminViewModel::approveTeacher,
                     onRejectTeacher = subAdminViewModel::rejectTeacher,
+                    onSelectCollegeFilter = subAdminViewModel::setTeacherCollegeFilter,
+                    onLoadVerifyDepartments = subAdminViewModel::loadTeacherVerifyDepartments,
                 )
 
                 ReviewDestination.SUBADMIN_ROLES -> SubAdminRolesScreen(
@@ -158,6 +162,8 @@ fun ReviewDestinationHost(
                     onSelectAppointRoleType = subAdminViewModel::setAppointRoleType,
                     onAppointReasonChange = subAdminViewModel::setAppointReason,
                     onSubmitAppoint = subAdminViewModel::submitAppointCr,
+                    onSelectCollegeFilter = subAdminViewModel::setRoleCollegeFilter,
+                    onSelectAppointCollege = subAdminViewModel::selectAppointCollege,
                 )
 
                 ReviewDestination.SUBADMIN_STUDENTS -> SubAdminStudentsScreen(

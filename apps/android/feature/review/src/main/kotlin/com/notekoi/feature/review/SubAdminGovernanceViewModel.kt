@@ -70,11 +70,14 @@ data class SubAdminScopeInfo(
 
 data class AppointCrSheetState(
     val isOpen: Boolean = false,
+    val college: EntityRef? = null,
     val department: EntityRef? = null,
     val session: EntityRef? = null,
     val student: StudentDirectoryItem? = null,
     val roleType: String = "CR", // CR | CO_CR
     val reason: String = "",
+    val departmentOptions: List<EntityRef> = emptyList(),
+    val isDepartmentsLoading: Boolean = false,
     val sessionOptions: List<EntityRef> = emptyList(),
     val sessionSearchQuery: String = "",
     val sessionPage: Int = 1,
@@ -90,16 +93,21 @@ data class AppointCrSheetState(
 
 data class SubAdminGovernanceUiState(
     val scope: SubAdminScopeInfo = SubAdminScopeInfo(),
+    val colleges: List<EntityRef> = emptyList(),
     val collegeDepartments: List<EntityRef> = emptyList(),
     val snackbarMessage: String? = null,
 
     // 1. Teacher Verification
+    val teacherCollegeFilter: EntityRef? = null,
+    val teacherVerifyDepartments: List<EntityRef> = emptyList(),
+    val isTeacherVerifyDepartmentsLoading: Boolean = false,
     val pendingTeachers: List<VerificationCandidateItem> = emptyList(),
     val isPendingTeachersLoading: Boolean = false,
     val isPendingTeachersRefreshing: Boolean = false,
     val pendingTeachersError: String? = null,
 
     // 2. CR / Co-CR Roles
+    val roleCollegeFilter: EntityRef? = null,
     val roleTypeFilter: String? = null, // null (All) | CR | CO_CR
     val roleDeptFilter: EntityRef? = null,
     val roleSessionFilter: EntityRef? = null,
@@ -239,8 +247,13 @@ class SubAdminGovernanceViewModel @Inject constructor(
 
     fun ensureLoaded(destination: ReviewDestination) {
         val scope = refreshScope()
+        if (scope.collegeId == null && _uiState.value.colleges.isEmpty()) {
+            loadColleges()
+        }
         if (_uiState.value.collegeDepartments.isEmpty() && !scope.collegeId.isNullOrBlank()) {
             loadCollegeDepartments(scope.collegeId)
+        } else if (scope.collegeId == null && _uiState.value.collegeDepartments.isEmpty()) {
+            loadCollegeDepartments(_uiState.value.roleCollegeFilter?.id)
         }
         val s = _uiState.value
         when (destination) {
@@ -255,9 +268,46 @@ class SubAdminGovernanceViewModel @Inject constructor(
         }
     }
 
-    private fun loadCollegeDepartments(collegeId: String) {
+    private fun loadColleges() {
         viewModelScope.launch {
-            runCatching { api.listCollegeDepartments(collegeId).data }
+            runCatching { api.listColleges().data }
+                .onSuccess { list -> _uiState.update { it.copy(colleges = list) } }
+        }
+    }
+
+    fun setTeacherCollegeFilter(college: EntityRef?) {
+        _uiState.update { it.copy(teacherCollegeFilter = college) }
+        loadPendingTeachers()
+    }
+
+    fun loadTeacherVerifyDepartments(collegeId: String?) {
+        if (collegeId.isNullOrBlank()) {
+            _uiState.update { it.copy(teacherVerifyDepartments = emptyList(), isTeacherVerifyDepartmentsLoading = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTeacherVerifyDepartmentsLoading = true) }
+            runCatching { api.listCollegeDepartments(collegeId).data.departments }
+                .onSuccess { depts ->
+                    _uiState.update {
+                        it.copy(teacherVerifyDepartments = depts, isTeacherVerifyDepartmentsLoading = false)
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isTeacherVerifyDepartmentsLoading = false) }
+                }
+        }
+    }
+
+    private fun loadCollegeDepartments(collegeId: String?) {
+        viewModelScope.launch {
+            runCatching {
+                if (!collegeId.isNullOrBlank()) {
+                    api.listCollegeDepartments(collegeId).data.departments
+                } else {
+                    api.listDepartments().data
+                }
+            }
                 .onSuccess { depts ->
                     val soleDept = soleDepartmentOrNull(depts)
                     var shouldLoadRoleSessions = false
@@ -291,7 +341,8 @@ class SubAdminGovernanceViewModel @Inject constructor(
     // 1. Teacher Verification
     // -------------------------------------------------------------------------
     fun loadPendingTeachers(refreshing: Boolean = false) {
-        val collegeId = refreshScope().collegeId
+        val scope = refreshScope()
+        val collegeId = scope.collegeId ?: _uiState.value.teacherCollegeFilter?.id
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -361,6 +412,22 @@ class SubAdminGovernanceViewModel @Inject constructor(
     // -------------------------------------------------------------------------
     // 2. CR / Co-CR Roles + Appoint CR Sheet (100+ Sessions)
     // -------------------------------------------------------------------------
+    fun setRoleCollegeFilter(college: EntityRef?) {
+        _uiState.update {
+            it.copy(
+                roleCollegeFilter = college,
+                roleDeptFilter = null,
+                roleSessionFilter = null,
+                roleSessionOptions = emptyList(),
+                roleSessionSearchQuery = "",
+                roleSessionPage = 1,
+                roleSessionHasMore = false,
+            )
+        }
+        loadCollegeDepartments(college?.id)
+        loadRoles()
+    }
+
     fun setRoleTypeFilter(role: String?) {
         if (_uiState.value.roleTypeFilter == role) return
         _uiState.update { it.copy(roleTypeFilter = role) }
@@ -450,7 +517,7 @@ class SubAdminGovernanceViewModel @Inject constructor(
             runCatching {
                 api.listRoles(
                     role = s.roleTypeFilter,
-                    collegeId = scope.collegeId,
+                    collegeId = scope.collegeId ?: s.roleCollegeFilter?.id,
                     departmentId = s.roleDeptFilter?.id,
                     sessionId = s.roleSessionFilter?.id,
                     limit = 100,
@@ -489,11 +556,67 @@ class SubAdminGovernanceViewModel @Inject constructor(
 
     fun openAppointCrSheet() {
         val scope = refreshScope()
-        if (_uiState.value.collegeDepartments.isEmpty() && !scope.collegeId.isNullOrBlank()) {
-            loadCollegeDepartments(scope.collegeId)
+        if (scope.collegeId == null && _uiState.value.colleges.isEmpty()) {
+            loadColleges()
+        }
+        val preCollege = if (!scope.collegeId.isNullOrBlank()) {
+            EntityRef(scope.collegeId, scope.collegeName.orEmpty())
+        } else {
+            _uiState.value.roleCollegeFilter
         }
         _uiState.update {
-            it.copy(appointSheet = AppointCrSheetState(isOpen = true))
+            it.copy(
+                appointSheet = AppointCrSheetState(
+                    isOpen = true,
+                    college = preCollege,
+                    departmentOptions = if (!scope.collegeId.isNullOrBlank()) it.collegeDepartments else emptyList(),
+                ),
+            )
+        }
+        if (preCollege != null) {
+            loadAppointDepartments(preCollege.id)
+        }
+    }
+
+    fun selectAppointCollege(college: EntityRef) {
+        _uiState.update {
+            it.copy(
+                appointSheet = it.appointSheet.copy(
+                    college = college,
+                    department = null,
+                    session = null,
+                    student = null,
+                    departmentOptions = emptyList(),
+                    sessionOptions = emptyList(),
+                    sessionSearchQuery = "",
+                    sessionPage = 1,
+                    sessionHasMore = false,
+                    studentOptions = emptyList(),
+                    studentSearchQuery = "",
+                    inlineError = null,
+                ),
+            )
+        }
+        loadAppointDepartments(college.id)
+    }
+
+    private fun loadAppointDepartments(collegeId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isDepartmentsLoading = true)) }
+            runCatching { api.listCollegeDepartments(collegeId).data.departments }
+                .onSuccess { depts ->
+                    _uiState.update {
+                        it.copy(
+                            appointSheet = it.appointSheet.copy(
+                                departmentOptions = depts,
+                                isDepartmentsLoading = false,
+                            ),
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isDepartmentsLoading = false)) }
+                }
         }
     }
 
@@ -603,7 +726,7 @@ class SubAdminGovernanceViewModel @Inject constructor(
             _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isStudentsLoading = true)) }
             runCatching {
                 api.listCollegeStudents(
-                    collegeId = scope.collegeId,
+                    collegeId = scope.collegeId ?: _uiState.value.appointSheet.college?.id,
                     departmentId = deptId,
                     sessionId = sessionId,
                     q = search.trim().ifBlank { null },
@@ -643,14 +766,14 @@ class SubAdminGovernanceViewModel @Inject constructor(
     fun submitAppointCr() {
         val scope = _uiState.value.scope
         val sheet = _uiState.value.appointSheet
-        val collegeId = scope.collegeId
+        val student = sheet.student
+        val collegeId = scope.collegeId ?: sheet.college?.id ?: student?.college?.id
         val deptId = sheet.department?.id
         val sessionId = sheet.session?.id
-        val student = sheet.student
 
         if (collegeId.isNullOrBlank() || deptId.isNullOrBlank() || sessionId.isNullOrBlank() || student == null) {
             _uiState.update {
-                it.copy(appointSheet = it.appointSheet.copy(inlineError = "Select department, session, and student first."))
+                it.copy(appointSheet = it.appointSheet.copy(inlineError = "Select college, department, session, and student first."))
             }
             return
         }

@@ -57,14 +57,32 @@ fun SubAdminTeacherVerificationScreen(
     onRefresh: () -> Unit,
     onApproveTeacher: (String, List<String>) -> Unit,
     onRejectTeacher: (String, String) -> Unit,
+    onSelectCollegeFilter: (EntityRef?) -> Unit = {},
+    onLoadVerifyDepartments: (String?) -> Unit = {},
 ) {
+    val isGlobalAdmin = state.scope.collegeId == null
     var verifyTarget by remember { mutableStateOf<VerificationCandidateItem?>(null) }
     var rejectTarget by remember { mutableStateOf<VerificationCandidateItem?>(null) }
+    var showCollegeFilterSheet by remember { mutableStateOf(false) }
+
+    if (showCollegeFilterSheet) {
+        val options = listOf(PickerOption(id = "__ALL__", title = "All Colleges")) +
+            state.colleges.map { PickerOption(id = it.id, title = it.name) }
+        SearchableSingleSelectSheet(
+            title = "Filter by College",
+            groups = listOf(PickerGroup("Colleges", options)),
+            selectedId = state.teacherCollegeFilter?.id ?: "__ALL__",
+            onSelect = { opt ->
+                onSelectCollegeFilter(if (opt.id == "__ALL__") null else EntityRef(opt.id, opt.title))
+            },
+            onDismiss = { showCollegeFilterSheet = false },
+        )
+    }
 
     verifyTarget?.let { teacher ->
         TeacherVerifySheet(
             teacher = teacher,
-            collegeDepartments = state.collegeDepartments,
+            collegeDepartments = if (isGlobalAdmin) state.teacherVerifyDepartments else state.collegeDepartments,
             onApprove = { selectedIds ->
                 onApproveTeacher(teacher.profileId, selectedIds)
                 verifyTarget = null
@@ -90,78 +108,108 @@ fun SubAdminTeacherVerificationScreen(
         )
     }
 
-    PullToRefreshBox(
-        isRefreshing = state.isPendingTeachersRefreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        when {
-            state.isPendingTeachersLoading -> NoteKoiLoadingState("Loading pending teachers...")
-            state.pendingTeachersError != null && state.pendingTeachers.isEmpty() -> NoteKoiErrorState(
-                message = state.pendingTeachersError,
-                onRetry = onRefresh,
-            )
-            state.pendingTeachers.isEmpty() -> NoteKoiEmptyState(
-                title = "No pending teachers",
-                description = "All teacher registrations for ${state.scope.collegeName ?: "your college"} have been reviewed.",
-                icon = Icons.Outlined.VerifiedUser,
-            )
-            else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(state.pendingTeachers, key = { it.profileId }) { teacher ->
-                        GovernanceCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                GovernancePillBadge(
-                                    text = "TEACHER",
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (isGlobalAdmin) {
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                NoteKoiSelectorField(
+                    label = "College Filter",
+                    selectedTitle = state.teacherCollegeFilter?.name ?: "All Colleges",
+                    onClick = { showCollegeFilterSheet = true },
+                )
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = state.isPendingTeachersRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.isPendingTeachersLoading -> NoteKoiLoadingState("Loading pending teachers...")
+                state.pendingTeachersError != null && state.pendingTeachers.isEmpty() -> NoteKoiErrorState(
+                    message = state.pendingTeachersError,
+                    onRetry = onRefresh,
+                )
+                state.pendingTeachers.isEmpty() -> NoteKoiEmptyState(
+                    title = "No pending teachers",
+                    description = if (isGlobalAdmin) {
+                        val scopeLabel = state.teacherCollegeFilter?.name ?: "all colleges"
+                        "All teacher registrations for $scopeLabel have been reviewed."
+                    } else {
+                        "All teacher registrations for ${state.scope.collegeName ?: "your college"} have been reviewed."
+                    },
+                    icon = Icons.Outlined.VerifiedUser,
+                )
+                else -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(state.pendingTeachers, key = { it.profileId }) { teacher ->
+                            GovernanceCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    GovernancePillBadge(
+                                        text = "TEACHER",
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    Text(
+                                        text = formatShortDate(teacher.registeredAt),
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+
                                 Text(
-                                    text = formatShortDate(teacher.registeredAt),
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                    text = teacher.name,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                )
+
+                                Text(
+                                    text = teacher.email,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
 
-                            Text(
-                                text = teacher.name,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            )
+                                teacher.college?.name?.takeIf { it.isNotBlank() }?.let { collegeName ->
+                                    Text(
+                                        text = "College: $collegeName",
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
 
-                            Text(
-                                text = teacher.email,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                                val deptText = if (teacher.departments.isNotEmpty()) {
+                                    "Requested: ${teacher.departments.joinToString(", ") { it.name }}"
+                                } else {
+                                    "Requested: No department specified"
+                                }
+                                Text(
+                                    text = deptText,
+                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
 
-                            val deptText = if (teacher.departments.isNotEmpty()) {
-                                "Requested: ${teacher.departments.joinToString(", ") { it.name }}"
-                            } else {
-                                "Requested: No department specified"
-                            }
-                            Text(
-                                text = deptText,
-                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-
-                            Button(
-                                onClick = { verifyTarget = teacher },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text("Review & Verify")
+                                Button(
+                                    onClick = {
+                                        if (isGlobalAdmin) {
+                                            onLoadVerifyDepartments(teacher.college?.id)
+                                        }
+                                        verifyTarget = teacher
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Review & Verify")
+                                }
                             }
                         }
                     }
@@ -297,12 +345,30 @@ fun SubAdminRolesScreen(
     onSelectAppointRoleType: (String) -> Unit,
     onAppointReasonChange: (String) -> Unit,
     onSubmitAppoint: () -> Unit,
+    onSelectCollegeFilter: (EntityRef?) -> Unit = {},
+    onSelectAppointCollege: (EntityRef) -> Unit = {},
 ) {
+    val isGlobalAdmin = state.scope.collegeId == null
     var revokeTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
     var actionTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
     var detailTarget by remember { mutableStateOf<RoleAssignmentItem?>(null) }
+    var showCollegeFilterSheet by remember { mutableStateOf(false) }
     var showDeptFilterSheet by remember { mutableStateOf(false) }
     var showSessionFilterSheet by remember { mutableStateOf(false) }
+
+    if (showCollegeFilterSheet) {
+        val options = listOf(PickerOption(id = "__ALL__", title = "All Colleges")) +
+            state.colleges.map { PickerOption(id = it.id, title = it.name) }
+        SearchableSingleSelectSheet(
+            title = "Filter by College",
+            groups = listOf(PickerGroup("Colleges", options)),
+            selectedId = state.roleCollegeFilter?.id ?: "__ALL__",
+            onSelect = { opt ->
+                onSelectCollegeFilter(if (opt.id == "__ALL__") null else EntityRef(opt.id, opt.title))
+            },
+            onDismiss = { showCollegeFilterSheet = false },
+        )
+    }
 
     actionTarget?.let { role ->
         val badgeTone = when (role.role) {
@@ -365,6 +431,13 @@ fun SubAdminRolesScreen(
                         style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    role.college?.name?.takeIf { it.isNotBlank() }?.let { colName ->
+                        Text(
+                            text = "College: $colName",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     Text(
                         text = "Batch: $batchLabel",
                         style = MaterialTheme.typography.bodySmall,
@@ -444,10 +517,13 @@ fun SubAdminRolesScreen(
 
     if (state.appointSheet.isOpen) {
         AppointCrSheet(
-            collegeName = state.scope.collegeName,
-            collegeDepartments = state.collegeDepartments,
+            collegeName = state.scope.collegeName ?: state.appointSheet.college?.name,
+            isGlobalAdmin = isGlobalAdmin,
+            colleges = state.colleges,
+            collegeDepartments = if (isGlobalAdmin) state.appointSheet.departmentOptions else state.collegeDepartments,
             sheetState = state.appointSheet,
             onDismiss = onDismissAppointSheet,
+            onSelectCollege = onSelectAppointCollege,
             onSelectDept = onSelectAppointDept,
             onSessionSearchChange = onAppointSessionSearchChange,
             onLoadMoreSessions = onLoadMoreAppointSessions,
@@ -495,6 +571,13 @@ fun SubAdminRolesScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (isGlobalAdmin) {
+                NoteKoiSelectorField(
+                    label = "College",
+                    selectedTitle = state.roleCollegeFilter?.name ?: "All Colleges",
+                    onClick = { showCollegeFilterSheet = true },
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -502,9 +585,9 @@ fun SubAdminRolesScreen(
                 NoteKoiSelectorField(
                     label = "Department",
                     selectedTitle = state.roleDeptFilter?.name,
-                    placeholder = "All departments",
+                    placeholder = if (isGlobalAdmin && state.roleCollegeFilter == null) "Pick college" else "All departments",
                     onClick = { showDeptFilterSheet = true },
-                    enabled = state.collegeDepartments.isNotEmpty(),
+                    enabled = (!isGlobalAdmin || state.roleCollegeFilter != null) && state.collegeDepartments.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 )
                 NoteKoiSelectorField(
@@ -571,7 +654,11 @@ fun SubAdminRolesScreen(
                                 UserRoleType.CO_CR -> FileRowTagTone.SECONDARY
                                 else -> FileRowTagTone.NEUTRAL
                             }
-                            val batchLabel = listOfNotNull(role.department?.name, role.session?.name)
+                            val batchLabel = listOfNotNull(
+                                if (isGlobalAdmin) role.college?.name else null,
+                                role.department?.name,
+                                role.session?.name,
+                            )
                                 .joinToString(" · ")
                                 .ifBlank { role.scope }
                             NoteKoiCompactListRow(
@@ -600,9 +687,12 @@ fun SubAdminRolesScreen(
 @Composable
 private fun AppointCrSheet(
     collegeName: String?,
+    isGlobalAdmin: Boolean,
+    colleges: List<EntityRef>,
     collegeDepartments: List<EntityRef>,
     sheetState: AppointCrSheetState,
     onDismiss: () -> Unit,
+    onSelectCollege: (EntityRef) -> Unit,
     onSelectDept: (EntityRef) -> Unit,
     onSessionSearchChange: (String) -> Unit,
     onLoadMoreSessions: () -> Unit,
@@ -613,9 +703,27 @@ private fun AppointCrSheet(
     onReasonChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
+    var showCollegeSheet by remember { mutableStateOf(false) }
     var showDeptSheet by remember { mutableStateOf(false) }
     var showSessionSheet by remember { mutableStateOf(false) }
     var showStudentSheet by remember { mutableStateOf(false) }
+
+    if (showCollegeSheet) {
+        SearchableSingleSelectSheet(
+            title = "Select College",
+            groups = listOf(
+                PickerGroup(
+                    title = "Colleges",
+                    items = colleges.map { PickerOption(id = it.id, title = it.name) },
+                ),
+            ),
+            selectedId = sheetState.college?.id,
+            onSelect = { opt ->
+                colleges.firstOrNull { it.id == opt.id }?.let(onSelectCollege)
+            },
+            onDismiss = { showCollegeSheet = false },
+        )
+    }
 
     if (showDeptSheet) {
         SearchableSingleSelectSheet(
@@ -667,7 +775,7 @@ private fun AppointCrSheet(
                         PickerOption(
                             id = st.userId,
                             title = st.name,
-                            subtitle = st.email,
+                            subtitle = if (isGlobalAdmin) "${st.college.name} · ${st.email}" else st.email,
                             badge = "Reg ${st.regNo}",
                         )
                     },
@@ -699,6 +807,8 @@ private fun AppointCrSheet(
             onDismiss = onDismiss,
             onSubmit = onSubmit,
             departmentsAvailable = collegeDepartments.isNotEmpty(),
+            isGlobalAdmin = isGlobalAdmin,
+            onOpenCollegePicker = { showCollegeSheet = true },
         )
     }
 }
@@ -715,6 +825,8 @@ internal fun AppointCrSheetContent(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
     departmentsAvailable: Boolean = true,
+    isGlobalAdmin: Boolean = false,
+    onOpenCollegePicker: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -730,22 +842,37 @@ internal fun AppointCrSheetContent(
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-                text = "Assign a verified student from ${collegeName ?: "your college"} to moderate a specific batch.",
+                text = "Assign a verified student from ${collegeName ?: "the selected college"} to moderate a specific batch.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
+        val stepOffset = if (isGlobalAdmin) 1 else 0
+        if (isGlobalAdmin) {
+            NoteKoiSelectorField(
+                label = "1. College",
+                selectedTitle = sheetState.college?.name,
+                placeholder = "Select target college",
+                onClick = onOpenCollegePicker,
+            )
+        }
+
         NoteKoiSelectorField(
-            label = "1. Department",
+            label = "${1 + stepOffset}. Department",
             selectedTitle = sheetState.department?.name,
-            placeholder = if (departmentsAvailable) "Select department" else "Loading departments...",
+            placeholder = when {
+                isGlobalAdmin && sheetState.college == null -> "Select college first"
+                sheetState.isDepartmentsLoading -> "Loading departments..."
+                departmentsAvailable -> "Select department"
+                else -> "No adopted departments for this college"
+            },
             onClick = onOpenDeptPicker,
-            enabled = departmentsAvailable,
+            enabled = (!isGlobalAdmin || sheetState.college != null) && departmentsAvailable,
         )
 
         NoteKoiSelectorField(
-            label = "2. Session (100+ scale)",
+            label = "${2 + stepOffset}. Session (100+ scale)",
             selectedTitle = sheetState.session?.name,
             placeholder = if (sheetState.department == null) "Select department first" else "Select batch session",
             onClick = onOpenSessionPicker,
@@ -753,7 +880,7 @@ internal fun AppointCrSheetContent(
         )
 
         NoteKoiSelectorField(
-            label = "3. Student",
+            label = "${3 + stepOffset}. Student",
             selectedTitle = sheetState.student?.let { "${it.name} (Reg ${it.regNo})" },
             placeholder = when {
                 sheetState.session == null -> "Select session first"

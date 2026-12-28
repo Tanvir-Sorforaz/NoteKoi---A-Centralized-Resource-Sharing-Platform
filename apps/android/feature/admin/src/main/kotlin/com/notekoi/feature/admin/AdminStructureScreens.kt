@@ -406,7 +406,7 @@ internal fun AdminFilterableSearchHeader(
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Clear,
@@ -523,7 +523,7 @@ internal fun AdminFilterBottomSheet(
             ) {
                 TextButton(
                     onClick = onReset,
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Reset", fontWeight = FontWeight.Bold)
                 }
@@ -531,7 +531,7 @@ internal fun AdminFilterBottomSheet(
                 Button(
                     onClick = onApply,
                     shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(applyLabel, fontWeight = FontWeight.Bold)
                 }
@@ -558,7 +558,7 @@ private fun AdminStatusFilterField(
                     onClick = { onSelectStatus(key) },
                     label = { Text(label) },
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
             }
         }
@@ -735,17 +735,32 @@ fun AdminCollegesScreen(
                                 modifier = Modifier.fillMaxSize(),
                             ) {
                                 items(state.visibleColleges, key = { it.id }) { college ->
-                                    NoteKoiCompactListRow(
-                                        leadingBadge = college.name.trim().take(2).uppercase().ifBlank { "CL" },
-                                        badgeTone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
-                                        title = college.name,
-                                        subtitle = "${college.departmentCount} adopted depts · ${college.studentCount} students",
-                                        tags = listOf(
+                                    val tags = buildList {
+                                        add(
                                             CompactRowTagSpec(
                                                 label = if (college.isActive) "Active" else "Inactive",
                                                 tone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
                                             ),
-                                        ),
+                                        )
+                                        if (college.isActive && college.departmentCount == 0) {
+                                            add(
+                                                CompactRowTagSpec(
+                                                    label = "Adopt depts",
+                                                    tone = FileRowTagTone.WARNING,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    NoteKoiCompactListRow(
+                                        leadingBadge = college.name.trim().take(2).uppercase().ifBlank { "CL" },
+                                        badgeTone = if (college.isActive) FileRowTagTone.PRIMARY else FileRowTagTone.ERROR,
+                                        title = college.name,
+                                        subtitle = if (college.departmentCount == 0) {
+                                            "No departments adopted · Tap to adopt"
+                                        } else {
+                                            "${college.departmentCount} adopted depts · ${college.studentCount} students"
+                                        },
+                                        tags = tags,
                                         onClick = { onOpenDepartments(college) },
                                         onMoreClick = { actionTarget = college },
                                     )
@@ -921,7 +936,7 @@ fun ManageCollegeDepartmentsSheet(
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (state.availableDepartments.isEmpty()) "All active departments adopted" else "+ Adopt Department",
+                    text = if (state.availableDepartments.isEmpty()) "All active departments adopted" else "Adopt Department",
                 )
             }
 
@@ -2341,7 +2356,7 @@ fun AdminCatalogScreen(
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("+ Add Course to Catalog")
+                    Text("Add Course to Catalog")
                 }
             }
         }
