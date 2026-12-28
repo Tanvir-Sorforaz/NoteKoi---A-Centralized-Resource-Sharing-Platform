@@ -1,6 +1,8 @@
 package com.notekoi.feature.myspace
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -313,21 +315,32 @@ fun MySpaceScreen(
     } else null
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (activeFolder != null) {
+        val folderReducedMotion = rememberIsReducedMotionEnabled()
+        AnimatedContent(
+            targetState = activeFolder,
+            transitionSpec = {
+                NoteKoiMotion.pushTransition(
+                    forward = targetState != null,
+                    reducedMotion = folderReducedMotion,
+                )
+            },
+            label = "myspace_folder_detail",
+        ) { targetFolder ->
+        if (targetFolder != null) {
             BackHandler {
-                viewModel.openFolder(activeFolder.parentId)
+                viewModel.openFolder(targetFolder.parentId)
             }
 
-            val breadcrumb = remember(activeFolder.id, allFolders) {
-                folderBreadcrumbTrail(activeFolder.id, allFolders)
+            val breadcrumb = remember(targetFolder.id, allFolders) {
+                folderBreadcrumbTrail(targetFolder.id, allFolders)
             }
-            val childFolders = remember(activeFolder.id, allFolders) {
-                val fromFlat = allFolders.filter { it.parentId == activeFolder.id }
-                if (fromFlat.isNotEmpty()) fromFlat else activeFolder.children
+            val childFolders = remember(targetFolder.id, allFolders) {
+                val fromFlat = allFolders.filter { it.parentId == targetFolder.id }
+                if (fromFlat.isNotEmpty()) fromFlat else targetFolder.children
             }
 
             FolderDetailContent(
-                folder = activeFolder,
+                folder = targetFolder,
                 breadcrumb = breadcrumb,
                 childFolders = childFolders,
                 linkedUploads = state.activeFolderResources,
@@ -335,7 +348,7 @@ fun MySpaceScreen(
                 isLoading = state.isLoadingFolderResources,
                 isRefreshing = state.isRefreshing,
                 errorMessage = state.folderResourcesError,
-                onBack = { viewModel.openFolder(activeFolder.parentId) },
+                onBack = { viewModel.openFolder(targetFolder.parentId) },
                 onSelectBreadcrumbFolder = { folderId -> viewModel.openFolder(folderId) },
                 onOpenSubfolder = { folderId -> viewModel.openFolder(folderId) },
                 onCreateSubfolder = { viewModel.openNewFolderDialog(true) },
@@ -381,6 +394,7 @@ fun MySpaceScreen(
                 onRefresh = viewModel::refreshAll,
                 onLoadMoreUploads = viewModel::loadNextUploadsPage,
             )
+        }
         }
 
         if (onShowSnackbar == null) {
@@ -498,7 +512,13 @@ fun MySpaceContent(
             }
 
             // Tab Content
-            when (resolvedTab) {
+            val mySpaceReducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedContent(
+                targetState = resolvedTab,
+                transitionSpec = { NoteKoiMotion.fadeThrough(mySpaceReducedMotion) },
+                label = "myspace_tab_content",
+            ) { targetTab ->
+            when (targetTab) {
                 MySpaceTab.UPLOADS -> UploadsTabContent(
                     uploads = state.uploads,
                     allFolders = allFolders,
@@ -556,8 +576,14 @@ fun MySpaceContent(
                     onBrowseLibraryClick = onBrowseLibraryClick,
                 )
             }
+            }
         }
-        if (state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS) {
+        val bulkBarReducedMotion = rememberIsReducedMotionEnabled()
+        AnimatedVisibility(
+            visible = state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS,
+            enter = NoteKoiMotion.barEnter(bulkBarReducedMotion),
+            exit = NoteKoiMotion.barExit(bulkBarReducedMotion),
+        ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

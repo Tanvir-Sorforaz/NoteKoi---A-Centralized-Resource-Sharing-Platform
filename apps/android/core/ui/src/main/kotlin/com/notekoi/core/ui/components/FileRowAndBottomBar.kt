@@ -1,5 +1,13 @@
 package com.notekoi.core.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,10 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -251,6 +261,7 @@ fun NoteKoiBottomBar(
     val ext = NoteKoiTokens.colors
     val spacing = NoteKoiTokens.spacing
     val sizes = NoteKoiTokens.sizes
+    val reducedMotion = rememberIsReducedMotionEnabled()
     val hideUnselectedLabels = LocalDensity.current.fontScale >= 1.5f
     val outerHorizontalPadding = if (tabs.size >= 5) spacing.md else spacing.lg
     val tabInnerHorizontalPadding = if (tabs.size >= 5) 2.dp else spacing.xs
@@ -279,6 +290,16 @@ fun NoteKoiBottomBar(
                     val isSelected = tab.id == selectedTabId
                     val showLabel = !hideUnselectedLabels || isSelected
                     val tabInteractionSource = remember { MutableInteractionSource() }
+                    val pillColor by animateColorAsState(
+                        targetValue = if (isSelected) ext.activeTab else Color.Transparent,
+                        animationSpec = if (reducedMotion) snap() else tween(NoteKoiMotion.Durations.fast, easing = NoteKoiMotion.Easings.standard),
+                        label = "bottom_bar_pill_${tab.id}",
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) ext.onActiveTab else colors.onSurfaceVariant,
+                        animationSpec = if (reducedMotion) snap() else tween(NoteKoiMotion.Durations.fast, easing = NoteKoiMotion.Easings.standard),
+                        label = "bottom_bar_content_${tab.id}",
+                    )
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -287,9 +308,7 @@ fun NoteKoiBottomBar(
                             .defaultMinSize(minHeight = sizes.minTouchTarget)
                             .pressScale(tabInteractionSource)
                             .clip(RoundedCornerShape(28.dp))
-                            .then(
-                                if (isSelected) Modifier.background(ext.activeTab) else Modifier,
-                            )
+                            .background(pillColor)
                             .semantics {
                                 contentDescription = if (tab.hasDot) "${tab.label}, items need review" else tab.label
                             }
@@ -304,10 +323,14 @@ fun NoteKoiBottomBar(
                             Icon(
                                 imageVector = if (isSelected) tab.selectedIcon else tab.icon,
                                 contentDescription = null,
-                                tint = if (isSelected) ext.onActiveTab else colors.onSurfaceVariant,
+                                tint = contentColor,
                                 modifier = Modifier.size(sizes.iconMd),
                             )
-                            if (tab.hasDot) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = tab.hasDot,
+                                enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(NoteKoiMotion.Durations.fast)) + scaleIn(initialScale = 0.6f),
+                                exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(120)) + scaleOut(targetScale = 0.6f),
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)
@@ -322,7 +345,7 @@ fun NoteKoiBottomBar(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 ),
-                                color = if (isSelected) ext.onActiveTab else colors.onSurfaceVariant,
+                                color = contentColor,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,

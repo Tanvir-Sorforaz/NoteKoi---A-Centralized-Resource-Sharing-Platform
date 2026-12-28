@@ -1,5 +1,6 @@
 package com.notekoi.feature.admin
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.notekoi.core.ui.components.NoteKoiMotion
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import kotlinx.coroutines.flow.merge
 
 @Composable
@@ -65,9 +68,16 @@ fun AdminDestinationHost(
         }
     }
 
+    val reducedMotion = rememberIsReducedMotionEnabled()
+
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            when (destination) {
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = { NoteKoiMotion.fadeThrough(reducedMotion) },
+            label = "admin_destination",
+            modifier = Modifier.fillMaxSize(),
+        ) { targetDestination ->
+            when (targetDestination) {
                 AdminDestination.ADMIN_HEALTH -> AdminHealthScreen(
                     state = structureState,
                     onRefresh = { structureViewModel.loadHealth(refreshing = true) },

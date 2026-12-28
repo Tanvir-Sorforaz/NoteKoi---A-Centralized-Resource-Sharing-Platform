@@ -52,7 +52,10 @@ import com.notekoi.core.model.SemesterCourseItem
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.NoteKoiApi
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
+import com.notekoi.core.ui.components.rotateByState
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ProtectedBadge
@@ -881,13 +884,20 @@ fun UploadResourceContent(
                             )
                         }
                         Icon(
-                            imageVector = if (showMoreOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .rotateByState(showMoreOptions),
                         )
                     }
 
-                    AnimatedVisibility(visible = showMoreOptions) {
+                    val optionsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = showMoreOptions,
+                        enter = NoteKoiMotion.expandEnter(optionsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(optionsReducedMotion),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

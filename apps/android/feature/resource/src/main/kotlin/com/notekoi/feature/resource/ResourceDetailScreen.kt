@@ -62,7 +62,10 @@ import com.notekoi.core.model.*
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
+import com.notekoi.core.ui.components.rotateByState
 import com.notekoi.core.ui.components.NoteKoiStatusBadge
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
@@ -594,7 +597,12 @@ fun ResourceDetailContent(
                         }
                     }
 
-                    AnimatedVisibility(visible = state.isStatsExpanded && stats.versionStats.size > 1) {
+                    val statsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = state.isStatsExpanded && stats.versionStats.size > 1,
+                        enter = NoteKoiMotion.expandEnter(statsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(statsReducedMotion),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -835,13 +843,19 @@ fun ResourceDetailContent(
                             )
                         }
                         Icon(
-                            imageVector = if (showVersions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.rotateByState(showVersions),
                         )
                     }
 
-                    AnimatedVisibility(visible = showVersions) {
+                    val versionsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = showVersions,
+                        enter = NoteKoiMotion.expandEnter(versionsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(versionsReducedMotion),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

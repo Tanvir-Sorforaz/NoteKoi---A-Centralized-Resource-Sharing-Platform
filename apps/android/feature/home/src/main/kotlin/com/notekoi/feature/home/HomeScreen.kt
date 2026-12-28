@@ -2,6 +2,7 @@ package com.notekoi.feature.home
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,8 @@ import com.notekoi.core.ui.components.NoteKoiInlineStateCard
 import com.notekoi.core.ui.components.NoteKoiSectionState
 import com.notekoi.core.ui.components.SegmentedSummaryCard
 import com.notekoi.core.ui.components.SegmentedSummaryData
+import com.notekoi.core.ui.components.pressScale
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.LocalNoteKoiColors
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import com.notekoi.core.ui.theme.NoteKoiTokens
@@ -726,6 +729,7 @@ fun HomeContent(
     var selectedSummaryTab by remember { mutableIntStateOf(0) }
     val spacing = NoteKoiTokens.spacing
     val listState = rememberLazyListState()
+    val reducedMotion = rememberIsReducedMotionEnabled()
 
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
@@ -743,10 +747,15 @@ fun HomeContent(
                 key = { _, item -> item.key },
                 contentType = { _, item -> item::class.simpleName },
             ) { index, section ->
+                val itemAnim = if (reducedMotion || section is HomeSection.HeroHeader) {
+                    Modifier
+                } else {
+                    Modifier.animateItem()
+                }
                 val padded = if (section is HomeSection.HeroHeader) {
                     Modifier
                 } else {
-                    Modifier.padding(horizontal = spacing.lg)
+                    itemAnim.padding(horizontal = spacing.lg)
                 }
 
                 when (section) {
@@ -932,8 +941,10 @@ fun HomeContent(
                             section.pendingCount > 1 -> "${section.pendingCount} items need review"
                             else -> "Open Console"
                         }
+                        val consoleRowInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = onOpenConsole,
+                            interactionSource = consoleRowInteraction,
                             color = if (hasUrgent) ext.warningContainer else MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = if (hasUrgent) ext.onWarningContainer else MaterialTheme.colorScheme.onSurface,
                             shape = RoundedCornerShape(NoteKoiTokens.radii.lg),
@@ -943,7 +954,8 @@ fun HomeContent(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = NoteKoiTokens.sizes.minTouchTarget),
+                                .defaultMinSize(minHeight = NoteKoiTokens.sizes.minTouchTarget)
+                                .pressScale(consoleRowInteraction, pressedScale = 0.97f),
                         ) {
                             Row(
                                 modifier = Modifier

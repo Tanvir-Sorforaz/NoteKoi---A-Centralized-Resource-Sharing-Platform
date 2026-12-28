@@ -1,6 +1,7 @@
 package com.notekoi.feature.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -48,7 +49,9 @@ import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.MeResponse
 import com.notekoi.core.model.UserType
 import com.notekoi.core.ui.R
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.SearchableMultiSelectSheet
@@ -136,17 +139,26 @@ fun AuthContent(
                     }
                 },
                 title = {
-                    if (state.step != AuthStep.LOGIN) {
-                        Text(
-                            text = when (state.step) {
-                                AuthStep.REGISTER -> "Create account"
-                                AuthStep.VERIFY_OTP -> "Verify email"
-                                AuthStep.FORGOT_PASSWORD -> "Forgot password"
-                                AuthStep.RESET_PASSWORD -> "Reset password"
-                                else -> ""
-                            },
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        )
+                    val titleReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedContent(
+                        targetState = state.step,
+                        transitionSpec = { NoteKoiMotion.valueSwap(titleReducedMotion) },
+                        label = "auth_header_title",
+                    ) { targetStep ->
+                        if (targetStep != AuthStep.LOGIN) {
+                            Text(
+                                text = when (targetStep) {
+                                    AuthStep.REGISTER -> "Create account"
+                                    AuthStep.VERIFY_OTP -> "Verify email"
+                                    AuthStep.FORGOT_PASSWORD -> "Forgot password"
+                                    AuthStep.RESET_PASSWORD -> "Reset password"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        } else {
+                            Spacer(Modifier.size(1.dp))
+                        }
                     }
                 },
                 actions = {
@@ -275,7 +287,18 @@ fun AuthContent(
             }
 
             // Dynamic Step Content (Wrapped in Crisp Paper Cards)
-            when (state.step) {
+            val stepReducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedContent(
+                targetState = state.step,
+                transitionSpec = {
+                    NoteKoiMotion.pushTransition(
+                        forward = targetState != AuthStep.LOGIN,
+                        reducedMotion = stepReducedMotion,
+                    )
+                },
+                label = "auth_step_content",
+            ) { targetStep ->
+                when (targetStep) {
                 AuthStep.LOGIN -> LoginSection(
                     state = state,
                     onLogin = onLogin,
@@ -310,6 +333,7 @@ fun AuthContent(
                     onSubmit = onResetPassword,
                     onBackToLogin = onBackToLogin,
                 )
+            }
             }
             Spacer(Modifier.height(16.dp))
         }

@@ -216,7 +216,7 @@ internal fun NoteKoiLoadingCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         isLoading = true,
-        modifier = modifier,
+        modifier = modifier.noteKoiShimmer(),
     )
 }
 

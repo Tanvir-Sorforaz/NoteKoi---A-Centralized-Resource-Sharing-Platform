@@ -1,6 +1,6 @@
 package com.notekoi.core.ui.components
 
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -103,8 +103,8 @@ fun SegmentedSummaryCard(
                         snap()
                     } else {
                         tween(
-                            durationMillis = 450,
-                            easing = CubicBezierEasing(0.34f, 1.35f, 0.64f, 1f),
+                            durationMillis = NoteKoiMotion.Durations.segmentedPill,
+                            easing = NoteKoiMotion.Easings.pillOvershoot,
                         )
                     },
                     label = "segmented_pill_slide_err",
@@ -150,8 +150,8 @@ fun SegmentedSummaryCard(
                     snap()
                 } else {
                     tween(
-                        durationMillis = 450,
-                        easing = CubicBezierEasing(0.34f, 1.35f, 0.64f, 1f),
+                        durationMillis = NoteKoiMotion.Durations.segmentedPill,
+                        easing = NoteKoiMotion.Easings.pillOvershoot,
                     )
                 },
                 label = "segmented_pill_slide",
@@ -178,42 +178,48 @@ fun SegmentedSummaryCard(
                     )
 
                     // KPI Value + Description + Pill CTA
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                    ) {
-                        Text(
-                            text = data.valueText,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = colors.primary,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = data.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = onActionClick,
-                            interactionSource = ctaInteractionSource,
-                            shape = RoundedCornerShape(radii.pill),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (ext.isDark) colors.primary else ext.adminHeader,
-                                contentColor = if (ext.isDark) colors.onPrimary else ext.onAdminHeader,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = sizes.minTouchTarget)
-                                .pressScale(ctaInteractionSource),
+                    AnimatedContent(
+                        targetState = data,
+                        transitionSpec = { NoteKoiMotion.valueSwap(reducedMotion) },
+                        label = "segmented_summary_content",
+                    ) { current ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.md),
                         ) {
                             Text(
-                                text = data.actionLabel,
-                                style = MaterialTheme.typography.labelLarge,
+                                text = current.valueText,
+                                style = MaterialTheme.typography.displayLarge,
+                                color = colors.primary,
                                 maxLines = 1,
                             )
+                            Text(
+                                text = current.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurface,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = onActionClick,
+                                interactionSource = ctaInteractionSource,
+                                shape = RoundedCornerShape(radii.pill),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (ext.isDark) colors.primary else ext.adminHeader,
+                                    contentColor = if (ext.isDark) colors.onPrimary else ext.onAdminHeader,
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = sizes.minTouchTarget)
+                                    .pressScale(ctaInteractionSource),
+                            ) {
+                                Text(
+                                    text = current.actionLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -423,10 +429,17 @@ private fun ShortcutTile(
     val radii = NoteKoiTokens.radii
     val sizes = NoteKoiTokens.sizes
 
+    val tileInteractionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .pressScale(tileInteractionSource)
             .clip(RoundedCornerShape(radii.md))
-            .clickable(role = Role.Button, onClick = item.onClick)
+            .clickable(
+                interactionSource = tileInteractionSource,
+                indication = androidx.compose.material3.ripple(),
+                role = Role.Button,
+                onClick = item.onClick,
+            )
             .padding(vertical = spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -595,8 +608,21 @@ fun ContinueCard(
 
                         Spacer(modifier = Modifier.height(spacing.xs))
 
+                        val reducedMotion = rememberIsReducedMotionEnabled()
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = data.progressFraction.coerceIn(0f, 1f),
+                            animationSpec = if (reducedMotion) {
+                                snap()
+                            } else {
+                                tween(
+                                    durationMillis = NoteKoiMotion.Durations.progress,
+                                    easing = NoteKoiMotion.Easings.emphasized,
+                                )
+                            },
+                            label = "continue_card_progress",
+                        )
                         LinearProgressIndicator(
-                            progress = { data.progressFraction.coerceIn(0f, 1f) },
+                            progress = { animatedProgress },
                             color = ext.progress,
                             trackColor = ext.progressTrack,
                             drawStopIndicator = {},

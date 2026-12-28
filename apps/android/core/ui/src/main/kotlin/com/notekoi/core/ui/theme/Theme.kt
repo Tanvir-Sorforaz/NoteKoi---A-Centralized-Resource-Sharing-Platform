@@ -298,12 +298,14 @@ fun NoteKoiTheme(
         LocalNoteKoiRadii provides NoteKoiRadii(),
         LocalNoteKoiSizes provides NoteKoiSizes(),
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = NoteKoiTypography,
-            shapes = NoteKoiShapes,
-            content = content,
-        )
+        com.notekoi.core.ui.components.ProvideNoteKoiReducedMotion {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                typography = NoteKoiTypography,
+                shapes = NoteKoiShapes,
+                content = content,
+            )
+        }
     }
 }
 

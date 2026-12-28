@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -39,9 +41,11 @@ import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.UpdateProfileRequest
 import com.notekoi.core.ui.components.BottomBarTabItem
 import com.notekoi.core.ui.components.NoteKoiBottomBar
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
 import com.notekoi.core.ui.components.NoteKoiUploadFab
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import com.notekoi.feature.admin.AdminDestinationHost
 import com.notekoi.feature.auth.AuthFlowScreen
@@ -447,6 +451,7 @@ fun NoteKoiAppShell(
             isLibraryCourseDetailOpen
     val useFloatingGlassBar = !useRail && activeAuthorityDestination == null
     val bottomBarHazeState = remember { HazeState() }
+    val reducedMotion = rememberIsReducedMotionEnabled()
 
     Scaffold(
         snackbarHost = {
@@ -494,10 +499,16 @@ fun NoteKoiAppShell(
             }
         },
         floatingActionButton = {
-            if (showUploadFab && useRail) {
-                NoteKoiUploadFab(
-                    onClick = { showUploadDialog = true },
-                )
+            if (useRail) {
+                AnimatedVisibility(
+                    visible = showUploadFab,
+                    enter = NoteKoiMotion.fabEnter(reducedMotion),
+                    exit = NoteKoiMotion.fabExit(reducedMotion),
+                ) {
+                    NoteKoiUploadFab(
+                        onClick = { showUploadDialog = true },
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -527,27 +538,44 @@ fun NoteKoiAppShell(
                 }
                 Box(modifier = Modifier.fillMaxSize()) {
                     val currentAuthorityDest = activeAuthorityDestination
-                    if (currentAuthorityDest != null && !useRail) {
-                        val adminDest = adminDestinationFor(currentAuthorityDest)
-                        val reviewDest = reviewDestinationFor(currentAuthorityDest)
-                        if (adminDest != null) {
-                            AdminDestinationHost(
-                                destination = adminDest,
-                                onOpenResource = { openResourceId = it },
-                                onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
-                                onNavigate = { targetAdmin ->
-                                    navigateAuthority(authorityDestinationFor(targetAdmin))
-                                },
+                    val showPhoneAuthority = currentAuthorityDest != null && !useRail
+                    AnimatedContent(
+                        targetState = if (showPhoneAuthority) currentAuthorityDest else null,
+                        transitionSpec = {
+                            NoteKoiMotion.pushTransition(
+                                forward = targetState != null,
+                                reducedMotion = reducedMotion,
                             )
-                        } else if (reviewDest != null) {
-                            ReviewDestinationHost(
-                                destination = reviewDest,
-                                onOpenResource = { openResourceId = it },
-                                onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
-                            )
-                        }
-                    } else {
-                        when (selectedTab) {
+                        },
+                        label = "shell_authority_transition",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { targetAuthorityDest ->
+                        if (targetAuthorityDest != null && !useRail) {
+                            val adminDest = adminDestinationFor(targetAuthorityDest)
+                            val reviewDest = reviewDestinationFor(targetAuthorityDest)
+                            if (adminDest != null) {
+                                AdminDestinationHost(
+                                    destination = adminDest,
+                                    onOpenResource = { openResourceId = it },
+                                    onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
+                                    onNavigate = { targetAdmin ->
+                                        navigateAuthority(authorityDestinationFor(targetAdmin))
+                                    },
+                                )
+                            } else if (reviewDest != null) {
+                                ReviewDestinationHost(
+                                    destination = reviewDest,
+                                    onOpenResource = { openResourceId = it },
+                                    onDataMutated = { authorityBadgeViewModel.refresh(auth?.user, isOffline) },
+                                )
+                            }
+                        } else {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = { NoteKoiMotion.fadeThrough(reducedMotion) },
+                                label = "root_tab_content",
+                            ) { targetTab ->
+                            when (targetTab) {
                             RootTab.HOME -> HomeScreen(
                                 onOpenSavedOffline = {
                                     mySpaceInitialTab = 2
@@ -704,18 +732,24 @@ fun NoteKoiAppShell(
                                 onOpenOfflineFile = { openResourceId = it.resourceId },
                                 onUpdateOfflineCopy = { openResourceId = it },
                             )
+                            }
+                        }
                         }
                     }
                 }
             }
             if (useFloatingGlassBar) {
-                if (showUploadFab) {
+                AnimatedVisibility(
+                    visible = showUploadFab,
+                    enter = NoteKoiMotion.fabEnter(reducedMotion),
+                    exit = NoteKoiMotion.fabExit(reducedMotion),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 84.dp),
+                ) {
                     NoteKoiUploadFab(
                         onClick = { showUploadDialog = true },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(end = 16.dp, bottom = 84.dp),
                     )
                 }
                 NoteKoiBottomBar(

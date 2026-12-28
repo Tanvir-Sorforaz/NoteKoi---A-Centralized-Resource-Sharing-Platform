@@ -1,6 +1,7 @@
 package com.notekoi.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import com.notekoi.core.ui.components.NoteKoiFileActionsSheet
 import com.notekoi.core.ui.components.NoteKoiFileRow
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
@@ -70,6 +72,7 @@ import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.components.SearchableSingleSelectSheet
 import com.notekoi.core.ui.components.buildFileActionSubtitle
 import com.notekoi.core.ui.components.fileTypeBadgeFor
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
 @Composable
@@ -132,15 +135,26 @@ fun LibraryScreen(
                     onProfileOrSignInClick = onProfileClick,
                 )
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (state.selectedCourse != null) {
+            val libraryReducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedContent(
+                targetState = state.selectedCourse,
+                transitionSpec = {
+                    NoteKoiMotion.pushTransition(
+                        forward = targetState != null,
+                        reducedMotion = libraryReducedMotion,
+                    )
+                },
+                label = "library_course_detail",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { targetCourse ->
+            if (targetCourse != null) {
                 val handleCourseBack: () -> Unit = {
                     viewModel.backToCourses()
                     onBackFromCourse?.invoke()
                 }
                 BackHandler { handleCourseBack() }
                 CourseDetailContent(
-                    course = state.selectedCourse!!,
+                    course = targetCourse,
                     selectedCategory = state.selectedCategory,
                     resources = state.items,
                     currentCollegeId = currentCollegeId,

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import com.notekoi.core.model.*
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.ui.components.GlassSurface
+import com.notekoi.core.ui.components.pressScale
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import com.notekoi.core.ui.theme.NoteKoiTokens
@@ -700,18 +703,23 @@ fun ConsoleHubScreen(
                                 } else {
                                     destination.label
                                 }
+                                val rowInteraction = remember { MutableInteractionSource() }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.md),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 56.dp)
+                                        .pressScale(rowInteraction, pressedScale = 0.97f)
                                         .background(
                                             if (isSelected) colors.primaryContainer.copy(alpha = 0.45f)
                                             else Color.Transparent,
                                         )
                                         .semantics { contentDescription = rowSemantics }
-                                        .clickable { onSelectDestination(destination) }
+                                        .clickable(
+                                            interactionSource = rowInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                        ) { onSelectDestination(destination) }
                                         .padding(horizontal = spacing.md, vertical = spacing.sm),
                                 ) {
                                     Icon(
