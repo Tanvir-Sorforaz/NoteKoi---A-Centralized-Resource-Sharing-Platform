@@ -56,6 +56,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => setThemeReady(true), []);
 
+  useEffect(() => {
+    if (!drawerOpen && !notificationsOpen && !profileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+        setNotificationsOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, notificationsOpen, profileOpen]);
+
   const isAuthPage = AUTH_ROUTES.some((route) => pathname === route);
   if (isAuthPage) return <>{children}</>;
 
@@ -166,7 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button type="button" className="text-destructive" onClick={() => void onLogout()}>Log out</button>
             </div>
           ) : null}
-          <button type="button" className="profile-row" onClick={() => setProfileOpen((value) => !value)}>
+          <button type="button" className="profile-row" aria-expanded={profileOpen} onClick={() => setProfileOpen((value) => !value)}>
             <span className="profile-avatar">{initials(user.name)}</span>
             <span className="min-w-0 flex-1 text-left">
               <span className="block truncate text-[13px] font-bold">{user.name}</span>
@@ -194,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       <header className="app-topbar">
-        <button type="button" className="mobile-menu-button" aria-label="Open menu" onClick={() => setDrawerOpen(true)}><Menu /></button>
+        <button type="button" className="mobile-menu-button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu /></button>
         <form className="relative min-w-0 flex-1" role="search" onSubmit={(event) => {
           event.preventDefault();
           const query = search.trim();
@@ -208,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {themeReady && resolvedTheme === "dark" ? <Sun /> : <Moon />}
         </button>
         <div className="relative">
-          <button type="button" className="topbar-icon-button" aria-label="Notifications" onClick={() => setNotificationsOpen((value) => !value)}>
+          <button type="button" className="topbar-icon-button" aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}>
             <Bell />
             {(unread.data ?? 0) > 0 ? <span className="notification-dot" /> : null}
           </button>

@@ -25,6 +25,14 @@
   --surface-secondary: 48 20% 98%; --purple-soft: 267 64% 95%; --purple: 267 54% 34%;
   --success-soft: 145 38% 93%; --success: 152 59% 30%; --success-foreground: 0 0% 100%; --warning-soft: 42 100% 92%; --warning: 39 100% 27%;
   --danger-soft: 0 70% 95%; --danger: 0 67% 38%; --semester-chip: 233 100% 97%; --course-chip: 164 47% 91%; --category-chip: 267 64% 95%;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 120ms;
+  --duration-fast: 150ms;
+  --duration-popover: 180ms;
+  --duration-modal: 220ms;
+  --duration-drawer: 280ms;
 }
 .dark {
   --background: 220 16% 10%; --foreground: 220 20% 94%;
@@ -520,9 +528,9 @@
 .browse-login-required { display:flex;max-width:480px;flex-direction:column;gap:10px; }
 .browse-login-required h1 { color:hsl(var(--foreground));font-size:22px;font-weight:700; }
 .browse-login-required a { width:fit-content;padding:7px 14px;border-radius:8px;background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-size:12px;font-weight:600; }
-.browse-skeleton { min-height:82px;border:1px solid hsl(var(--border));border-radius:10px;background:linear-gradient(90deg,hsl(var(--muted)),hsl(var(--card)),hsl(var(--muted)));background-size:200% 100%;animation:browse-shimmer 1.4s ease infinite; }
+.browse-skeleton { min-height:82px;border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--muted));animation:nk-skeleton-pulse 1.6s var(--ease-in-out) infinite; }
 .browse-files-skeleton { min-height:150px;border:0;border-radius:0; }
-@keyframes browse-shimmer { to { background-position:-200% 0; } }
+@keyframes nk-skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.52; } }
 .browse-category-pill { min-height:28px;padding:4px 10px;border:1px solid hsl(var(--input));border-radius:999px;background:hsl(var(--card));font-size:12px;font-weight:500; }
 .browse-category-pill.active { border-color:hsl(var(--primary));background:hsl(var(--primary-soft));color:hsl(var(--primary)); }
 .browse-toolbar { flex-wrap:wrap; }
@@ -613,7 +621,7 @@
 .portal-state { display:flex;min-height:54px;align-items:center;justify-content:center;gap:8px;padding:18px 14px;border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));color:hsl(var(--muted-foreground));font-size:13px;text-align:center; }
 .portal-state button { color:hsl(var(--primary));text-decoration:underline; }
 .portal-state.portal-error { color:hsl(var(--danger)); }
-.portal-skeleton { width:100%;height:34px;border-radius:7px;background:linear-gradient(90deg,hsl(var(--muted)),hsl(var(--card)),hsl(var(--muted)));background-size:200% 100%;animation:browse-shimmer 1.4s ease infinite; }
+.portal-skeleton { width:100%;height:34px;border-radius:7px;background:hsl(var(--muted));animation:nk-skeleton-pulse 1.6s var(--ease-in-out) infinite; }
 .report-panel-scrim { position:fixed;z-index:130;inset:0;width:100%;background:rgba(17,18,24,.24); }
 .report-detail-panel { position:fixed;z-index:135;top:0;right:0;bottom:0;width:min(560px,100vw);display:flex;flex-direction:column;border-left:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:-12px 0 32px rgba(0,0,0,.14); }
 .report-panel-header { min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;border-bottom:1px solid hsl(var(--border)); }
@@ -766,4 +774,293 @@
   .teacher-reject-strip form button { min-height:36px; }
   .portal-dialog-backdrop { align-items:flex-end;padding:0; }
   .portal-dialog { width:100%;border-radius:12px 12px 0 0;padding:16px; }
+}
+
+/* ==========================================================================
+   NoteKoi Web Motion System
+   Compositor-only transforms & opacity, explicit property lists, pointer-gated
+   hovers, and reduced-motion fallbacks.
+   ========================================================================== */
+
+@keyframes nk-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nk-popover-down {
+  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nk-popover-up {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nk-dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nk-drawer-left-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes nk-drawer-right-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes nk-sheet-in {
+  from { opacity: 0.9; transform: translateY(100%); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Micro-interactions: explicit transitions + tactile press feedback */
+.shell-nav-item,
+.semester-link,
+.profile-row,
+.profile-popup a,
+.profile-popup button,
+.topbar-icon-button,
+.mobile-menu-button,
+.mobile-tabs a,
+.shortcut-card,
+.course-tab,
+.add-course-pill,
+.category-pill-wrap,
+.auto-category,
+.add-category-pill,
+.row-action,
+.semester-upload,
+.browse-show-button,
+.browse-category-pill,
+.visibility-chip.clickable,
+.visibility-actions button,
+.students-tabs button,
+.review-tabs button,
+.uploads-tabs button,
+.portal-tabs button,
+.students-decisions button,
+.review-actions button,
+.teacher-row-actions button,
+.uploads-button,
+.uploads-more-button,
+.portal-dialog-actions button {
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.shell-nav-item:active,
+.topbar-icon-button:active,
+.mobile-menu-button:active,
+.mobile-tabs a:active,
+.shortcut-card:active,
+.course-tab:active,
+.add-course-pill:active,
+.category-pill-wrap:active,
+.auto-category:active,
+.add-category-pill:not(:disabled):active,
+.row-action:active,
+.semester-upload:active,
+.browse-show-button:not(:disabled):active,
+.browse-category-pill:active,
+.visibility-chip.clickable:active,
+.visibility-actions button:not(:disabled):active,
+.students-tabs button:active,
+.review-tabs button:active,
+.uploads-tabs button:active,
+.portal-tabs button:active,
+.students-decisions button:not(:disabled):active,
+.review-actions button:not(:disabled):active,
+.teacher-row-actions button:not(:disabled):active,
+.uploads-button:active,
+.uploads-more-button:active,
+.portal-dialog-actions button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* Hover feedback strictly gated to fine-pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .shell-nav-item:not(.active):hover,
+  .profile-row:hover,
+  .profile-popup a:hover,
+  .profile-popup button:hover {
+    background: hsl(var(--muted));
+  }
+  .semester-link:not(.active):hover {
+    color: hsl(var(--foreground));
+    background: hsl(var(--muted));
+  }
+  .topbar-icon-button:hover,
+  .mobile-menu-button:hover,
+  .row-action:hover,
+  .uploads-more-button:hover,
+  .course-tab:not(.active):hover,
+  .add-course-pill:hover,
+  .add-category-pill:not(:disabled):hover,
+  .browse-category-pill:not(.active):hover,
+  .students-tabs button:not(.active):hover,
+  .review-tabs button:not(.active):hover,
+  .uploads-tabs button:not(.active):hover,
+  .portal-tabs button:not(.active):hover {
+    border-color: hsl(var(--primary) / 0.45);
+    background: hsl(var(--surface-secondary));
+  }
+  .shortcut-card:hover {
+    border-color: hsl(var(--primary) / 0.5);
+    box-shadow: 0 4px 14px hsl(var(--foreground) / 0.06);
+  }
+}
+
+/* Popovers, dropdowns & menus (trigger-anchored transform-origin) */
+.bell-panel {
+  transform-origin: top right;
+  animation: nk-popover-down var(--duration-popover) var(--ease-out) both;
+}
+
+.profile-popup {
+  transform-origin: bottom left;
+  animation: nk-popover-up var(--duration-popover) var(--ease-out) both;
+}
+
+.visibility-popover {
+  transform-origin: top center;
+  animation: nk-popover-down var(--duration-popover) var(--ease-out) both;
+}
+
+.dropdown-menu-content[data-state="open"] {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, top left);
+  animation: nk-popover-down var(--duration-fast) var(--ease-out) both;
+}
+
+/* Backdrops, drawers & dialogs */
+.drawer-backdrop,
+.report-panel-scrim,
+.semester-dialog-backdrop,
+.uploads-dialog-backdrop,
+.portal-dialog-backdrop {
+  animation: nk-fade-in var(--duration-popover) var(--ease-out) both;
+}
+
+.drawer-panel {
+  animation: nk-drawer-left-in var(--duration-drawer) var(--ease-drawer) both;
+}
+
+.report-detail-panel {
+  animation: nk-drawer-right-in var(--duration-drawer) var(--ease-drawer) both;
+}
+
+.semester-dialog,
+.uploads-dialog,
+.portal-dialog,
+.nk-dialog-surface {
+  animation: nk-dialog-in var(--duration-modal) var(--ease-out) both;
+}
+
+.nk-dialog-backdrop {
+  animation: nk-fade-in var(--duration-popover) var(--ease-out) both;
+}
+
+@media (max-width: 767px) {
+  .visibility-popover-layer {
+    animation: nk-fade-in var(--duration-popover) var(--ease-out) both;
+  }
+  .visibility-popover,
+  .report-detail-panel,
+  .portal-dialog {
+    animation: nk-sheet-in var(--duration-drawer) var(--ease-drawer) both;
+  }
+}
+
+/* Subtle mount fade for inline error/notice banners */
+.visibility-notice,
+.visibility-error,
+.dialog-error,
+.semester-inline-error,
+.uploads-dialog-error {
+  animation: nk-fade-in var(--duration-fast) var(--ease-out) both;
+}
+
+/* Layout stability: tabular numerals for dynamic counts, versions, dates, sizes */
+.shortcut-count,
+.uploads-version,
+.report-date,
+.platform-date,
+.platform-size {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus & input border smoothing */
+.global-search,
+.semester-toolbar input,
+.students-toolbar input,
+.uploads-toolbar input,
+.dialog-field input,
+.dialog-field select {
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+/* Reduced motion: preserve gentle opacity transitions, drop movement & loops */
+@media (prefers-reduced-motion: reduce) {
+  .bell-panel,
+  .profile-popup,
+  .visibility-popover,
+  .dropdown-menu-content[data-state="open"],
+  .drawer-panel,
+  .report-detail-panel,
+  .semester-dialog,
+  .uploads-dialog,
+  .portal-dialog,
+  .nk-dialog-surface,
+  .drawer-backdrop,
+  .report-panel-scrim,
+  .semester-dialog-backdrop,
+  .uploads-dialog-backdrop,
+  .portal-dialog-backdrop,
+  .nk-dialog-backdrop,
+  .visibility-popover-layer {
+    animation: nk-fade-in 120ms ease-out both !important;
+  }
+
+  .browse-skeleton,
+  .portal-skeleton,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+
+  .shell-nav-item:active,
+  .topbar-icon-button:active,
+  .mobile-menu-button:active,
+  .mobile-tabs a:active,
+  .shortcut-card:active,
+  .course-tab:active,
+  .add-course-pill:active,
+  .category-pill-wrap:active,
+  .auto-category:active,
+  .add-category-pill:not(:disabled):active,
+  .row-action:active,
+  .semester-upload:active,
+  .browse-show-button:not(:disabled):active,
+  .browse-category-pill:active,
+  .visibility-chip.clickable:active,
+  .visibility-actions button:not(:disabled):active,
+  .students-tabs button:active,
+  .review-tabs button:active,
+  .uploads-tabs button:active,
+  .portal-tabs button:active,
+  .students-decisions button:not(:disabled):active,
+  .review-actions button:not(:disabled):active,
+  .teacher-row-actions button:not(:disabled):active,
+  .uploads-button:active,
+  .uploads-more-button:active,
+  .portal-dialog-actions button:not(:disabled):active {
+    transform: none !important;
+  }
 }
