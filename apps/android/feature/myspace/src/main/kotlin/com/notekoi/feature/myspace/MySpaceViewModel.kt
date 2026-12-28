@@ -14,9 +14,11 @@ import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
+import com.notekoi.core.network.AddFolderGrantsRequest
 import com.notekoi.core.network.ApiErrorMapper
 import com.notekoi.core.network.CreateFolderRequest
 import com.notekoi.core.network.EditResourceRequest
+import com.notekoi.core.network.FolderGrantItem
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.ShareResourcesRequest
 import com.notekoi.core.network.UpdateFolderRequest
@@ -66,6 +68,9 @@ data class MySpaceUiState(
     val selectedUploadIds: Set<String> = emptySet(),
     val isBulkShareSheetOpen: Boolean = false,
     val isBulkMoveSheetOpen: Boolean = false,
+    val sharingFolder: FolderItem? = null,
+    val folderGrants: List<FolderGrantItem> = emptyList(),
+    val isFolderGrantsLoading: Boolean = false,
     val isPromotionSheetOpen: Boolean = false,
     val pendingPromotionRequests: List<PromotionRequestItem> = emptyList(),
     val isFolderPickerOpen: Boolean = false,
@@ -592,6 +597,12 @@ class MySpaceViewModel @Inject constructor(
     }
 
     fun openShareFolderContents(folderId: String) {
+        val folder = _uiState.value.flatFolders.firstOrNull { it.id == folderId }
+            ?: _uiState.value.folders.firstOrNull { it.id == folderId }
+        if (folder != null) {
+            openFolderSharingSheet(folder)
+            return
+        }
         viewModelScope.launch {
             val matchingIds = runCatching {
                 api.listMyResources(folderId = folderId, page = 1, pageSize = 100).data
@@ -617,6 +628,88 @@ class MySpaceViewModel @Inject constructor(
                         _uiState.update { it.copy(availableSessions = sessions) }
                     }
             }
+        }
+    }
+
+    fun openFolderSharingSheet(folder: FolderItem) {
+        _uiState.update {
+            it.copy(
+                sharingFolder = folder,
+                folderGrants = emptyList(),
+                isFolderGrantsLoading = true,
+            )
+        }
+        viewModelScope.launch {
+            if (_uiState.value.availableSessions.isEmpty()) {
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
+                    .onSuccess { sessions ->
+                        _uiState.update { it.copy(availableSessions = sessions) }
+                    }
+            }
+            runCatching { api.listFolderGrants(folder.id).data }
+                .onSuccess { grants ->
+                    _uiState.update { it.copy(folderGrants = grants, isFolderGrantsLoading = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFolderGrantsLoading = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeFolderSharingSheet() {
+        _uiState.update { it.copy(sharingFolder = null, folderGrants = emptyList(), isFolderGrantsLoading = false) }
+    }
+
+    fun addFolderGrants(sessionIds: List<String>) {
+        val folder = _uiState.value.sharingFolder ?: return
+        if (sessionIds.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFolderGrantsLoading = true) }
+            runCatching {
+                api.addFolderGrants(folder.id, AddFolderGrantsRequest(sessionIds = sessionIds, applyToExisting = true))
+            }
+                .onSuccess { res ->
+                    loadAll(isRefresh = true)
+                    _uiState.update {
+                        it.copy(
+                            folderGrants = res.data,
+                            isFolderGrantsLoading = false,
+                            successMessage = "Folder shared with ${sessionIds.size} session(s)",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFolderGrantsLoading = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun removeFolderGrant(sessionId: String) {
+        val folder = _uiState.value.sharingFolder ?: return
+        viewModelScope.launch {
+            runCatching { api.removeFolderGrant(folder.id, sessionId) }
+                .onSuccess {
+                    loadAll(isRefresh = true)
+                    _uiState.update { state ->
+                        state.copy(
+                            folderGrants = state.folderGrants.filterNot { it.sessionId == sessionId },
+                            successMessage = "Session removed from folder",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+                }
         }
     }
 

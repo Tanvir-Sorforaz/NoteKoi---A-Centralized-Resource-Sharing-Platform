@@ -277,6 +277,18 @@ fun MySpaceScreen(
         )
     }
 
+    if (state.sharingFolder != null && state.isTeacher) {
+        FolderSharingBottomSheet(
+            folder = state.sharingFolder!!,
+            grants = state.folderGrants,
+            availableSessions = state.availableSessions,
+            isLoading = state.isFolderGrantsLoading,
+            onAddSessions = { sessionIds -> viewModel.addFolderGrants(sessionIds) },
+            onRemoveSession = { sessionId -> viewModel.removeFolderGrant(sessionId) },
+            onDismiss = viewModel::closeFolderSharingSheet,
+        )
+    }
+
     if (state.isBulkShareSheetOpen && state.isTeacher) {
         BulkShareBottomSheet(
             availableSessions = state.availableSessions,
@@ -1407,10 +1419,15 @@ private fun FolderRowCard(
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
     val subfolderCount = maxOf(folder.childCount, folder.children.size)
-    val metaText = if (subfolderCount > 0) {
-        "$subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} · ${folder.resourceCount} uploads"
+    val shareLabel = if (folder.grantCount > 0) {
+        "Shared (${folder.grantCount} ${if (folder.grantCount == 1) "session" else "sessions"})"
     } else {
-        "${folder.resourceCount} linked uploads"
+        "Private"
+    }
+    val metaText = if (subfolderCount > 0) {
+        "$shareLabel · $subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} · ${folder.resourceCount} uploads"
+    } else {
+        "$shareLabel · ${folder.resourceCount} uploads"
     }
 
     Surface(
@@ -1472,9 +1489,9 @@ private fun FolderRowCard(
                     expanded = isMenuOpen,
                     onDismissRequest = { isMenuOpen = false },
                 ) {
-                    if (isTeacher && folder.resourceCount > 0) {
+                    if (isTeacher) {
                         DropdownMenuItem(
-                            text = { Text("Share contents to batches") },
+                            text = { Text("Share folder") },
                             leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                             onClick = {
                                 isMenuOpen = false
@@ -1994,6 +2011,139 @@ private fun FolderPickerBottomSheet(
         },
         onDismiss = onDismiss,
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderSharingBottomSheet(
+    folder: FolderItem,
+    grants: List<com.notekoi.core.network.FolderGrantItem>,
+    availableSessions: List<EntityRef>,
+    isLoading: Boolean,
+    onAddSessions: (List<String>) -> Unit,
+    onRemoveSession: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showSessionPicker by remember { mutableStateOf(false) }
+
+    val existingIds = remember(grants) { grants.map { it.sessionId }.toSet() }
+    val addableSessions = remember(availableSessions, existingIds) {
+        availableSessions.filterNot { it.id in existingIds }
+    }
+
+    if (showSessionPicker) {
+        SearchableMultiSelectSheet(
+            title = "Share \"${folder.name}\" with sessions",
+            groups = listOf(
+                PickerGroup(
+                    title = "Active Sessions",
+                    items = addableSessions.map { PickerOption(it.id, it.name) },
+                ),
+            ),
+            selectedIds = selectedSessionIds,
+            onSelectionChanged = { selectedSessionIds = it },
+            onApply = { applied ->
+                showSessionPicker = false
+                if (applied.isNotEmpty()) {
+                    onAddSessions(applied.toList())
+                    selectedSessionIds = emptySet()
+                }
+            },
+            onDismiss = { showSessionPicker = false },
+        )
+    }
+
+    NoteKoiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Share \"${folder.name}\"",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "New or linked files added to this folder are automatically shared with these sessions. You can still override visibility on any individual file.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (isLoading && grants.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                }
+            } else if (grants.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Private folder — only you can see it unless you share individual files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    grants.forEach { grant ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = grant.sessionName,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        text = grant.departmentName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveSession(grant.sessionId) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Remove ${grant.sessionName}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = { showSessionPicker = true },
+                enabled = !isLoading && addableSessions.isNotEmpty(),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (addableSessions.isEmpty()) "All active sessions added" else "Add sessions")
+            }
+        }
+    }
 }
 
 @Composable

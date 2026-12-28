@@ -110,6 +110,7 @@ data class FolderItem(
     val state: FolderState = FolderState.ACTIVE,
     val resourceCount: Int = 0,
     val childCount: Int = 0,
+    val grantCount: Int = 0,
     val children: List<FolderItem> = emptyList(),
     val createdAt: String,
     val updatedAt: String,

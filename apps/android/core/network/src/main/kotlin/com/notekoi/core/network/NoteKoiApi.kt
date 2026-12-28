@@ -554,6 +554,24 @@ data class DepartmentSessionsResponse(
 )
 
 @Serializable
+data class FolderGrantItem(
+    val id: String,
+    val folderId: String,
+    val sessionId: String,
+    val sessionName: String,
+    val departmentId: String,
+    val departmentName: String,
+    val collegeId: String,
+    val grantedAt: String,
+)
+
+@Serializable
+data class AddFolderGrantsRequest(
+    val sessionIds: List<String>,
+    val applyToExisting: Boolean = true,
+)
+
+@Serializable
 data class IdOnlyResponse(val id: String)
 
 @Serializable
@@ -892,6 +910,21 @@ interface NoteKoiApi {
 
     @DELETE("/api/v1/folders/{id}")
     suspend fun deleteFolder(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
+
+    @GET("/api/v1/folders/{id}/grants")
+    suspend fun listFolderGrants(@Path("id") id: String): ApiEnvelope<List<FolderGrantItem>>
+
+    @POST("/api/v1/folders/{id}/grants")
+    suspend fun addFolderGrants(
+        @Path("id") id: String,
+        @Body body: AddFolderGrantsRequest,
+    ): ApiEnvelope<List<FolderGrantItem>>
+
+    @DELETE("/api/v1/folders/{id}/grants/{sessionId}")
+    suspend fun removeFolderGrant(
+        @Path("id") id: String,
+        @Path("sessionId") sessionId: String,
+    ): ApiEnvelope<SimpleMessageResponse>
 
     @POST("/api/v1/resources/share")
     suspend fun bulkShareResources(@Body body: ShareResourcesRequest): ApiEnvelope<SimpleMessageResponse>
