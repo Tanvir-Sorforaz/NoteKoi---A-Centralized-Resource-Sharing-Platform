@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -1122,7 +1123,7 @@ private fun UploadsTabContent(
 // Uploads Filter & Sort Bottom Sheet
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UploadsFilterSortSheet(
     currentSort: String,
@@ -1139,6 +1140,11 @@ private fun UploadsFilterSortSheet(
     var draftResourceType by remember(currentResourceType) { mutableStateOf(currentResourceType) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val hasAnyFilter = draftSort != "newest" ||
+        draftStatus != "All" ||
+        draftAudience != null ||
+        draftResourceType != null
+
     NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1148,176 +1154,199 @@ private fun UploadsFilterSortSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Sort & Filter Uploads",
+                    text = "Sort & Filter",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasAnyFilter) {
+                        TextButton(
+                            onClick = {
+                                draftSort = "newest"
+                                draftStatus = "All"
+                                draftAudience = null
+                                draftResourceType = null
+                                onReset()
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Reset", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
+                    }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Sort by
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Sort by — sleek 3-segment pill track
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = "Sort by",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        listOf(
-                            "newest" to "Newest first",
-                            "oldest" to "Oldest first",
-                            "title" to "Title (A–Z)",
-                        ).forEach { (key, label) ->
-                            val selected = draftSort == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftSort = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                        ) {
+                            listOf(
+                                "newest" to "Newest",
+                                "oldest" to "Oldest",
+                                "title" to "A–Z",
+                            ).forEach { (key, label) ->
+                                val selected = draftSort == key
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { draftSort = key },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Status
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Status",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            "All" to "All",
-                            "APPROVED" to "Approved",
-                            "PENDING" to "Pending",
-                            "IN_REVIEW" to "In review",
-                            "REJECTED" to "Rejected",
-                        ).forEach { (key, label) ->
-                            val selected = draftStatus == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftStatus = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Status — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Status",
+                    options = listOf(
+                        "All" to "All",
+                        "APPROVED" to "Approved",
+                        "PENDING" to "Pending",
+                        "IN_REVIEW" to "In review",
+                        "REJECTED" to "Rejected",
+                    ),
+                    selectedKey = draftStatus,
+                    onSelect = { draftStatus = it },
+                )
 
-                // Audience
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Audience",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val options = listOf<Pair<String?, String>>(null to "All") +
-                            AudienceType.entries.map { it.name to it.label }
-                        options.forEach { (key, label) ->
-                            val selected = draftAudience == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftAudience = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Audience — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Visibility",
+                    options = listOf("__ALL__" to "All") +
+                        AudienceType.entries.map { it.name to it.label },
+                    selectedKey = draftAudience ?: "__ALL__",
+                    onSelect = { key -> draftAudience = if (key == "__ALL__") null else key },
+                )
 
-                // Resource Type
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Resource Type",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val options = listOf<Pair<String?, String>>(null to "All") +
-                            ResourceType.entries.map { it.name to it.label }
-                        options.forEach { (key, label) ->
-                            val selected = draftResourceType == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftResourceType = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Resource Type — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Type",
+                    options = listOf("__ALL__" to "All") +
+                        ResourceType.entries.map { it.name to it.label },
+                    selectedKey = draftResourceType ?: "__ALL__",
+                    onSelect = { key -> draftResourceType = if (key == "__ALL__") null else key },
+                )
             }
 
-            // Sticky Bottom Reset / Apply Bar
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Row(
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
-                    onClick = onReset,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(0.4f)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("Reset", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                }
                 Button(
                     onClick = { onApply(draftSort, draftStatus, draftAudience, draftResourceType) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
-                        .weight(0.6f)
-                        .defaultMinSize(minHeight = 48.dp),
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 50.dp),
                 ) {
-                    Text("Apply", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        text = "Apply",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPillSection(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (key, label) ->
+                val selected = selectedKey == key
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onSelect(key) },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
