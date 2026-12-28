@@ -25,7 +25,7 @@ data class LogoutRequest(val refreshToken: String? = null)
 
 @Serializable
 data class RegisterStudentRequest(
-    val role: String = "STUDENT",
+    val role: String,
     val name: String,
     val email: String,
     val password: String,
@@ -37,7 +37,7 @@ data class RegisterStudentRequest(
 
 @Serializable
 data class RegisterTeacherRequest(
-    val role: String = "TEACHER",
+    val role: String,
     val name: String,
     val email: String,
     val password: String,
@@ -542,6 +542,18 @@ data class CatalogRenamedResponse(
 )
 
 @Serializable
+data class CollegeDepartmentsResponse(
+    val college: EntityRef,
+    val departments: List<EntityRef> = emptyList(),
+)
+
+@Serializable
+data class DepartmentSessionsResponse(
+    val department: EntityRef,
+    val sessions: List<EntityRef> = emptyList(),
+)
+
+@Serializable
 data class IdOnlyResponse(val id: String)
 
 @Serializable
@@ -682,11 +694,11 @@ interface NoteKoiApi {
 
     @GET("/api/v1/colleges/{id}/departments")
     @Headers("No-Auth: true")
-    suspend fun listCollegeDepartments(@Path("id") collegeId: String): ApiEnvelope<List<EntityRef>>
+    suspend fun listCollegeDepartments(@Path("id") collegeId: String): ApiEnvelope<CollegeDepartmentsResponse>
 
     @GET("/api/v1/departments/{id}/sessions")
     @Headers("No-Auth: true")
-    suspend fun listDepartmentSessions(@Path("id") departmentId: String): ApiEnvelope<List<EntityRef>>
+    suspend fun listDepartmentSessions(@Path("id") departmentId: String): ApiEnvelope<DepartmentSessionsResponse>
 
     @GET("/api/v1/sessions")
     suspend fun listSessions(

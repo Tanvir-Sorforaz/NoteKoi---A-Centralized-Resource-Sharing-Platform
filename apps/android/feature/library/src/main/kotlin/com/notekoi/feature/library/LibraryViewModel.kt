@@ -388,7 +388,7 @@ class LibraryViewModel @Inject constructor(
                 val collegesDeferred = async { runCatching { api.listColleges().data }.getOrDefault(emptyList()) }
                 val deptsDeferred = async {
                     runCatching {
-                        if (colId != null) api.listCollegeDepartments(colId).data else api.listDepartments().data
+                        if (colId != null) api.listCollegeDepartments(colId).data.departments else api.listDepartments().data
                     }.getOrDefault(emptyList())
                 }
                 val sessionsDeferred = async {
@@ -425,7 +425,7 @@ class LibraryViewModel @Inject constructor(
             coroutineScope {
                 val deptsDeferred = async {
                     runCatching {
-                        if (college != null) api.listCollegeDepartments(college.id).data else api.listDepartments().data
+                        if (college != null) api.listCollegeDepartments(college.id).data.departments else api.listDepartments().data
                     }.getOrDefault(emptyList())
                 }
                 val sessionsDeferred = async {

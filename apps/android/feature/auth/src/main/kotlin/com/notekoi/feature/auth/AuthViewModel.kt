@@ -66,17 +66,25 @@ class AuthViewModel @Inject constructor(
 
     fun loadDepartments(collegeId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(departments = emptyList(), sessions = emptyList()) }
-            runCatching { api.listCollegeDepartments(collegeId).data }
+            _uiState.update { it.copy(departments = emptyList(), sessions = emptyList(), errorMessage = null) }
+            runCatching { api.listCollegeDepartments(collegeId).data.departments }
                 .onSuccess { list -> _uiState.update { it.copy(departments = list) } }
+                .onFailure { err ->
+                    val mapped = ApiErrorMapper.fromThrowable(err)
+                    _uiState.update { it.copy(errorMessage = mapped.message) }
+                }
         }
     }
 
     fun loadSessions(departmentId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(sessions = emptyList()) }
-            runCatching { api.listDepartmentSessions(departmentId).data }
+            _uiState.update { it.copy(sessions = emptyList(), errorMessage = null) }
+            runCatching { api.listDepartmentSessions(departmentId).data.sessions }
                 .onSuccess { list -> _uiState.update { it.copy(sessions = list) } }
+                .onFailure { err ->
+                    val mapped = ApiErrorMapper.fromThrowable(err)
+                    _uiState.update { it.copy(errorMessage = mapped.message) }
+                }
         }
     }
 
@@ -118,6 +126,7 @@ class AuthViewModel @Inject constructor(
             runCatching {
                 api.registerStudent(
                     RegisterStudentRequest(
+                        role = "STUDENT",
                         name = name.trim(),
                         email = email.trim(),
                         password = password,
@@ -160,6 +169,7 @@ class AuthViewModel @Inject constructor(
             runCatching {
                 api.registerTeacher(
                     RegisterTeacherRequest(
+                        role = "TEACHER",
                         name = name.trim(),
                         email = email.trim(),
                         password = password,
@@ -287,7 +297,15 @@ class AuthViewModel @Inject constructor(
             }
             return
         }
-        _uiState.update { it.copy(isLoading = false, errorMessage = mapped.message) }
+        val displayMessage = if (mapped.code == "VALIDATION_ERROR" && mapped.fieldErrors.isNotEmpty()) {
+            mapped.fieldErrors.joinToString("\n") { fe ->
+                val field = fe.path.orEmpty().ifBlank { "field" }
+                "$field: ${fe.message}"
+            }
+        } else {
+            mapped.message
+        }
+        _uiState.update { it.copy(isLoading = false, errorMessage = displayMessage) }
         mapped.retryAfterSeconds?.let { startCountdown(it) }
     }
 
