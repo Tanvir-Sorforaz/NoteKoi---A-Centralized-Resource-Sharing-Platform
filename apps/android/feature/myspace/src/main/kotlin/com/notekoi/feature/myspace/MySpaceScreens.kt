@@ -70,6 +70,7 @@ fun MySpaceScreen(
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
     onUploadClick: () -> Unit,
     onOpenUploadNewVersion: (String) -> Unit = onOpenResource,
+    onBulkModeChanged: (Boolean) -> Unit = {},
     onShowSnackbar: ((String) -> Unit)? = null,
     viewModel: MySpaceViewModel = hiltViewModel(),
 ) {
@@ -79,6 +80,13 @@ fun MySpaceScreen(
         mutableStateOf(initialMySpaceTab(initialTab, state.canUsePersonalFolders))
     }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.teacherBulkMode, selectedTab) {
+        onBulkModeChanged(state.teacherBulkMode && selectedTab == MySpaceTab.UPLOADS)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onBulkModeChanged(false) }
+    }
 
     LaunchedEffect(initialTab, state.canUsePersonalFolders) {
         if (initialTab == 1 && state.canUsePersonalFolders) {

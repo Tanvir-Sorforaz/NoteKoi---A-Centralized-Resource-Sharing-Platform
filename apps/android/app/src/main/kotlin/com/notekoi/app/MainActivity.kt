@@ -181,6 +181,7 @@ fun NoteKoiAppShell(
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showInboxOverlay by remember { mutableStateOf(false) }
     var isLibraryCourseDetailOpen by remember { mutableStateOf(false) }
+    var isMySpaceBulkMode by remember { mutableStateOf(false) }
     var pendingLibraryCourse by remember { mutableStateOf<SemesterCourseItem?>(null) }
 
     val inboxViewModel: InboxViewModel = hiltViewModel()
@@ -398,6 +399,7 @@ fun NoteKoiAppShell(
     }
 
     val showUploadFab = activeAuthorityDestination == null && isActiveUser && !isOffline &&
+        !(selectedTab == RootTab.MY_SPACE && isMySpaceBulkMode) &&
         (selectedTab == RootTab.HOME || selectedTab == RootTab.LIBRARY || selectedTab == RootTab.MY_SPACE)
 
     val userInitials = auth?.user?.name
@@ -621,6 +623,7 @@ fun NoteKoiAppShell(
                                         showUploadDialog = true
                                     }
                                 },
+                                onBulkModeChanged = { isMySpaceBulkMode = it },
                                 onShowSnackbar = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
