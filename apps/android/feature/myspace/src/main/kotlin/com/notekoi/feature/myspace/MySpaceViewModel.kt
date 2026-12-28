@@ -65,6 +65,7 @@ data class MySpaceUiState(
     val teacherBulkMode: Boolean = false,
     val selectedUploadIds: Set<String> = emptySet(),
     val isBulkShareSheetOpen: Boolean = false,
+    val isBulkMoveSheetOpen: Boolean = false,
     val isPromotionSheetOpen: Boolean = false,
     val pendingPromotionRequests: List<PromotionRequestItem> = emptyList(),
     val isFolderPickerOpen: Boolean = false,
@@ -541,6 +542,82 @@ class MySpaceViewModel @Inject constructor(
 
     fun clearUploadSelection() {
         _uiState.update { it.copy(selectedUploadIds = emptySet()) }
+    }
+
+    fun selectAllUploads(ids: List<String>) {
+        _uiState.update { it.copy(selectedUploadIds = ids.toSet()) }
+    }
+
+    fun openBulkMoveSheet() {
+        if (_uiState.value.selectedUploadIds.isEmpty()) return
+        _uiState.update { it.copy(isBulkMoveSheetOpen = true) }
+    }
+
+    fun closeBulkMoveSheet() {
+        _uiState.update { it.copy(isBulkMoveSheetOpen = false) }
+    }
+
+    fun bulkMoveToFolder(folderId: String?) {
+        val resourceIds = _uiState.value.selectedUploadIds.toList()
+        if (resourceIds.isEmpty()) return
+        viewModelScope.launch {
+            var movedCount = 0
+            var lastError: String? = null
+            resourceIds.forEach { resId ->
+                runCatching {
+                    if (folderId == null) {
+                        api.editResourceRaw(resId, buildJsonObject { put("folderId", JsonNull) })
+                    } else {
+                        api.editResource(resId, EditResourceRequest(folderId = folderId))
+                    }
+                }.onSuccess {
+                    movedCount++
+                }.onFailure { err ->
+                    lastError = ApiErrorMapper.fromThrowable(err).message
+                }
+            }
+            loadAll(isRefresh = true)
+            _uiState.update {
+                it.copy(
+                    isBulkMoveSheetOpen = false,
+                    teacherBulkMode = false,
+                    selectedUploadIds = emptySet(),
+                    successMessage = if (movedCount > 0) {
+                        if (folderId != null) "Moved $movedCount uploads to folder" else "Unlinked $movedCount uploads from folder"
+                    } else null,
+                    errorMessage = if (movedCount == 0) (lastError ?: "Could not move uploads") else lastError,
+                )
+            }
+        }
+    }
+
+    fun openShareFolderContents(folderId: String) {
+        viewModelScope.launch {
+            val matchingIds = runCatching {
+                api.listMyResources(folderId = folderId, page = 1, pageSize = 100).data
+                    .map { it.id }
+            }.getOrElse {
+                _uiState.value.uploads
+                    .filter { it.folderId == folderId }
+                    .map { it.id }
+            }
+            if (matchingIds.isEmpty()) {
+                _uiState.update { it.copy(errorMessage = "No uploads in this folder to share yet.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    selectedUploadIds = matchingIds.toSet(),
+                    isBulkShareSheetOpen = true,
+                )
+            }
+            if (_uiState.value.availableSessions.isEmpty()) {
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
+                    .onSuccess { sessions ->
+                        _uiState.update { it.copy(availableSessions = sessions) }
+                    }
+            }
+        }
     }
 
     fun openBulkShareSheet() {
