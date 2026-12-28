@@ -619,6 +619,8 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    private val catalogCourseSemesterIds = mutableMapOf<String, String>()
+
     private fun loadCatalogCoursesForTeacher() {
         viewModelScope.launch {
             runCatching {
@@ -626,6 +628,9 @@ class LibraryViewModel @Inject constructor(
                 val all = mutableListOf<SemesterCourseItem>()
                 sems.forEach { sem ->
                     val detail = api.getSemesterDetail(sem.id).data
+                    detail.courses.forEach { item ->
+                        catalogCourseSemesterIds[item.id] = sem.id
+                    }
                     all.addAll(detail.courses)
                 }
                 all.distinctBy { it.id }
@@ -655,8 +660,17 @@ class LibraryViewModel @Inject constructor(
                     }
             } else {
                 val user = (sessionManager.state.value as? SessionState.Authenticated)?.user
-                val deptId = user?.profile?.departments?.firstOrNull()?.id ?: user?.profile?.department?.id ?: ""
-                val semId = _uiState.value.semesters.firstOrNull()?.id ?: ""
+                val deptName = (course.department ?: course.departmentName)?.trim()
+                val teacherDepts = user?.profile?.departments.orEmpty()
+                val deptId = teacherDepts
+                    .firstOrNull { !deptName.isNullOrBlank() && it.name.equals(deptName, ignoreCase = true) }
+                    ?.id
+                    ?: teacherDepts.firstOrNull()?.id
+                    ?: user?.profile?.department?.id
+                    ?: ""
+                val semId = catalogCourseSemesterIds[course.id]
+                    ?: _uiState.value.semesters.firstOrNull()?.id
+                    ?: ""
                 runCatching {
                     api.addTeacherCourse(
                         AddTeacherCourseRequest(
