@@ -116,7 +116,7 @@ fun MySpaceScreen(
         var folderName by remember { mutableStateOf("") }
         val isSubfolder = state.activeFolderId != null
         AlertDialog(
-            onDismissRequest = { viewModel.openNewFolderDialog(false) },
+            onDismissRequest = { if (!state.isCreatingFolder) viewModel.openNewFolderDialog(false) },
             title = {
                 Text(
                     text = if (isSubfolder) "New Subfolder" else "New Personal Folder",
@@ -127,6 +127,7 @@ fun MySpaceScreen(
                 OutlinedTextField(
                     value = folderName,
                     onValueChange = { folderName = it },
+                    enabled = !state.isCreatingFolder,
                     label = { Text(if (isSubfolder) "Subfolder name" else "Folder name") },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -136,16 +137,17 @@ fun MySpaceScreen(
             confirmButton = {
                 Button(
                     onClick = { viewModel.createFolder(folderName) },
-                    enabled = folderName.isNotBlank(),
+                    enabled = !state.isCreatingFolder && folderName.isNotBlank(),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Create")
+                    Text(if (state.isCreatingFolder) "Creating..." else "Create")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { viewModel.openNewFolderDialog(false) },
+                    enabled = !state.isCreatingFolder,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Cancel")

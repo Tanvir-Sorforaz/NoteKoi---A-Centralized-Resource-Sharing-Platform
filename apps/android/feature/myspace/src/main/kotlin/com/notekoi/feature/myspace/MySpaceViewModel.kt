@@ -70,6 +70,7 @@ data class MySpaceUiState(
     val isFolderPickerOpen: Boolean = false,
     val movingResourceId: String? = null,
     val isNewFolderDialogOpen: Boolean = false,
+    val isCreatingFolder: Boolean = false,
     val editingFolder: FolderItem? = null,
     val deletingFolderId: String? = null,
     val availableSessions: List<EntityRef> = emptyList(),
@@ -704,13 +705,17 @@ class MySpaceViewModel @Inject constructor(
     }
 
     fun createFolder(name: String, parentId: String? = null) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || _uiState.value.isCreatingFolder) return
         val targetParentId = parentId ?: _uiState.value.activeFolderId
+        _uiState.update { it.copy(isCreatingFolder = true, errorMessage = null) }
         viewModelScope.launch {
-            runCatching { api.createFolder(CreateFolderRequest(name = name.trim(), parentId = targetParentId)) }
+            runCatching { api.createFolder(CreateFolderRequest(name = trimmed, parentId = targetParentId)) }
                 .onSuccess {
                     loadAll(isRefresh = true)
                     _uiState.update {
                         it.copy(
+                            isCreatingFolder = false,
                             isNewFolderDialogOpen = false,
                             successMessage = if (targetParentId != null) "Subfolder created" else "Folder created",
                         )
@@ -718,7 +723,12 @@ class MySpaceViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val mapped = ApiErrorMapper.fromThrowable(err)
-                    _uiState.update { it.copy(errorMessage = mapped.message) }
+                    _uiState.update {
+                        it.copy(
+                            isCreatingFolder = false,
+                            errorMessage = mapped.message,
+                        )
+                    }
                 }
         }
     }
