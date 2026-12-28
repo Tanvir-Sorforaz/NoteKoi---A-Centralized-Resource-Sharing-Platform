@@ -788,6 +788,36 @@ export const completeUploadSession = async (
         });
       }
 
+      // Inherit FolderBatchGrant rows automatically when uploading into a shared folder.
+      if (input.folderId) {
+        const folderGrants = await tx.folderBatchGrant.findMany({
+          where: {
+            folderId: input.folderId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+          },
+          select: { sessionId: true },
+        });
+        if (folderGrants.length > 0) {
+          await tx.resourceBatchGrant.createMany({
+            data: folderGrants.map((g) => ({
+              resourceId: resource.id,
+              sessionId: g.sessionId,
+              collegeId: context.collegeId,
+              departmentId: context.departmentId,
+              grantedById: auth.userId,
+            })),
+            skipDuplicates: true,
+          });
+          if (context.audience === "PRIVATE") {
+            await tx.resource.update({
+              where: { id: resource.id },
+              data: { audience: "PERMITTED" },
+            });
+          }
+        }
+      }
+
       return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
     });
 
@@ -919,6 +949,36 @@ export const uploadResource = async (
         });
       }
 
+      // Inherit FolderBatchGrant rows automatically when uploading into a shared folder.
+      if (input.folderId) {
+        const folderGrants = await tx.folderBatchGrant.findMany({
+          where: {
+            folderId: input.folderId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+          },
+          select: { sessionId: true },
+        });
+        if (folderGrants.length > 0) {
+          await tx.resourceBatchGrant.createMany({
+            data: folderGrants.map((g) => ({
+              resourceId: resource.id,
+              sessionId: g.sessionId,
+              collegeId: context.collegeId,
+              departmentId: context.departmentId,
+              grantedById: auth.userId,
+            })),
+            skipDuplicates: true,
+          });
+          if (context.audience === "PRIVATE") {
+            await tx.resource.update({
+              where: { id: resource.id },
+              data: { audience: "PERMITTED" },
+            });
+          }
+        }
+      }
+
       return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
     });
 
@@ -1003,6 +1063,7 @@ export const editResourceMetadata = async (
     where: { id, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
     select: {
       id: true,
+      folderId: true,
       collegeId: true,
       departmentId: true,
       courseId: true,
@@ -1079,6 +1140,43 @@ export const editResourceMetadata = async (
       select: detailSelect,
     });
   });
+
+  // Inherit FolderBatchGrant rows when moving/linking a resource into a shared folder.
+  if (input.folderId && input.folderId !== owned.folderId) {
+    const folderGrants = await prisma.folderBatchGrant.findMany({
+      where: {
+        folderId: input.folderId,
+        collegeId: owned.collegeId,
+        departmentId: owned.departmentId,
+      },
+      select: { sessionId: true },
+    });
+    if (folderGrants.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        await tx.resourceBatchGrant.createMany({
+          data: folderGrants.map((g) => ({
+            resourceId: updated.id,
+            sessionId: g.sessionId,
+            collegeId: owned.collegeId,
+            departmentId: owned.departmentId,
+            grantedById: auth.userId,
+          })),
+          skipDuplicates: true,
+        });
+        if (updated.audience === "PRIVATE") {
+          await tx.resource.update({
+            where: { id: updated.id },
+            data: { audience: "PERMITTED" },
+          });
+        }
+      });
+      const refreshed = await prisma.resource.findUniqueOrThrow({
+        where: { id: updated.id },
+        select: detailSelect,
+      });
+      return toResourceDetail(refreshed);
+    }
+  }
 
   return toResourceDetail(updated);
 };

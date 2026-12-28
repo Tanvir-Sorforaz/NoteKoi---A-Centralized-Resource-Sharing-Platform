@@ -59,7 +59,8 @@ model Session {
   studentProfiles StudentProfile[]
   roles           UserRole[]
   resources       Resource[]
-  batchGrants     ResourceBatchGrant[]
+  batchGrants       ResourceBatchGrant[]
+  folderBatchGrants FolderBatchGrant[]
   promotionRequests PromotionRequest[]
 
   @@unique([departmentId, name], name: "unique_session_department_name")

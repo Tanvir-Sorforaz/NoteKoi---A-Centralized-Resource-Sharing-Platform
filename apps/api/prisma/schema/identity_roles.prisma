@@ -24,7 +24,8 @@ model User {
   resourcesFlagged    Resource[]             @relation("ResourceDeletionFlagger")
   resourcesDeleted    Resource[]             @relation("ResourceDeleter")
   versionsUploaded    ResourceVersion[]      @relation("VersionUploader")
-  batchGrantsGiven    ResourceBatchGrant[]   @relation("GrantGiver")
+  batchGrantsGiven       ResourceBatchGrant[]   @relation("GrantGiver")
+  folderBatchGrantsGiven FolderBatchGrant[]     @relation("FolderGrantGiver")
   auditLogs           AuditLog[]
   reportsSubmitted    Report[]               @relation("ReportReporter")
   reportsResolved     Report[]               @relation("ReportResolver")

@@ -114,11 +114,12 @@ model Folder {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
-  parent    Folder?    @relation("FolderTree", fields: [parentId], references: [id])
-  children  Folder[]   @relation("FolderTree")
-  owner     User       @relation(fields: [ownerId], references: [id])
-  course    Course?    @relation(fields: [courseId], references: [id])
-  resources Resource[]
+  parent      Folder?            @relation("FolderTree", fields: [parentId], references: [id])
+  children    Folder[]           @relation("FolderTree")
+  owner       User               @relation(fields: [ownerId], references: [id])
+  course      Course?            @relation(fields: [courseId], references: [id])
+  resources   Resource[]
+  batchGrants FolderBatchGrant[]
 
   @@index([parentId], name: "idx_folder_parent")
   @@index([ownerId], name: "idx_folder_owner")
@@ -141,6 +142,25 @@ model ResourceBatchGrant {
   @@unique([resourceId, sessionId], name: "unique_resource_batch_grant")
   @@index([sessionId], name: "idx_resource_batch_grant_session")
   @@map("resource_batch_grants")
+}
+
+model FolderBatchGrant {
+  id           String   @id @default(uuid()) @db.Uuid
+  folderId     String   @db.Uuid
+  sessionId    String   @db.Uuid
+  collegeId    String   @db.Uuid
+  departmentId String   @db.Uuid
+  grantedById  String   @db.Uuid
+  grantedAt    DateTime @default(now())
+
+  folder    Folder  @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  session   Session @relation(fields: [sessionId, departmentId], references: [id, departmentId])
+  grantedBy User    @relation("FolderGrantGiver", fields: [grantedById], references: [id])
+
+  @@unique([folderId, sessionId], name: "unique_folder_batch_grant")
+  @@index([folderId], name: "idx_folder_batch_grant_folder")
+  @@index([sessionId], name: "idx_folder_batch_grant_session")
+  @@map("folder_batch_grants")
 }
 
 model ResourceStatEvent {
