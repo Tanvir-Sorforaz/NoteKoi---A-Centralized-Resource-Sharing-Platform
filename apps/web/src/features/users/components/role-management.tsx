@@ -31,14 +31,23 @@ export const INPUT_CLASS =
 /** S2-F4 — appoint CR / Co-CR of a batch and revoke any role in scope. */
 export function RoleManagement() {
   const [filter, setFilter] = useState<"" | "CR" | "CO_CR" | "SUB_ADMIN">("");
+  const [assignmentSearch, setAssignmentSearch] = useState("");
   const roles = useRoles({ role: filter || undefined });
+  const searchTerm = assignmentSearch.trim().toLowerCase();
+  const visibleRoles = roles.data?.filter((role) => {
+    if (!searchTerm) return true;
+
+    return [role.name, role.email, roleLabel(role.role), scopeLabel(role)].some((value) =>
+      value.toLowerCase().includes(searchTerm),
+    );
+  });
 
   return (
-    <div className="grid items-start gap-5 min-[900px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+    <div className="grid items-start gap-5 min-[900px]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <AppointCrForm />
 
       <section aria-labelledby="active-roles-title" className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--border-c)] bg-[var(--panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--border-c)] bg-[var(--panel)] p-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2
@@ -52,13 +61,21 @@ export function RoleManagement() {
                   aria-live="polite"
                   className="rounded-full bg-[var(--app)] px-2.5 py-1 text-xs font-medium text-[var(--text-2)]"
                 >
-                  {roles.data.length} {roles.data.length === 1 ? "assignment" : "assignments"}
+                  {visibleRoles?.length !== roles.data.length
+                    ? `${visibleRoles?.length ?? 0} of ${roles.data.length} shown`
+                    : `${roles.data.length} ${roles.data.length === 1 ? "assignment" : "assignments"}`}
                 </span>
               ) : null}
             </div>
-            <p className="mt-1 text-sm text-[var(--text-2)]">Replace or revoke a role from its assignment.</p>
+            <p className="mt-1 text-sm text-[var(--text-2)]">Review roles by person, scope, or role type.</p>
           </div>
-          <div className="w-full sm:w-44">
+          <div className="grid w-full gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
+            <SearchInput
+              label="Search assignments"
+              value={assignmentSearch}
+              onChange={setAssignmentSearch}
+              placeholder="Search name, email or scope…"
+            />
             <Select
               aria-label="Filter roles"
               value={filter}
@@ -81,16 +98,20 @@ export function RoleManagement() {
             onRetry={() => void roles.refetch()}
           />
         ) : null}
-        {roles.data && roles.data.length === 0 ? (
+        {roles.data && visibleRoles?.length === 0 ? (
           <EmptyState
-            title="No role assignment found"
-            description="Appoint a CR above, or clear the filter to see every role in your scope."
+            title={searchTerm || filter ? "No matching assignments" : "No assignments yet"}
+            description={
+              searchTerm || filter
+                ? "Try another name, email, scope, or role filter."
+                : "Appoint a batch representative using the form above."
+            }
           />
         ) : null}
 
         <ul className="flex flex-col gap-3">
           <AnimatePresence initial={false}>
-            {roles.data?.map((role) => (
+            {visibleRoles?.map((role) => (
               <m.li
                 key={role.id}
                 initial={{ opacity: 0, y: 6 }}
@@ -359,22 +380,23 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
 
   return (
     <Card>
-      <CardContent className="flex flex-col gap-2 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
+      <CardContent className="p-4 sm:p-[18px]">
+        <div className="flex flex-col gap-3">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="font-medium">{role.name}</p>
+              <p className="font-semibold tracking-[-0.01em] text-[var(--ink)]">{role.name}</p>
               <Badge variant={role.role === "SUB_ADMIN" ? "default" : "secondary"}>{roleLabel(role.role)}</Badge>
               {role.appointmentType === "EMERGENCY" ? <Badge variant="destructive">Emergency</Badge> : null}
             </div>
-            <p className="text-sm leading-tight text-muted-foreground">{role.email}</p>
-            <p className="text-sm leading-tight text-muted-foreground">{scopeLabel(role)}</p>
-            <p className="text-xs leading-tight text-muted-foreground">
-              Since {formatDate(role.assignedAt)} · {role.expiresAt ? `Expires ${formatDate(role.expiresAt)}` : "No expiry"}
+            <p className="mt-0.5 break-words text-sm text-[var(--text-2)]">{role.email}</p>
+            <p className="mt-2 break-words text-sm leading-relaxed text-[var(--ink)]">{scopeLabel(role)}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-2)]">
+              Assigned {formatDate(role.assignedAt)} <span aria-hidden="true">·</span>{" "}
+              {role.expiresAt ? `Expires ${formatDate(role.expiresAt)}` : "No expiry"}
             </p>
           </div>
           {isRevoking || isReplacing ? null : (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-c)] pt-3">
               {canReplace ? (
                 <Button
                   size="sm"
