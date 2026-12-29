@@ -1,15 +1,18 @@
 "use client";
 
+import { AnimatePresence, m } from "motion/react";
+import { Info, UserRoundPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { SearchInput } from "@/components/search-input";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldError } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/api";
+import { motionTokens } from "@/lib/motion";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatDate, roleLabel, scopeLabel } from "../format";
 import { useAppointCr, useReplaceCr, useRevokeRole, useRoles, useStudents } from "../hooks";
@@ -23,7 +26,7 @@ const FILTERS = [
 ] as const;
 
 export const INPUT_CLASS =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-11 w-full rounded-xl border border-[var(--control)] bg-[var(--panel)] px-3.5 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--text-3)] transition-colors duration-[var(--dur-micro)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)]";
 
 /** S2-F4 — appoint CR / Co-CR of a batch and revoke any role in scope. */
 export function RoleManagement() {
@@ -31,48 +34,63 @@ export function RoleManagement() {
   const roles = useRoles({ role: filter || undefined });
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="grid items-start gap-5 min-[900px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
       <AppointCrForm />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-lg font-semibold">Active role assignments</h2>
-        <div className="w-full sm:w-48">
-          <Select
-            aria-label="Filter roles"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as typeof filter)}
-          >
-            {FILTERS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
+      <section aria-labelledby="active-roles-title" className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--border-c)] bg-[var(--panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 id="active-roles-title" className="font-display text-xl font-bold tracking-[-0.02em] text-[var(--ink)]">
+              Current assignments
+            </h2>
+            <p className="mt-1 text-sm text-[var(--text-2)]">Replace or revoke a role from its assignment.</p>
+          </div>
+          <div className="w-full sm:w-44">
+            <Select
+              aria-label="Filter roles"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as typeof filter)}
+            >
+              {FILTERS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
-      </div>
 
-      {roles.isPending ? <LoadingState label="Loading role assignments…" /> : null}
-      {roles.isError ? (
-        <ErrorState
-          title="Could not load role assignments"
-          description={roles.error instanceof Error ? roles.error.message : undefined}
-          onRetry={() => void roles.refetch()}
-        />
-      ) : null}
-      {roles.data && roles.data.length === 0 ? (
-        <EmptyState
-          title="No role assignment found"
-          description="Appoint a CR above, or clear the filter to see every role in your scope."
-        />
-      ) : null}
+        {roles.isPending ? <LoadingState label="Loading role assignments…" /> : null}
+        {roles.isError ? (
+          <ErrorState
+            title="Could not load role assignments"
+            description={roles.error instanceof Error ? roles.error.message : undefined}
+            onRetry={() => void roles.refetch()}
+          />
+        ) : null}
+        {roles.data && roles.data.length === 0 ? (
+          <EmptyState
+            title="No role assignment found"
+            description="Appoint a CR above, or clear the filter to see every role in your scope."
+          />
+        ) : null}
 
-      <ul className="flex flex-col gap-3">
-        {roles.data?.map((role) => (
-          <li key={role.id}>
-            <RoleRow role={role} />
-          </li>
-        ))}
-      </ul>
+        <ul className="flex flex-col gap-3">
+          <AnimatePresence initial={false}>
+            {roles.data?.map((role) => (
+              <m.li
+                key={role.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={motionTokens.spring.indicator}
+              >
+                <RoleRow role={role} />
+              </m.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      </section>
     </div>
   );
 }
@@ -126,46 +144,63 @@ function AppointCrForm() {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Appoint a CR or Co-CR</CardTitle>
+    <Card className="overflow-hidden">
+      <CardHeader className="flex-row items-start justify-between gap-3 border-b border-[var(--border-c)] bg-[var(--app)]/50 px-5 py-4 sm:px-6">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--primary-tint)] text-[var(--primary-c)]">
+            <UserRoundPlus className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <CardTitle className="text-lg">Appoint a representative</CardTitle>
+            <CardDescription className="mt-1 text-sm">
+              Choose a verified student; their batch sets the role scope.
+            </CardDescription>
+          </div>
+        </div>
+        <Badge variant="outline" className="hidden shrink-0 sm:inline-flex">
+          CR / Co-CR
+        </Badge>
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-5 sm:p-6">
         <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
-          <div className="flex flex-col gap-2">
+          <fieldset className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--border-c)] bg-[var(--app)]/40 p-4">
+            <legend className="px-1 text-sm font-semibold text-[var(--ink)]">Student</legend>
             <SearchInput
-              label="Find a student"
+              label="Search students"
               value={search}
               onChange={setSearch}
               placeholder="Search by name or registration number…"
             />
-            {students.isPending ? <p className="text-sm text-muted-foreground">Searching…</p> : null}
+            {students.isPending ? <p className="text-sm text-[var(--text-3)]">Searching students…</p> : null}
             {students.isError ? (
-              <p className="text-sm text-destructive">
+              <p className="text-sm text-[var(--danger-c)]" role="alert">
                 {students.error instanceof Error ? students.error.message : "Could not load students."}
               </p>
             ) : null}
-            <Select
-              aria-label="Student to appoint"
-              value={selected?.userId ?? ""}
-              onChange={(event) => {
-                const next = students.data?.find((student) => student.userId === event.target.value) ?? null;
-                setSelected(next);
-              }}
-              disabled={!students.data || students.data.length === 0}
-            >
-              <option value="">
-                {students.data && students.data.length === 0 ? "No student found" : "Select a student"}
-              </option>
-              {students.data?.map((student) => (
-                <option key={student.userId} value={student.userId}>
-                  {student.name} · {student.regNo} · {student.department.name} · {student.session.name}
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--ink)]">
+              Student to appoint
+              <Select
+                aria-label="Student to appoint"
+                value={selected?.userId ?? ""}
+                onChange={(event) => {
+                  const next = students.data?.find((student) => student.userId === event.target.value) ?? null;
+                  setSelected(next);
+                }}
+                disabled={!students.data || students.data.length === 0}
+              >
+                <option value="">
+                  {students.data && students.data.length === 0 ? "No student found" : "Select a student"}
                 </option>
-              ))}
-            </Select>
-          </div>
+                {students.data?.map((student) => (
+                  <option key={student.userId} value={student.userId}>
+                    {student.name} · {student.regNo} · {student.department.name} · {student.session.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </fieldset>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm font-medium">
               Role
               <Select value={role} onChange={(event) => setRole(event.target.value === "CO_CR" ? "CO_CR" : "CR")}>
@@ -182,41 +217,44 @@ function AppointCrForm() {
                 className={INPUT_CLASS}
               />
             </label>
-            <label className="flex flex-col gap-1 text-sm font-medium">
+            <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
               Reason (optional)
               <input
                 type="text"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder="Why is this appointment made?"
+                placeholder="Add context for the audit trail"
                 className={INPUT_CLASS}
                 maxLength={300}
               />
             </label>
           </div>
 
-          <p className="text-sm text-muted-foreground">
-            {selected
-              ? `Scope: ${selected.college.name} → ${selected.department.name} → ${selected.session.name}`
-              : "The appointment takes the college, department and session of the selected student (A.2)."}
+          <p aria-live="polite" className="flex items-start gap-2 rounded-xl bg-[var(--app)]/55 px-3.5 py-3 text-sm text-[var(--text-2)]">
+            <Info className="mt-0.5 size-4 shrink-0 text-[var(--text-3)]" aria-hidden="true" />
+            <span>
+              {selected
+                ? `Scope: ${selected.college.name} → ${selected.department.name} → ${selected.session.name}`
+                : "The selected student's college, department, and session set the assignment scope."}
+            </span>
           </p>
 
           {error ? <FieldError>{error}</FieldError> : null}
 
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={appointCr.isPending}>
-              {appointCr.isPending ? "Appointing…" : `Appoint ${role === "CO_CR" ? "Co-CR" : "CR"}`}
-            </Button>
-            <Button type="button" variant="ghost" onClick={reset} disabled={appointCr.isPending}>
-              Clear
-            </Button>
-          </div>
-
-          <p className="text-xs text-muted-foreground">
-            A batch holds one CR and one Co-CR. Appointing over an active holder is refused with{" "}
-            <span className="font-mono">ROLE_SLOT_TAKEN</span> — use Replace on the active assignment to hand the
-            role over in one audited step.
-          </p>
+          <footer className="flex flex-col gap-3 border-t border-[var(--border-c)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-start gap-2 text-xs leading-relaxed text-[var(--text-3)]">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              One CR and one Co-CR per batch. Use Replace for an audited handover.
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <Button type="button" variant="ghost" onClick={reset} disabled={appointCr.isPending}>
+                Clear
+              </Button>
+              <Button type="submit" disabled={appointCr.isPending}>
+                {appointCr.isPending ? "Appointing…" : `Appoint ${role === "CO_CR" ? "Co-CR" : "CR"}`}
+              </Button>
+            </div>
+          </footer>
         </form>
       </CardContent>
     </Card>
