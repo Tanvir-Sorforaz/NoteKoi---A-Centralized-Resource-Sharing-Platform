@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { FormField } from "@/components/form-field";
+import { PasswordInput } from "@/components/password-input";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,7 +86,7 @@ export function TeacherRegisterForm() {
         error={errors.password?.message}
         hint="At least 8 characters, with a letter and a number."
       >
-        <Input id="teacher-password" type="password" autoComplete="new-password" {...register("password")} />
+        <PasswordInput id="teacher-password" autoComplete="new-password" {...register("password")} />
       </FormField>
 
       {collegesQuery.isPending ? <LoadingState label="Loading colleges…" /> : null}
