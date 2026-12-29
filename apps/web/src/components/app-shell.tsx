@@ -309,6 +309,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       { href: "/admin/sessions", label: "Sessions", icon: CalendarRange, active: pathname === "/admin/sessions" },
       { href: "/admin/courses", label: "Courses", icon: BookOpen, active: pathname.startsWith("/admin/courses") },
       { href: "/admin/sub-admins", label: "Sub Admins", icon: UserCog, active: pathname.startsWith("/admin/sub-admins") },
+      { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
+      { href: "/admin/roles", label: "Roles", icon: KeyRound, active: pathname === "/admin/roles" },
       { href: "/admin/audit-log", label: "Audit log", icon: History, active: pathname.startsWith("/admin/audit-log") },
       { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
     ];
@@ -326,7 +328,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       { href: "/reports", label: "Reports", icon: Flag, active: pathname === "/reports" },
       { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
       { href: "/admin/roles", label: "Roles", icon: KeyRound, active: pathname === "/admin/roles" },
-      { href: "/admin/moderation", label: "Moderation", icon: ShieldAlert, active: pathname === "/admin/moderation" },
       { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
     ];
   } else if (user.type === "TEACHER") {

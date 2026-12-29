@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
+import { useHasRole } from "@/components/require-role";
 import { QueueClearIllustration } from "@/components/illustrations/blue-shelf-illustrations";
 import { StatePanel } from "@/components/state-panel";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +57,7 @@ function StatusChips({ item }: { item: ModerationQueueItem }) {
 }
 
 export function ModerationQueue() {
+  const isPlatformAdmin = useHasRole(["PLATFORM_ADMIN"]);
   const [state, setState] = useState<ModerationQueueState | "ALL">("ALL");
   const [page, setPage] = useState(1);
   const queue = useModerationQueue(state, page);
@@ -94,11 +96,17 @@ export function ModerationQueue() {
       {isForbidden ? (
         <StatePanel
           variant="restricted"
-          title="No moderation scope"
-          description="Your account has no active CR, Co-CR, or Sub Admin role for a batch or college."
+          title="Moderation is limited to class representatives"
+          description={
+            isPlatformAdmin
+              ? "The upload moderation queue is scoped to active CR and Co-CR batch assignments. Review escalated reports and deletion requests in Governance instead."
+              : "Your account has no active CR or Co-CR role for a batch. Ask a Sub Admin if you believe this is a mistake."
+          }
           action={
             <Button asChild variant="secondary">
-              <Link href="/dashboard">Back to dashboard</Link>
+              <Link href={isPlatformAdmin ? "/admin/governance" : "/dashboard"}>
+                {isPlatformAdmin ? "Open governance" : "Back to dashboard"}
+              </Link>
             </Button>
           }
         />
