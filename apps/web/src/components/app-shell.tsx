@@ -1,40 +1,65 @@
 "use client";
 
+import { AnimatePresence, m } from "motion/react";
 import { useTheme } from "next-themes";
 import {
-  Bell,
-  Building2,
+  BadgeCheck,
   BookOpen,
-  ClipboardCheck,
+  Building2,
+  CalendarRange,
   ChevronDown,
-  CircleHelp,
+  Flag,
+  FolderOpen,
+  Globe2,
+  GraduationCap,
+  History,
   Home,
+  Inbox,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Menu,
   Moon,
+  Scale,
   Search,
-  Globe2,
-  Settings,
+  Send,
+  ShieldAlert,
   Sun,
   Upload,
-  UserRound,
+  UserCheck,
+  UserCog,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useLogout, useMe } from "@/features/auth/hooks/use-auth";
-import { useMarkAllNotificationsRead, useNotifications, useUnreadNotificationCount } from "@/features/notifications/hooks";
-import { cn } from "@/lib/utils";
+import { NoteKoiLogo, NoteKoiWordmark } from "@/components/notekoi-logo";
 import { useFixedSemesters } from "@/features/academic/hooks";
+import { useLogout, useMe } from "@/features/auth/hooks/use-auth";
+import { NotificationPopover } from "@/features/notifications/components/notification-popover";
+import { motionTokens } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 
 const AUTH_ROUTES = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password"];
 
+interface NavItem {
+  href: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  active: boolean;
+}
+
 function initials(name: string) {
   return name.trim().charAt(0).toUpperCase() || "U";
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -43,52 +68,324 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const me = useMe();
   const semesters = useFixedSemesters(Boolean(me.data));
-  const unread = useUnreadNotificationCount(Boolean(me.data));
-  const notifications = useNotifications(1, false, Boolean(me.data));
-  const markAll = useMarkAllNotificationsRead();
   const logout = useLogout();
   const { resolvedTheme, setTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
   const [search, setSearch] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setThemeReady(true), []);
 
   useEffect(() => {
-    if (!drawerOpen && !notificationsOpen && !profileOpen) return;
+    setDrawerOpen(false);
+    setProfileOpen(false);
+    setDropdownOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setDrawerOpen(false);
-        setNotificationsOpen(false);
         setProfileOpen(false);
+        setDropdownOpen(false);
+        return;
+      }
+      if (
+        event.key === "/" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isEditableTarget(event.target)
+      ) {
+        if (searchInputRef.current) {
+          event.preventDefault();
+          searchInputRef.current.focus();
+        }
       }
     };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (!profileRef.current?.contains(event.target)) setProfileOpen(false);
+      if (!dropdownRef.current?.contains(event.target)) setDropdownOpen(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, notificationsOpen, profileOpen]);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, []);
 
   const isAuthPage = AUTH_ROUTES.some((route) => pathname === route);
-  if (isAuthPage) return <>{children}</>;
+  if (isAuthPage) {
+    return (
+      <main className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[var(--app)] px-4 py-8 sm:px-6 sm:py-12">
+        <div className="mb-6 flex items-center justify-center">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--app)]"
+            aria-label="NoteKoi home"
+          >
+            <NoteKoiLogo className="size-7 shrink-0" />
+            <NoteKoiWordmark />
+          </Link>
+        </div>
+        {pathname === "/login" || pathname === "/register" ? (
+          <m.div
+            key={pathname}
+            className="w-full"
+            initial={{ opacity: 0, y: 8, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={motionTokens.spring.indicator}
+          >
+            {children}
+          </m.div>
+        ) : (
+          children
+        )}
+      </main>
+    );
+  }
 
   const user = me.data;
-  const profile = user?.profile;
-  const isPlatformAdmin = user?.roles.some((role) => role.role === "PLATFORM_ADMIN") ?? false;
-  const isSubAdmin = user?.roles.some((role) => role.role === "SUB_ADMIN") ?? false;
-  const department = profile?.kind === "student" ? profile.department.name : profile?.kind === "teacher" ? profile.departments.map((item) => item.name).join(", ") : "";
+
+  /* Guest top-bar layout — single row, never wraps */
+  if (!user) {
+    return (
+      <div className="bs-guest-shell">
+        <header className="bs-header">
+          <div className="bs-header-inner">
+            <div className="flex h-[64px] flex-nowrap items-center gap-3">
+              <Link
+                href="/"
+                className="inline-flex shrink-0 items-center gap-2 rounded-full px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)]"
+                aria-label="NoteKoi home"
+              >
+                <NoteKoiLogo className="size-7 shrink-0" />
+                <NoteKoiWordmark />
+              </Link>
+              <span className="flex-1" />
+              <nav className="hidden items-center gap-1 min-[1100px]:flex" aria-label="Public navigation">
+                <Link
+                  href="/search"
+                  className={cn(
+                    "bs-pill-link",
+                    (pathname === "/search" || pathname.startsWith("/courses")) && "active",
+                  )}
+                >
+                  Browse public resources
+                </Link>
+                <Link
+                  href="/help"
+                  className={cn("bs-pill-link", pathname === "/help" && "active")}
+                >
+                  Help
+                </Link>
+              </nav>
+              <button
+                type="button"
+                className="bs-icon-btn"
+                aria-label={themeReady && resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+              >
+                {themeReady && resolvedTheme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              </button>
+              <Link href="/login" className="bs-btn bs-btn-secondary hidden sm:inline-flex">
+                Sign in
+              </Link>
+              <Link href="/register" className="bs-btn bs-btn-primary hidden sm:inline-flex">
+                Create an account
+              </Link>
+              <button
+                type="button"
+                className="bs-icon-btn min-[1100px]:hidden"
+                aria-label="Open menu"
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen(true)}
+              >
+                <Menu className="size-5" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <AnimatePresence>
+          {drawerOpen ? (
+            <div className="fixed inset-0 z-50 min-[1100px]:hidden" role="dialog" aria-modal="true" aria-label="Guest navigation">
+              <m.button
+                type="button"
+                aria-label="Close menu"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: motionTokens.duration.small, ease: motionTokens.ease.out }}
+                className="fixed inset-0 bg-[var(--backdrop)]"
+                onClick={() => setDrawerOpen(false)}
+              />
+              <m.div
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 24 }}
+                transition={{ duration: 0.28, ease: motionTokens.ease.out }}
+                className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-2 rounded-t-[20px] border-t border-[var(--border-c)] bg-[var(--panel)] p-5 shadow-[var(--shadow-elevated)]"
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-2">
+                    <NoteKoiLogo className="size-7 shrink-0" />
+                    <NoteKoiWordmark />
+                  </span>
+                  <button
+                    type="button"
+                    className="bs-icon-btn"
+                    aria-label="Close menu"
+                    onClick={() => setDrawerOpen(false)}
+                  >
+                    <X className="size-5" />
+                  </button>
+                </div>
+                <Link href="/search" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                  Browse public resources
+                </Link>
+                <Link href="/help" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                  Help
+                </Link>
+                <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[var(--border-c)] pt-3">
+                  <Link href="/login" className="bs-btn bs-btn-secondary w-full" onClick={() => setDrawerOpen(false)}>
+                    Sign in
+                  </Link>
+                  <Link href="/register" className="bs-btn bs-btn-primary w-full" onClick={() => setDrawerOpen(false)}>
+                    Create an account
+                  </Link>
+                </div>
+              </m.div>
+            </div>
+          ) : null}
+        </AnimatePresence>
+
+        <main className="flex-1 min-w-0">
+          <div className="bs-wrap">{children}</div>
+        </main>
+      </div>
+    );
+  }
+
+  const profile = user.profile;
+  const isPlatformAdmin = user.roles.some((role) => role.role === "PLATFORM_ADMIN");
+  const isSubAdmin = user.roles.some((role) => role.role === "SUB_ADMIN");
+  const isCr = user.roles.some((role) => role.role === "CR" || role.role === "CO_CR");
+  const department =
+    profile?.kind === "student"
+      ? profile.department.name
+      : profile?.kind === "teacher"
+        ? profile.departments.map((item) => item.name).join(", ")
+        : "";
   const session = profile?.kind === "student" ? profile.session.name : "";
   const sessionLabel = session.startsWith(`${department}, `)
     ? session.slice(department.length + 2)
     : session.startsWith(`${department} `)
       ? session.slice(department.length + 1)
       : session;
-  const isCr = user?.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ?? false;
-  const profileCaption = isPlatformAdmin ? "Platform Admin" : [department, sessionLabel].filter(Boolean).join(", ");
-  const mobileTitle = pathname === "/profile" ? "Profile" : pathname === "/help" ? "Help" : pathname === "/search" ? "Search" : isPlatformAdmin
-    ? pathname === "/dashboard" ? "Dashboard" : pathname.startsWith("/admin/colleges") ? "Colleges" : pathname.startsWith("/admin/sessions") ? "Sessions" : pathname.startsWith("/admin/departments") ? "Departments" : pathname.startsWith("/admin/courses") ? "Courses" : pathname.startsWith("/admin/sub-admins") ? "Sub Admins" : pathname.startsWith("/admin/audit-log") ? "Audit log" : pathname.startsWith("/admin/governance") ? "Governance" : "Dashboard"
-    : isSubAdmin ? pathname === "/dashboard" ? "Dashboard" : pathname === "/teachers" ? "Teachers" : pathname === "/cr-co-cr" ? "CR and Co-CR" : pathname === "/reports" ? "Reports" : pathname === "/platform-files" ? "Platform files" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : "NoteKoi"
-    : pathname === "/dashboard" ? "Dashboard" : pathname === "/my-files" ? "My files" : pathname === "/published" ? "Published" : pathname === "/platform-files" ? "Platform files" : pathname === "/students" ? "Students" : pathname === "/review-queue" ? "Review queue" : pathname.startsWith("/courses") || pathname.startsWith("/semesters") ? "Semesters" : "NoteKoi";
+  const roleShort = isPlatformAdmin
+    ? "Platform Admin"
+    : isSubAdmin
+      ? "Sub Admin"
+      : isCr
+        ? "CR"
+        : user.type === "TEACHER"
+          ? "Teacher"
+          : "Student";
+  const profileCaption = isPlatformAdmin
+    ? "Platform Admin"
+    : [roleShort, [department, sessionLabel].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+
+  const firstSemesterHref = semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters";
+
+  /* Single-row navigation — NO Search link, Moderate/Manage grouped in a dropdown */
+  let primaryNav: NavItem[] = [];
+  let dropdownNav: NavItem[] = [];
+  let dropdownLabel = "";
+
+  if (isPlatformAdmin) {
+    primaryNav = [
+      { href: "/dashboard", label: "Dashboard", icon: Home, active: pathname === "/dashboard" },
+    ];
+    dropdownLabel = "Manage";
+    dropdownNav = [
+      { href: "/admin/colleges", label: "Colleges", icon: Building2, active: pathname.startsWith("/admin/colleges") },
+      { href: "/admin/departments", label: "Departments", icon: LayoutGrid, active: pathname.startsWith("/admin/departments") },
+      { href: "/admin/sessions", label: "Sessions", icon: CalendarRange, active: pathname === "/admin/sessions" },
+      { href: "/admin/courses", label: "Courses", icon: BookOpen, active: pathname.startsWith("/admin/courses") },
+      { href: "/admin/sub-admins", label: "Sub Admins", icon: UserCog, active: pathname.startsWith("/admin/sub-admins") },
+      { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
+      { href: "/admin/roles", label: "Roles", icon: KeyRound, active: pathname === "/admin/roles" },
+      { href: "/admin/audit-log", label: "Audit log", icon: History, active: pathname.startsWith("/admin/audit-log") },
+      { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
+    ];
+  } else if (isSubAdmin) {
+    primaryNav = [
+      { href: "/dashboard", label: "Dashboard", icon: Home, active: pathname === "/dashboard" },
+      { href: "/my-files", label: "My files", icon: FolderOpen, active: pathname === "/my-files" },
+      { href: "/published", label: "Published", icon: Send, active: pathname === "/published" },
+      { href: "/platform-files", label: "Platform files", icon: Globe2, active: pathname === "/platform-files" },
+    ];
+    dropdownLabel = "Manage";
+    dropdownNav = [
+      { href: "/teachers", label: "Teachers", icon: GraduationCap, active: pathname === "/teachers" },
+      { href: "/cr-co-cr", label: "CR and Co-CR", icon: UserCheck, active: pathname === "/cr-co-cr" },
+      { href: "/reports", label: "Reports", icon: Flag, active: pathname === "/reports" },
+      { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
+      { href: "/admin/roles", label: "Roles", icon: KeyRound, active: pathname === "/admin/roles" },
+      { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
+    ];
+  } else if (user.type === "TEACHER") {
+    primaryNav = [
+      { href: "/dashboard", label: "Dashboard", icon: Home, active: pathname === "/dashboard" },
+      { href: firstSemesterHref, label: "Semesters", icon: LayoutGrid, active: pathname.startsWith("/semesters") || pathname.startsWith("/courses") },
+      { href: "/my-files", label: "My files", icon: FolderOpen, active: pathname === "/my-files" },
+      { href: "/published", label: "Published", icon: Send, active: pathname === "/published" },
+    ];
+    if (isCr) {
+      dropdownLabel = "Moderate";
+      dropdownNav = [
+        { href: "/review-queue", label: "Review queue", icon: Inbox, active: pathname === "/review-queue" },
+        { href: "/admin/moderation", label: "Moderation", icon: ShieldAlert, active: pathname === "/admin/moderation" },
+        { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
+        { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
+      ];
+    }
+  } else {
+    primaryNav = [
+      { href: "/dashboard", label: "Dashboard", icon: Home, active: pathname === "/dashboard" },
+      { href: firstSemesterHref, label: "Semesters", icon: LayoutGrid, active: pathname.startsWith("/semesters") || pathname.startsWith("/courses") },
+      { href: "/colleges", label: "Other departments", icon: Globe2, active: pathname.startsWith("/colleges") },
+      { href: "/my-uploads", label: "My uploads", icon: Upload, active: pathname === "/my-uploads" },
+    ];
+    if (isCr) {
+      dropdownLabel = "Moderate";
+      dropdownNav = [
+        { href: "/review-queue", label: "Review queue", icon: Inbox, active: pathname === "/review-queue" },
+        { href: "/admin/moderation", label: "Moderation", icon: ShieldAlert, active: pathname === "/admin/moderation" },
+        { href: "/admin/verifications", label: "Verifications", icon: BadgeCheck, active: pathname === "/admin/verifications" },
+        { href: "/students", label: "Students", icon: Users, active: pathname === "/students" },
+        { href: "/admin/governance", label: "Governance", icon: Scale, active: pathname === "/admin/governance" },
+      ];
+    } else if (user.type === "STUDENT") {
+      primaryNav.push({
+        href: "/students",
+        label: "Students",
+        icon: Users,
+        active: pathname === "/students",
+      });
+    }
+  }
+
+  const dropdownActive = dropdownNav.some((item) => item.active);
+
   const onLogout = async () => {
     try {
       await logout.mutateAsync();
@@ -100,187 +397,321 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const sidebar = (
-    <div className="flex h-full flex-col px-3 py-4">
-      <Link href={user ? "/dashboard" : "/"} className="flex h-[44px] items-center gap-2 px-3 pb-4" aria-label="NoteKoi home">
-        <span className="grid size-7 place-items-center rounded-lg bg-primary text-[14px] font-bold text-primary-foreground">N</span>
-        <span className="text-[18px] font-bold leading-none">NoteKoi</span>
-      </Link>
-
-      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Main navigation" onClick={() => setDrawerOpen(false)}>
-        {!user ? <>
-          <Link href="/" className={cn("shell-nav-item", pathname === "/" && "active")}><Home /><span>Home</span></Link>
-          <Link href="/search" className={cn("shell-nav-item", pathname === "/search" && "active")}><Search /><span>Search resources</span></Link>
-          <Link href="/login" className="shell-nav-item"><UserRound /><span>Sign in</span></Link>
-        </> : isPlatformAdmin ? <>
-          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /><span>Dashboard</span></Link>
-          <Link href="/admin/colleges" className={cn("shell-nav-item", pathname.startsWith("/admin/colleges") && "active")}><Building2 /><span>Colleges</span></Link>
-          <Link href="/admin/departments" className={cn("shell-nav-item", pathname.startsWith("/admin/departments") && "active")}><LayoutGrid /><span>Departments</span></Link>
-          <Link href="/admin/sessions" className={cn("shell-nav-item", pathname === "/admin/sessions" && "active")}><LayoutGrid /><span>Sessions</span></Link>
-          <Link href="/admin/courses" className={cn("shell-nav-item", pathname.startsWith("/admin/courses") && "active")}><BookOpen /><span>Courses</span></Link>
-          <Link href="/admin/sub-admins" className={cn("shell-nav-item", pathname.startsWith("/admin/sub-admins") && "active")}><UserRound /><span>Sub Admins</span></Link>
-          <Link href="/admin/audit-log" className={cn("shell-nav-item", pathname.startsWith("/admin/audit-log") && "active")}><ClipboardCheck /><span>Audit log</span></Link>
-          <Link href="/admin/governance" className={cn("shell-nav-item", pathname === "/admin/governance" && "active")}><ClipboardCheck /><span>Governance</span></Link>
-        </> : isSubAdmin ? <>
-          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /><span>Dashboard</span></Link>
-          <Link href="/teachers" className={cn("shell-nav-item", pathname === "/teachers" && "active")}><UserRound /><span>Teachers</span></Link>
-          <Link href="/cr-co-cr" className={cn("shell-nav-item", pathname === "/cr-co-cr" && "active")}><ClipboardCheck /><span>CR and Co-CR</span></Link>
-          <Link href="/reports" className={cn("shell-nav-item", pathname === "/reports" && "active")}><ClipboardCheck /><span>Reports</span></Link>
-          <Link href="/admin/verifications" className={cn("shell-nav-item", pathname === "/admin/verifications" && "active")}><ClipboardCheck /><span>Verifications</span></Link>
-          <Link href="/admin/roles" className={cn("shell-nav-item", pathname === "/admin/roles" && "active")}><UserRound /><span>Roles</span></Link>
-          <Link href="/admin/moderation" className={cn("shell-nav-item", pathname === "/admin/moderation" && "active")}><ClipboardCheck /><span>Moderation</span></Link>
-          <Link href="/admin/governance" className={cn("shell-nav-item", pathname === "/admin/governance" && "active")}><ClipboardCheck /><span>Governance</span></Link>
-          <Link href="/platform-files" className={cn("shell-nav-item", pathname === "/platform-files" && "active")}><Globe2 /><span>Platform files</span></Link>
-          <div className="shell-nav-group">Teaching</div>
-          <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
-          <Link href="/published" className={cn("shell-nav-item", pathname === "/published" && "active")}><BookOpen /> <span>Published</span></Link>
-        </> : user?.type === "TEACHER" ? <>
-          <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}><Home /> <span>Dashboard</span></Link>
-          <Link href="/my-files" className={cn("shell-nav-item", pathname === "/my-files" && "active")}><Upload /> <span>My files</span></Link>
-          <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={cn("shell-nav-item", pathname.startsWith("/semesters") && "active")}><LayoutGrid /> <span>Semesters</span><ChevronDown className="ml-auto" /></Link>
-          {semesters.data?.map((semester) => <Link key={semester.id} href={`/semesters/${semester.id}`} className={cn("semester-link", pathname === `/semesters/${semester.id}` && "active")}>{semester.name}</Link>)}
-          <Link href="/published" className={cn("shell-nav-item", pathname === "/published" && "active")}><BookOpen /> <span>Published</span></Link>
-          <Link href="/platform-files" className={cn("shell-nav-item", pathname === "/platform-files" && "active")}><Globe2 /> <span>Platform files</span></Link>
-        </> : <>
-        <Link href="/dashboard" className={cn("shell-nav-item", pathname === "/dashboard" && "active")}>
-          <Home /> <span>Dashboard</span>
-        </Link>
-        <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={cn("shell-nav-item", pathname.startsWith("/semesters") && "active")}>
-          <LayoutGrid /> <span>Semesters</span><ChevronDown className="ml-auto" />
-        </Link>
-        {semesters.data?.map((semester) => <Link key={semester.id} href={`/semesters/${semester.id}`} className={cn("semester-link", pathname === `/semesters/${semester.id}` && "active")}>{semester.name}</Link>)}
-        <Link href="/colleges" className={cn("shell-nav-item", pathname.startsWith("/colleges") && "active")}>
-          <Building2 /> <span>Other departments and colleges</span>
-        </Link>
-        <Link href="/my-uploads" className={cn("shell-nav-item", pathname === "/my-uploads" && "active")}>
-          <Upload /> <span>My uploads</span>
-        </Link>
-        {user?.type === "STUDENT" ? <Link href="/students" className={cn("shell-nav-item", pathname === "/students" && "active")}>
-          <UserRound /> <span>Students</span>
-        </Link> : null}
-        {isCr ? <Link href="/review-queue" className={cn("shell-nav-item", pathname === "/review-queue" && "active")}>
-          <ClipboardCheck /> <span>Review queue</span>
-        </Link> : null}
-        {isCr ? <>
-          <Link href="/admin/verifications" className={cn("shell-nav-item", pathname === "/admin/verifications" && "active")}><ClipboardCheck /><span>Verifications</span></Link>
-          <Link href="/admin/moderation" className={cn("shell-nav-item", pathname === "/admin/moderation" && "active")}><ClipboardCheck /><span>Moderation</span></Link>
-          <Link href="/admin/governance" className={cn("shell-nav-item", pathname === "/admin/governance" && "active")}><ClipboardCheck /><span>Governance</span></Link>
-        </> : null}
-        </>}
-      </nav>
-
-      {user ? (
-        <div className="relative border-t border-border pt-3">
-          {profileOpen ? (
-            <div className="profile-popup">
-              <Link href="/profile" onClick={() => { setProfileOpen(false); setDrawerOpen(false); }}>Profile and settings</Link>
-              <Link href="/help" onClick={() => { setProfileOpen(false); setDrawerOpen(false); }}>Help</Link>
-              <div className="my-1 border-t border-border" />
-              <button type="button" className="text-destructive" onClick={() => void onLogout()}>Log out</button>
-            </div>
-          ) : null}
-          <button type="button" className="profile-row" aria-expanded={profileOpen} onClick={() => setProfileOpen((value) => !value)}>
-            <span className="profile-avatar">{initials(user.name)}</span>
-            <span className="min-w-0 flex-1 text-left">
-              <span className="block truncate text-[13px] font-bold">{user.name}</span>
-              <span className="block truncate text-[12px] text-muted-foreground">{profileCaption}</span>
-            </span>
-            <ChevronDown className="size-4 shrink-0" />
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-
   return (
-    <div className="app-shell">
-      <aside className="app-sidebar">{sidebar}</aside>
+    <div className="min-h-screen flex flex-col bg-[var(--app)] text-[var(--ink)]">
+      {/* Single-row sticky Blue Shelf top header — never wraps; collapses below 1100px */}
+      <header className="bs-header">
+        <div className="bs-header-inner">
+          <div className="flex h-[64px] flex-nowrap items-center gap-2.5">
+            <button
+              type="button"
+              className="bs-icon-btn min-[1100px]:hidden"
+              aria-label="Open navigation menu"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu className="size-5" aria-hidden="true" />
+            </button>
 
-      {drawerOpen ? (
-        <div className="mobile-drawer" role="dialog" aria-modal="true">
-          <button type="button" aria-label="Close menu" className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-          <aside className="drawer-panel">
-            {sidebar}
-            <button type="button" className="drawer-close" aria-label="Close menu" onClick={() => setDrawerOpen(false)}><X /></button>
-          </aside>
-        </div>
-      ) : null}
+            <Link
+              href="/dashboard"
+              className="mr-1 inline-flex shrink-0 items-center gap-2 rounded-full px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)]"
+              aria-label="NoteKoi dashboard"
+            >
+              <NoteKoiLogo className="size-7 shrink-0" />
+              <NoteKoiWordmark />
+            </Link>
 
-      <header className="app-topbar">
-        <button type="button" className="mobile-menu-button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu /></button>
-        <form className="relative min-w-0 flex-1" role="search" onSubmit={(event) => {
-          event.preventDefault();
-          const query = search.trim();
-          if (query) router.push(`/search?q=${encodeURIComponent(query)}`);
-        }}>
-          <Search className="global-search-icon" />
-          <input className="global-search" aria-label="Search resources" placeholder="Search resources" value={search} onChange={(event) => setSearch(event.target.value)} />
-        </form>
-        <span className="topbar-spacer" />
-        <button type="button" className="topbar-icon-button" aria-label="Toggle dark mode" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
-          {themeReady && resolvedTheme === "dark" ? <Sun /> : <Moon />}
-        </button>
-        <div className="relative">
-          <button type="button" className="topbar-icon-button" aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}>
-            <Bell />
-            {(unread.data ?? 0) > 0 ? <span className="notification-dot" /> : null}
-          </button>
-          {notificationsOpen ? (
-            <div className="bell-panel">
-              <div className="bell-header"><strong>Notifications</strong><button type="button" onClick={() => markAll.mutate()} disabled={!unread.data}>Mark all as read</button></div>
-              <div className="notification-strip">UNREAD</div>
-              {(notifications.data?.items.filter((item) => !item.readAt) ?? []).map((item) => (
-                <Link href={item.payload.resourceId ? `/resources/${item.payload.resourceId}` : "/notifications"} key={item.id} className="notification-item unread" onClick={() => setNotificationsOpen(false)}>
-                  <strong>{item.type.includes("APPROVED") ? "Approved" : item.type.includes("REJECTED") ? "Rejected" : "Shared"}</strong>
-                  <span>{item.payload.resourceTitle ?? item.payload.reason ?? "Resource update"}</span>
-                  <small>{new Date(item.createdAt).toLocaleString()}</small>
+            {/* Primary single-row nav links + Moderate/Manage dropdown (>= 1100px) */}
+            <nav className="hidden flex-nowrap items-center gap-1 min-[1100px]:flex" aria-label="Main navigation">
+              {primaryNav.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={item.active ? "page" : undefined}
+                  className={cn(
+                    "bs-pill-link",
+                    item.active && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
+                >
+                  {item.label}
                 </Link>
               ))}
-              <div className="notification-strip">READ</div>
-              {(notifications.data?.items.filter((item) => item.readAt) ?? []).map((item) => (
-                <Link href={item.payload.resourceId ? `/resources/${item.payload.resourceId}` : "/notifications"} key={item.id} className="notification-item" onClick={() => setNotificationsOpen(false)}>
-                  <strong>{item.type.includes("APPROVED") ? "Approved" : item.type.includes("REJECTED") ? "Rejected" : "Shared"}</strong>
-                  <span>{item.payload.resourceTitle ?? item.payload.reason ?? "Resource update"}</span>
-                  <small>{new Date(item.createdAt).toLocaleString()}</small>
-                </Link>
-              ))}
-              <Link href="/notifications" className="notification-item" onClick={() => setNotificationsOpen(false)}>View all notifications</Link>
+
+              {dropdownNav.length > 0 ? (
+                <div ref={dropdownRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={dropdownOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setDropdownOpen((v) => !v)}
+                    className={cn(
+                      "bs-pill-link",
+                      dropdownActive && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                    )}
+                  >
+                    <span>{dropdownLabel}</span>
+                    <ChevronDown className={cn("size-3.5 transition-transform", dropdownOpen && "rotate-180")} aria-hidden="true" />
+                  </button>
+
+                  <AnimatePresence>
+                    {dropdownOpen ? (
+                      <m.div
+                        role="menu"
+                        initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                        transition={{ duration: motionTokens.duration.small, ease: motionTokens.ease.out }}
+                        className="absolute left-0 top-[calc(100%+8px)] z-60 w-56 rounded-[20px] border border-[var(--border-c)] bg-[var(--panel)] p-1.5 shadow-[var(--shadow-elevated)]"
+                      >
+                        {dropdownNav.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              role="menuitem"
+                              aria-current={item.active ? "page" : undefined}
+                              onClick={() => setDropdownOpen(false)}
+                              className={cn(
+                                "bs-menu-item",
+                                item.active && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)] hover:bg-[var(--active-nav-bg)]",
+                              )}
+                            >
+                              <Icon className="size-4 shrink-0" aria-hidden="true" />
+                              <span>{item.label}</span>
+                            </Link>
+                          );
+                        })}
+                      </m.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              ) : null}
+            </nav>
+
+            <span className="flex-1 min-w-0" />
+
+            {/* Search field (desktop/tablet >= 640px) */}
+            <form
+              className="relative hidden w-[200px] shrink-0 sm:flex xl:w-[240px]"
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const query = search.trim();
+                router.push(query ? `/search?q=${encodeURIComponent(query)}` : "/search");
+              }}
+            >
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--text-3)]"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                type="search"
+                className="bs-search-input h-[40px] pl-10 pr-3 text-[13.5px]"
+                aria-label="Search resources"
+                placeholder="Search ( / )"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </form>
+
+            {/* Mobile search icon — shown ONLY when search input is hidden (< 640px) */}
+            <Link
+              href="/search"
+              className="bs-icon-btn sm:hidden"
+              aria-label="Search resources"
+            >
+              <Search className="size-4" aria-hidden="true" />
+            </Link>
+
+            <button
+              type="button"
+              className="bs-icon-btn"
+              aria-label={themeReady && resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            >
+              {themeReady && resolvedTheme === "dark" ? (
+                <Sun className="size-[18px]" aria-hidden="true" />
+              ) : (
+                <Moon className="size-[18px]" aria-hidden="true" />
+              )}
+            </button>
+
+            <NotificationPopover key={pathname} />
+
+            {/* Account dropdown */}
+            <div ref={profileRef} className="relative hidden shrink-0 sm:block">
+              <button
+                type="button"
+                className="bs-profile-btn max-w-[190px]"
+                aria-expanded={profileOpen}
+                aria-haspopup="menu"
+                onClick={() => setProfileOpen((v) => !v)}
+              >
+                <span className="min-w-0 text-left">
+                  <b className="block truncate text-[13px] font-semibold leading-tight text-[var(--ink)]">
+                    {user.name}
+                  </b>
+                  <span className="block truncate text-[12px] leading-tight text-[var(--text-3)]">
+                    {profileCaption}
+                  </span>
+                </span>
+                <ChevronDown className="size-4 shrink-0 text-[var(--text-3)]" aria-hidden="true" />
+              </button>
+
+              <AnimatePresence>
+                {profileOpen ? (
+                  <m.div
+                    role="menu"
+                    initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                    transition={{ duration: motionTokens.duration.small, ease: motionTokens.ease.out }}
+                    className="bs-profile-menu"
+                  >
+                    <div className="border-b border-[var(--border-c)] px-3 py-2">
+                      <p className="truncate text-[13px] font-semibold text-[var(--ink)]">{user.name}</p>
+                      <p className="truncate text-[12px] text-[var(--text-3)]">{profileCaption}</p>
+                    </div>
+                    <div className="py-1">
+                      <Link href="/profile" role="menuitem" className="bs-menu-item" onClick={() => setProfileOpen(false)}>
+                        Profile and settings
+                      </Link>
+                      <Link href="/notifications" role="menuitem" className="bs-menu-item" onClick={() => setProfileOpen(false)}>
+                        Notifications
+                      </Link>
+                      <Link href="/help" role="menuitem" className="bs-menu-item" onClick={() => setProfileOpen(false)}>
+                        Help
+                      </Link>
+                    </div>
+                    <div className="border-t border-[var(--border-c)] pt-1">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="bs-menu-item w-full text-[var(--danger-c)]"
+                        onClick={() => void onLogout()}
+                      >
+                        <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                        Log out
+                      </button>
+                    </div>
+                  </m.div>
+                ) : null}
+              </AnimatePresence>
             </div>
-          ) : null}
+          </div>
         </div>
-        <div className="mobile-page-title">{mobileTitle}</div>
       </header>
 
-      <main className="app-main"><div className="app-content">{children}</div></main>
+      {/* Menu sheet for narrow viewports (< 1100px) */}
+      <AnimatePresence>
+        {drawerOpen ? (
+          <div className="fixed inset-0 z-50 min-[1100px]:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+            <m.button
+              type="button"
+              aria-label="Close menu"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: motionTokens.duration.small, ease: motionTokens.ease.out }}
+              className="fixed inset-0 bg-[var(--backdrop)]"
+              onClick={() => setDrawerOpen(false)}
+            />
+            <m.aside
+              initial={{ opacity: 0, y: 32 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 32 }}
+              transition={{ duration: 0.28, ease: motionTokens.ease.out }}
+              className="fixed inset-x-0 bottom-0 z-10 flex max-h-[85vh] flex-col overflow-hidden rounded-t-[20px] border-t border-[var(--border-c)] bg-[var(--panel)] shadow-[var(--shadow-elevated)]"
+            >
+              <div className="flex items-center justify-between border-b border-[var(--border-c)] px-5 py-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--primary-tint)] text-[13px] font-bold text-[var(--primary-c)]">
+                    {initials(user.name)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-[var(--ink)]">{user.name}</p>
+                    <p className="truncate text-[12px] text-[var(--text-3)]">{profileCaption}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="bs-icon-btn"
+                  aria-label="Close menu"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <X className="size-5" aria-hidden="true" />
+                </button>
+              </div>
 
-      <nav className="mobile-tabs" aria-label="Mobile navigation">
-        {!user ? <>
-          <Link href="/" className={pathname === "/" ? "active" : ""}><Home />Home</Link>
-          <Link href="/search" className={pathname === "/search" ? "active" : ""}><Search />Search</Link>
-          <Link href="/login"><UserRound />Sign in</Link>
-        </> : isPlatformAdmin ? <>
-          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
-          <Link href="/admin/colleges" className={pathname.startsWith("/admin/colleges") || pathname.startsWith("/admin/departments") || pathname.startsWith("/admin/sessions") ? "active" : ""}><Building2 />Colleges</Link>
-          <Link href="/admin/courses" className={pathname.startsWith("/admin/courses") ? "active" : ""}><BookOpen />Courses</Link>
-          <Link href="/admin/sub-admins" className={pathname.startsWith("/admin/sub-admins") || pathname.startsWith("/admin/audit-log") ? "active" : ""}><UserRound />Admins</Link>
-        </> : isSubAdmin ? <>
-          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
-          <Link href="/teachers" className={pathname === "/teachers" ? "active" : ""}><UserRound />Teachers</Link>
-          <Link href="/cr-co-cr" className={pathname === "/cr-co-cr" ? "active" : ""}><ClipboardCheck />CRs</Link>
-          <Link href="/reports" className={pathname === "/reports" ? "active" : ""}><ClipboardCheck />Reports</Link>
-        </> : user?.type === "TEACHER" ? <>
-          <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
-          <Link href="/my-files" className={pathname === "/my-files" ? "active" : ""}><Upload />Files</Link>
-          <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") ? "active" : ""}><LayoutGrid />Semesters</Link>
-          <Link href="/published" className={pathname === "/published" ? "active" : ""}><BookOpen />Published</Link>
-        </> : <>
-        <Link href="/dashboard" className={pathname === "/dashboard" ? "active" : ""}><Home />Home</Link>
-        <Link href={semesters.data?.[0] ? `/semesters/${semesters.data[0].id}` : "/semesters"} className={pathname.startsWith("/semesters") || pathname.startsWith("/courses") ? "active" : ""}><LayoutGrid />Semesters</Link>
-        <Link href="/colleges" className={pathname.startsWith("/colleges") ? "active" : ""}><Building2 />Others</Link>
-        {isCr ? <Link href="/review-queue" className={pathname === "/review-queue" ? "active" : ""}><ClipboardCheck />Queue</Link> : user?.type === "STUDENT" ? <Link href="/students" className={pathname === "/students" ? "active" : ""}><UserRound />Students</Link> : <Link href="/upload" className={pathname === "/upload" ? "active" : ""}><Upload />Uploads</Link>}
-        </>}
-      </nav>
+              <div className="overflow-y-auto px-4 py-3">
+                <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
+                  {primaryNav.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={item.active ? "page" : undefined}
+                        className={cn("bs-sheet-link", item.active && "active")}
+                        onClick={() => setDrawerOpen(false)}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                  {dropdownNav.length > 0 ? (
+                    <>
+                      <p className="mt-3 px-3 pb-1 text-[13px] font-semibold text-[var(--text-3)]">
+                        {dropdownLabel}
+                      </p>
+                      {dropdownNav.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            aria-current={item.active ? "page" : undefined}
+                            className={cn("bs-sheet-link", item.active && "active")}
+                            onClick={() => setDrawerOpen(false)}
+                          >
+                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            <span>{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </>
+                  ) : null}
+                  <div className="mt-3 border-t border-[var(--border-c)] pt-2">
+                    <Link href="/profile" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                      Profile and settings
+                    </Link>
+                    <Link href="/help" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                      Help
+                    </Link>
+                    <button
+                      type="button"
+                      className="bs-sheet-link w-full text-[var(--danger-c)]"
+                      onClick={() => void onLogout()}
+                    >
+                      <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                      <span>Log out</span>
+                    </button>
+                  </div>
+                </nav>
+              </div>
+            </m.aside>
+          </div>
+        ) : null}
+      </AnimatePresence>
 
+      {/* Main page content */}
+      <main className="flex-1 min-w-0">
+        <div className="bs-wrap">{children}</div>
+      </main>
     </div>
   );
 }

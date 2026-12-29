@@ -4,7 +4,8 @@ import { Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
-import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { StatePanel } from "@/components/state-panel";
+import { LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -26,8 +27,8 @@ export function PlatformSubAdmins() {
       <Button type="button" onClick={() => setDialog({})}><Plus aria-hidden="true" /> Appoint Sub Admin</Button>
     </div>
     {colleges.isPending || roles.isPending ? <LoadingState label="Loading Sub Admins…" /> : null}
-    {colleges.isError || roles.isError ? <ErrorState title="Could not load Sub Admins" description={getErrorMessage(colleges.error ?? roles.error)} onRetry={() => { void colleges.refetch(); void roles.refetch(); }} /> : null}
-    {!colleges.isPending && rows.length === 0 ? <EmptyState title="No colleges found" /> : null}
+    {colleges.isError || roles.isError ? <StatePanel variant="error" title="Could not load Sub Admins" description={getErrorMessage(colleges.error ?? roles.error)} action={<Button type="button" variant="outline" onClick={() => { void colleges.refetch(); void roles.refetch(); }}>Retry</Button>} /> : null}
+    {!colleges.isPending && rows.length === 0 ? <StatePanel variant="library" title="No colleges found" description="Add a college before appointing a Sub Admin." /> : null}
     {rows.length > 0 ? <>
       <div className={styles.table} role="table" aria-label="Sub Admin assignments">
         <div className={styles.tableHead} role="row" style={{ "--admin-columns": "minmax(0, 1.15fr) minmax(0, 1.15fr) 110px 150px 180px" } as React.CSSProperties}><span role="columnheader">College</span><span role="columnheader">Sub Admin</span><span role="columnheader">Status</span><span role="columnheader">Since</span><span role="columnheader">Actions</span></div>
@@ -47,7 +48,7 @@ function SubAdminTableRow({ college, role, onAppoint, onReplace }: { college: { 
     <span className={styles.primaryCell} role="cell">{college.name}</span>
     <span role="cell">{role ? <span className={styles.personCell}><span className={styles.avatar}>{role.name.slice(0, 1).toUpperCase()}</span><span>{role.name}<span className={styles.teacherChip}>Teacher</span></span></span> : <span className={styles.muted}>Nobody yet</span>}</span>
     <span role="cell"><StateChip role={role} /></span>
-    <span role="cell">{since}</span>
+    <span role="cell" className="nk-tabular">{since}</span>
     <span role="cell"><div className={styles.actions}>{role ? <><Button size="sm" variant="outline" onClick={onReplace}>Replace</Button><Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => setRemoveOpen(true)}>Remove</Button></> : <Button size="sm" onClick={onAppoint} disabled={!college.isActive}>Appoint</Button>}</div></span>
     {removeOpen ? <RemovalDialog role={role!} collegeName={college.name} busy={revoke.isPending} onClose={() => setRemoveOpen(false)} onRemove={async (reason) => { await revoke.mutateAsync({ roleId: role!.id, reason }); setRemoveOpen(false); }} /> : null}
   </div>;
@@ -60,7 +61,7 @@ function SubAdminMobileCard({ college, role, onAppoint, onReplace }: { college: 
     <h2>{college.name}</h2>
     {role ? <span className={styles.personCell}><span className={styles.avatar}>{role.name.slice(0, 1).toUpperCase()}</span><span>{role.name}<span className={styles.teacherChip}>Teacher</span></span></span> : <span className={styles.muted}>Nobody yet</span>}
     <StateChip role={role} />
-    <p className={styles.muted}>{role ? `Since ${new Date(role.assignedAt).toLocaleDateString()}` : "No Sub Admin"}</p>
+    <p className={`${styles.muted} nk-tabular`}>{role ? `Since ${new Date(role.assignedAt).toLocaleDateString()}` : "No Sub Admin"}</p>
     <div className={styles.actions}>{role ? <><Button size="sm" variant="outline" onClick={onReplace}>Replace</Button><Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => setRemoveOpen(true)}>Remove</Button></> : <Button size="sm" onClick={onAppoint} disabled={!college.isActive}>Appoint</Button>}</div>
     {removeOpen ? <RemovalDialog role={role!} collegeName={college.name} busy={revoke.isPending} onClose={() => setRemoveOpen(false)} onRemove={async (reason) => { await revoke.mutateAsync({ roleId: role!.id, reason }); setRemoveOpen(false); }} /> : null}
   </article>;

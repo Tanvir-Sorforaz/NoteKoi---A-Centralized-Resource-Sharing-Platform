@@ -30,6 +30,7 @@ import {
   removeCatalogEntry,
   removeTeacherCourse,
   renameCatalogEntry,
+  renameSemester,
   updateCollege,
   updateCourse,
   updateDepartment,
@@ -179,6 +180,20 @@ export const useFixedSemesters = (enabled = true) =>
     enabled,
     staleTime: 5 * 60_000,
   });
+
+export const useRenameSemester = () => {
+  const queryClient = useQueryClient();
+  return useMutation<FixedSemesterView, unknown, { semesterId: string; name: string }>({
+    mutationFn: ({ semesterId, name }) => renameSemester(semesterId, { name }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: academicKeys.semesterList }),
+        queryClient.invalidateQueries({ queryKey: ["semesters"] }),
+      ]);
+      toast.success("Semester renamed.");
+    },
+  });
+};
 
 export const useCatalogEntries = (semesterId: string, departmentId: string) =>
   useQuery<CatalogEntryView[]>({

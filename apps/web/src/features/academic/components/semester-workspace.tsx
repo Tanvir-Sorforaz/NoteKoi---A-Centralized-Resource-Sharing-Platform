@@ -14,6 +14,8 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { getSpinePalette } from "@/lib/spine-palette";
+import { EmptyPlaneIllustration } from "@/components/illustrations/empty-plane";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorState, LoadingState } from "@/components/states";
@@ -28,6 +30,7 @@ import {
   useRemoveSemesterCategory,
   useRenameSemesterCategory,
   useSemester,
+  useSemesters,
 } from "../semester-hooks";
 import type { SemesterCategory } from "../semester-types";
 
@@ -66,6 +69,7 @@ function fileRole(item: ResourceListItem, isCr: boolean, currentUserId?: string)
 export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
   const me = useMe();
   const user = me.data;
+  const semestersQuery = useSemesters();
   const semesterQuery = useSemester(semesterId);
   const semester = semesterQuery.data;
   const isCr = user?.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ?? false;
@@ -328,84 +332,360 @@ export function SemesterWorkspace({ semesterId }: { semesterId: string }) {
   };
 
   return (
-    <div className="semester-page">
-      <div className="semester-heading">
-        <h1>{semester.name}</h1>
-        <Link href={`/upload?semesterId=${semester.id}`} className="semester-upload"><Upload />Upload</Link>
-      </div>
-
-      {semester.courses.length === 0 ? <div className="semester-empty">No courses in this semester yet.</div> : <>
-      <div className="course-tabs" role="tablist" aria-label="Courses in this semester">
-        {semester.courses.map((course) => {
-          return (
-            <div
-              className={`course-tab ${course.id === selectedCourse?.id ? "active" : ""}`}
-              key={course.id}
-              role="tab"
-              tabIndex={0}
-              aria-selected={course.id === selectedCourse?.id}
-              onClick={() => { setSelectedCourseId(course.id); setSelectedCategoryId("auto"); }}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCourseId(course.id); setSelectedCategoryId("auto"); }
-              }}
-            >
-              <span className="course-tab-copy"><strong>{course.name}</strong><small>{course.teacherNames.length ? course.teacherNames.join(", ") : "No teacher yet"}</small></span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="category-row" hidden={!selectedCourse}>
-        <span className="category-label">CATEGORIES</span>
-        <button type="button" className={`category-pill auto-category ${selectedCategoryId === "auto" ? "active" : ""}`} onClick={() => setSelectedCategoryId("auto")}>
-          Sir&apos;s slides <span className="auto-category-note"><LockKeyhole />Auto</span>
-        </button>
-        {categories.map((category) => {
-          return <div className={`category-pill-wrap ${selectedCategoryId === category.id ? "active" : ""}`} key={category.id}>
-            <button type="button" className="category-pill" onClick={() => setSelectedCategoryId(category.id)}>{category.name}</button>
-            {isCr && !category.isSystem ? <DropdownMenu>
-              <DropdownMenuTrigger asChild><button type="button" className="category-more" aria-label={`Manage ${category.name}`}><MoreHorizontal /></button></DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onSelect={() => openDialog({ kind: "rename-category", category })}>Rename category</DropdownMenuItem>
-                <DropdownMenuItem className="danger-action" disabled={category.fileCount > 0 || removeCategory.isPending} onSelect={() => void onRemoveCategory(category)}>
-                  Remove
-                  {category.fileCount > 0 ? <small>Only an empty category can be removed. Delete its files first.</small> : null}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu> : null}
-          </div>;
-        })}
-        {isCr ? <button type="button" className="add-category-pill" disabled={!selectedCourse} onClick={() => openDialog({ kind: "add-category" })}><Plus />Add category</button> : null}
-      </div>
-
-      <section className="semester-card">
-        <div className="semester-toolbar">
-          <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search files" placeholder={`Search in ${selectedCategoryId === "auto" ? "Sir's slides" : activeCategory?.name ?? "course"}`} />
-          <label className="semester-filter"><select value={fileType} aria-label="Filter file type" onChange={(event) => setFileType(event.target.value as ResourceType | "")}><option value="">File type</option><option value="SLIDES">Slides</option><option value="NOTES">Notes</option><option value="QUESTION_BANK">Question bank</option><option value="ASSIGNMENT">Assignments</option><option value="BOOK">Books</option></select><ChevronDown /></label>
-          <label className="semester-filter"><select value={addedBy} aria-label="Filter added by" onChange={(event) => setAddedBy(event.target.value)}><option value="">Added by</option><option value="TEACHER">Teacher</option><option value="STUDENT">Student</option><option value="ADMIN">Admin</option></select><ChevronDown /></label>
-          <label className="semester-filter date-filter"><select value={dateFilter} aria-label="Filter by date" onChange={(event) => setDateFilter(event.target.value)}><option value="">Date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><ChevronDown /></label>
-          <span className="toolbar-spacer" />
-          <label className="semester-filter sort-filter"><select value={sort} aria-label="Sort files" onChange={(event) => setSort(event.target.value as typeof sort)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A-Z</option></select><ChevronDown /></label>
-        </div>
-
-        {selectedCategoryId === "auto" ? <div className="auto-category-banner"><LockKeyhole />Files your teacher shares with your batch appear here automatically.</div> : null}
-        <div className="semester-table desktop-resource-table">
-          <div className="semester-column-head"><span>FILE</span><span>ADDED BY</span><span>VISIBILITY</span><span>DATE ADDED</span><span>SIZE</span><span>OPEN</span></div>
-          {resources.isPending ? <div className="semester-inline-state">Loading files…</div> : null}
-          {resources.isError ? <div className="semester-inline-error">{resources.error instanceof Error ? resources.error.message : "Could not load files."}<button type="button" onClick={() => void resources.refetch()}>Retry</button></div> : null}
-          {visibleResources.map((item) => renderResourceRow(item))}
-        </div>
-        <div className="mobile-resource-list">
-          {resources.isPending ? <div className="semester-inline-state">Loading files…</div> : null}
-          {resources.isError ? <div className="semester-inline-error">{resources.error instanceof Error ? resources.error.message : "Could not load files."}<button type="button" onClick={() => void resources.refetch()}>Retry</button></div> : null}
-          {visibleResources.map((item) => renderResourceRow(item, true))}
-        </div>
-        {!resources.isPending && !resources.isError && visibleResources.length === 0 ? (
-          <div className="semester-empty"><strong>No files in this category yet.</strong><Link href={`/upload?semesterId=${semester.id}&semesterCourseId=${selectedCourse?.id ?? ""}&categoryId=${activeCategory?.id ?? ""}`}><Upload />Upload</Link></div>
+    <div className="flex flex-col gap-5">
+      {/* Header row: H1 + Apple-style segmented semester tray + Upload button */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-[32px] font-extrabold leading-[1.05] tracking-[-0.02em] text-[var(--ink)] sm:text-[42px]">
+          {semester.name}
+        </h1>
+        {semestersQuery.data?.length ? (
+          <nav
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-[16px] border border-[var(--border-c)] bg-[var(--panel)] p-1"
+            aria-label="Choose semester"
+          >
+            {semestersQuery.data.slice(0, 8).map((sem, idx) => {
+              const active = sem.id === semester.id;
+              return (
+                <Link
+                  key={sem.id}
+                  href={`/semesters/${sem.id}`}
+                  aria-current={active ? "page" : undefined}
+                  aria-label={sem.name}
+                  className={`inline-flex h-[38px] min-w-[38px] items-center justify-center rounded-[12px] font-display text-[15px] font-extrabold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)] ${
+                    active
+                      ? "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]"
+                      : "text-[var(--text-2)] hover:bg-[var(--app)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {idx + 1}
+                </Link>
+              );
+            })}
+          </nav>
         ) : null}
-      </section>
-      </>}
+        <Button asChild>
+          <Link href={`/upload?semesterId=${semester.id}`}>
+            <Upload className="size-4" aria-hidden="true" />
+            Upload
+          </Link>
+        </Button>
+      </div>
+
+      {semester.courses.length === 0 ? (
+        <section className="bs-panel flex flex-col items-center gap-3 p-10 text-center">
+          <EmptyPlaneIllustration />
+          <h2 className="font-display text-[24px] font-bold text-[var(--ink)]">
+            No courses in this semester yet.
+          </h2>
+          <p className="text-[15px] text-[var(--text-2)]">
+            Courses will appear here once added for this semester.
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* Calm single-row course switcher: selected card wears its rich color; unselected stay crisp white with a subtle colored spine */}
+          <div
+            className="flex flex-nowrap gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="tablist"
+            aria-label="Courses in this semester"
+          >
+            {semester.courses.map((course, index) => {
+              const palette = getSpinePalette(index);
+              const isSelected = course.id === selectedCourse?.id;
+              return (
+                <button
+                  type="button"
+                  key={course.id}
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    setSelectedCourseId(course.id);
+                    setSelectedCategoryId("auto");
+                  }}
+                  className={`relative shrink-0 overflow-hidden rounded-l-[5px] rounded-r-[12px] border border-l-[5px] py-3 pl-4 pr-5 text-left transition-[transform,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--app)] ${
+                    isSelected
+                      ? "border-transparent shadow-[var(--shadow-tile-hover)]"
+                      : "border-[var(--border-c)] bg-[var(--panel)] text-[var(--ink)] hover:border-[var(--control)] hover:-translate-y-0.5"
+                  }`}
+                  style={
+                    isSelected
+                      ? {
+                          backgroundColor: palette.bg,
+                          color: palette.fg,
+                          borderLeftColor: "rgba(0, 0, 0, 0.22)",
+                        }
+                      : { borderLeftColor: palette.bg }
+                  }
+                >
+                  <b className="font-display block whitespace-nowrap text-[16px] font-bold leading-tight">
+                    {course.name}
+                  </b>
+                  <span className="mt-0.5 block whitespace-nowrap text-[13px] opacity-80">
+                    {course.teacherNames.length ? course.teacherNames.join(", ") : "No teacher yet"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* One unified calm Panel: underline category tabs -> toolbar -> files / empty state */}
+          <section className="bs-panel overflow-hidden">
+            {/* Quiet hairline category underline tabs */}
+            <div
+              className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-c)] px-4 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              hidden={!selectedCourse}
+              role="tablist"
+              aria-label="Course categories"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedCategoryId === "auto"}
+                onClick={() => setSelectedCategoryId("auto")}
+                className={`group relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 pb-3 pt-2 text-[14px] font-semibold transition-colors ${
+                  selectedCategoryId === "auto"
+                    ? "text-[var(--ink)]"
+                    : "text-[var(--text-3)] hover:text-[var(--ink)]"
+                }`}
+              >
+                <span>Sir&apos;s slides</span>
+                <LockKeyhole className="size-3.5 opacity-70" aria-hidden="true" />
+                {selectedCategoryId === "auto" ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[var(--primary-c)]"
+                  />
+                ) : null}
+              </button>
+
+              {categories.map((category) => {
+                const active = selectedCategoryId === category.id;
+                return (
+                  <div
+                    key={category.id}
+                    className="group relative inline-flex shrink-0 items-center"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedCategoryId(category.id)}
+                      className={`whitespace-nowrap px-3 pb-3 pt-2 text-[14px] font-semibold transition-colors ${
+                        active
+                          ? "text-[var(--ink)]"
+                          : "text-[var(--text-3)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      {category.name}
+                    </button>
+                    {isCr && !category.isSystem ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="-ml-1.5 mr-1 mb-1 grid size-6 place-items-center rounded-full text-[var(--text-3)] opacity-0 transition-opacity hover:bg-[var(--app)] hover:text-[var(--ink)] focus-visible:opacity-100 group-hover:opacity-100"
+                            aria-label={`Manage ${category.name}`}
+                          >
+                            <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                          <DropdownMenuItem onSelect={() => openDialog({ kind: "rename-category", category })}>
+                            Rename category
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="danger-action"
+                            disabled={category.fileCount > 0 || removeCategory.isPending}
+                            onSelect={() => void onRemoveCategory(category)}
+                          >
+                            Remove
+                            {category.fileCount > 0 ? (
+                              <small>Only an empty category can be removed. Delete its files first.</small>
+                            ) : null}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                    {active ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[var(--primary-c)]"
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              {isCr ? (
+                <button
+                  type="button"
+                  disabled={!selectedCourse}
+                  onClick={() => openDialog({ kind: "add-category" })}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-3 pb-3 pt-2 text-[13px] font-semibold text-[var(--primary-c)] transition-opacity hover:opacity-80 disabled:opacity-40"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Add category
+                </button>
+              ) : null}
+            </div>
+
+            {/* Quiet toolbar */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-c)] px-5 py-3">
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="Search files"
+                placeholder={`Search in ${selectedCategoryId === "auto" ? "Sir's slides" : activeCategory?.name ?? "course"}`}
+                className="h-[40px] min-w-[180px] flex-1 sm:max-w-[260px] rounded-full border border-[var(--border-c)] bg-[var(--app)] px-4 text-[14px] text-[var(--ink)] placeholder:text-[var(--text-3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-c)]"
+              />
+              <label className="relative inline-flex h-[40px] items-center rounded-full border border-[var(--border-c)] bg-[var(--panel)] px-3.5">
+                <select
+                  value={fileType}
+                  aria-label="Filter file type"
+                  onChange={(event) => setFileType(event.target.value as ResourceType | "")}
+                  className="appearance-none bg-transparent pr-5 text-[13px] font-semibold text-[var(--text-2)] focus:outline-none"
+                >
+                  <option value="">File type</option>
+                  <option value="SLIDES">Slides</option>
+                  <option value="NOTES">Notes</option>
+                  <option value="QUESTION_BANK">Question bank</option>
+                  <option value="ASSIGNMENT">Assignments</option>
+                  <option value="BOOK">Books</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-[var(--text-3)]" aria-hidden="true" />
+              </label>
+              <label className="relative inline-flex h-[40px] items-center rounded-full border border-[var(--border-c)] bg-[var(--panel)] px-3.5">
+                <select
+                  value={addedBy}
+                  aria-label="Filter added by"
+                  onChange={(event) => setAddedBy(event.target.value)}
+                  className="appearance-none bg-transparent pr-5 text-[13px] font-semibold text-[var(--text-2)] focus:outline-none"
+                >
+                  <option value="">Added by</option>
+                  <option value="TEACHER">Teacher</option>
+                  <option value="STUDENT">Student</option>
+                  <option value="ADMIN">Admin</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-[var(--text-3)]" aria-hidden="true" />
+              </label>
+              <label className="relative inline-flex h-[40px] items-center rounded-full border border-[var(--border-c)] bg-[var(--panel)] px-3.5">
+                <select
+                  value={dateFilter}
+                  aria-label="Filter by date"
+                  onChange={(event) => setDateFilter(event.target.value)}
+                  className="appearance-none bg-transparent pr-5 text-[13px] font-semibold text-[var(--text-2)] focus:outline-none"
+                >
+                  <option value="">Date</option>
+                  <option value="7">Last 7 days</option>
+                  <option value="30">Last 30 days</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-[var(--text-3)]" aria-hidden="true" />
+              </label>
+              <span className="hidden flex-1 md:block" />
+              <label className="relative inline-flex h-[40px] items-center rounded-full border border-[var(--border-c)] bg-[var(--panel)] px-3.5">
+                <select
+                  value={sort}
+                  aria-label="Sort files"
+                  onChange={(event) => setSort(event.target.value as typeof sort)}
+                  className="appearance-none bg-transparent pr-5 text-[13px] font-semibold text-[var(--text-2)] focus:outline-none"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="title">Title A-Z</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-[var(--text-3)]" aria-hidden="true" />
+              </label>
+            </div>
+
+            {/* Informational Notice Band — shown only when files exist so it never duplicates the empty state */}
+            {selectedCategoryId === "auto" && visibleResources.length > 0 ? (
+              <div className="bs-notice border-b border-[var(--border-c)]">
+                <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />
+                <span>Files your teacher shares with your batch appear here automatically.</span>
+              </div>
+            ) : null}
+
+            {/* Desktop table (column headers shown only when files exist or while loading) */}
+            {resources.isPending || resources.isError || visibleResources.length > 0 ? (
+              <div className="semester-table desktop-resource-table">
+                <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)_1fr_1fr_1fr_1fr] items-center gap-3 border-b border-[var(--border-c)] px-5 py-3 text-[13px] font-semibold text-[var(--text-3)]">
+                  <span>File</span>
+                  <span>Added by</span>
+                  <span>Visibility</span>
+                  <span>Date added</span>
+                  <span>Size</span>
+                  <span className="text-center">Open</span>
+                </div>
+                {resources.isPending ? (
+                  <div className="flex flex-col divide-y divide-[var(--border-c)] p-2" role="status" aria-label="Loading files">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="flex h-[56px] items-center gap-3 px-3">
+                        <div className="bs-skeleton h-9 w-9 shrink-0" />
+                        <div className="bs-skeleton h-4 w-2/5" />
+                        <div className="bs-skeleton ml-auto h-4 w-1/5" />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {resources.isError ? (
+                  <div className="semester-inline-error">
+                    {resources.error instanceof Error ? resources.error.message : "Could not load files."}
+                    <button type="button" onClick={() => void resources.refetch()}>
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+                {visibleResources.map((item) => renderResourceRow(item))}
+              </div>
+            ) : null}
+
+            {/* Mobile list */}
+            <div className="mobile-resource-list pt-3">
+              {resources.isPending ? (
+                <div className="flex flex-col gap-2 px-4 pb-2" role="status" aria-label="Loading files">
+                  {Array.from({ length: 2 }).map((_, idx) => (
+                    <div key={idx} className="bs-skeleton h-24 w-full" />
+                  ))}
+                </div>
+              ) : null}
+              {resources.isError ? (
+                <div className="semester-inline-error">
+                  {resources.error instanceof Error ? resources.error.message : "Could not load files."}
+                  <button type="button" onClick={() => void resources.refetch()}>
+                    Retry
+                  </button>
+                </div>
+              ) : null}
+              {visibleResources.map((item) => renderResourceRow(item, true))}
+            </div>
+
+            {/* Empty state with single-play paper plane illustration */}
+            {!resources.isPending && !resources.isError && visibleResources.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+                <EmptyPlaneIllustration />
+                <h2 className="font-display text-[22px] font-bold text-[var(--ink)]">
+                  No files in this category yet.
+                </h2>
+                <p className="max-w-sm text-[15px] text-[var(--text-2)]">
+                  {selectedCategoryId === "auto"
+                    ? "Slides your teacher shares with your batch will appear here automatically."
+                    : "Share notes, slides, or past papers to start filling this category."}
+                </p>
+                {selectedCategoryId !== "auto" ? (
+                  <Button asChild variant="secondary" className="mt-1">
+                    <Link
+                      href={`/upload?semesterId=${semester.id}&semesterCourseId=${selectedCourse?.id ?? ""}&categoryId=${activeCategory?.id ?? ""}`}
+                    >
+                      <Upload className="size-4" aria-hidden="true" />
+                      Upload to {activeCategory?.name ?? "category"}
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        </>
+      )}
 
       {visibilityItem && visibilityAnchor && typeof document !== "undefined" ? createPortal(
         <div className="visibility-popover-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) closeVisibilityPopover(); }}>

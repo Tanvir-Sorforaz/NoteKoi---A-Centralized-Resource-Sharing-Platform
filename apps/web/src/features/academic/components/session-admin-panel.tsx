@@ -34,11 +34,11 @@ export function SessionAdminPanel() {
     {sessions.isError ? <ErrorState title="Could not load sessions" description={getErrorMessage(sessions.error)} onRetry={() => void sessions.refetch()} /> : null}
     {sessions.data?.length === 0 && departmentId ? <EmptyState title="No sessions found" description="Create the first session for this department." /> : null}
     {sessions.data && sessions.data.length > 0 ? <>
-      <div className={styles.table} role="table" aria-label="Department sessions">
-        <div className={styles.tableHead} role="row" style={{ "--admin-columns": "minmax(0, 1fr) 150px 150px 110px 210px" } as React.CSSProperties}><span role="columnheader">Name</span><span role="columnheader">Start</span><span role="columnheader">End</span><span role="columnheader">Status</span><span role="columnheader">Actions</span></div>
-        {sessions.data.map((session) => <SessionRow key={session.id} session={session} onEdit={() => setDialog(session)} />)}
+      <div className={`${styles.table} ${styles.sessionTable}`} role="table" aria-label="Department sessions">
+        <div className={`${styles.tableHead} ${styles.sessionRow}`} role="row"><span role="columnheader">Name</span><span role="columnheader">Start</span><span role="columnheader">End</span><span role="columnheader">Status</span><span role="columnheader">Actions</span></div>
+        {sessions.data.map((session, index) => <SessionRow key={session.id} index={index} session={session} onEdit={() => setDialog(session)} />)}
       </div>
-      <div className={styles.mobileCards}>{sessions.data.map((session) => <SessionCard key={session.id} session={session} onEdit={() => setDialog(session)} />)}</div>
+      <div className={`${styles.mobileCards} ${styles.sessionCards}`}>{sessions.data.map((session, index) => <SessionCard key={session.id} index={index} session={session} onEdit={() => setDialog(session)} />)}</div>
     </> : null}
     {dialog ? <SessionDialog key={dialog === "create" ? "new" : dialog.id} session={dialog === "create" ? null : dialog} departmentId={departmentId} busy={create.isPending || update.isPending} onClose={() => setDialog(null)} onSave={async (values) => {
       try {
@@ -50,7 +50,7 @@ export function SessionAdminPanel() {
   </div>;
 }
 
-function SessionRow({ session, onEdit }: { session: SessionView; onEdit: () => void }) {
+function SessionRow({ session, index, onEdit }: { session: SessionView; index: number; onEdit: () => void }) {
   const update = useUpdateSession();
   const deactivate = useDeactivateSession();
   const toggle = async () => {
@@ -59,12 +59,12 @@ function SessionRow({ session, onEdit }: { session: SessionView; onEdit: () => v
       else await update.mutateAsync({ sessionId: session.id, input: { isActive: true } });
     } catch { /* The mutation toast reports the API error. */ }
   };
-  return <div className={styles.tableRow} role="row" style={{ "--admin-columns": "minmax(0, 1fr) 150px 150px 110px 210px" } as React.CSSProperties}>
+  return <div className={`${styles.tableRow} ${styles.sessionRow} ${styles.rowEnter}`} role="row" style={{ "--row-index": index } as React.CSSProperties}>
     <span className={styles.primaryCell} role="cell">{session.name}</span><span role="cell">{formatDate(session.startDate)}</span><span role="cell">{formatDate(session.endDate)}</span><span role="cell"><span className={session.isActive ? styles.successChip : styles.neutralChip}>{session.isActive ? "Active" : "Inactive"}</span></span><span role="cell"><div className={styles.actions}><Button size="sm" variant="outline" onClick={onEdit}>Rename</Button><Button size="sm" variant="outline" onClick={onEdit}>Edit dates</Button>{session.isActive ? <Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => void toggle()} disabled={deactivate.isPending}>Deactivate</Button> : <Button size="sm" variant="outline" onClick={() => void toggle()} disabled={update.isPending}>Reactivate</Button>}</div></span>
   </div>;
 }
 
-function SessionCard({ session, onEdit }: { session: SessionView; onEdit: () => void }) {
+function SessionCard({ session, index, onEdit }: { session: SessionView; index: number; onEdit: () => void }) {
   const update = useUpdateSession();
   const deactivate = useDeactivateSession();
   const toggle = async () => {
@@ -73,7 +73,7 @@ function SessionCard({ session, onEdit }: { session: SessionView; onEdit: () => 
       else await update.mutateAsync({ sessionId: session.id, input: { isActive: true } });
     } catch { /* The mutation toast reports the API error. */ }
   };
-  return <article className={styles.mobileCard}><h2>{session.name}</h2><p>{formatDate(session.startDate)} – {formatDate(session.endDate)}</p><span className={session.isActive ? styles.successChip : styles.neutralChip}>{session.isActive ? "Active" : "Inactive"}</span><div className={styles.actions}><Button size="sm" variant="outline" onClick={onEdit}>Rename</Button><Button size="sm" variant="outline" onClick={onEdit}>Edit dates</Button>{session.isActive ? <Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => void toggle()} disabled={deactivate.isPending}>Deactivate</Button> : <Button size="sm" variant="outline" onClick={() => void toggle()} disabled={update.isPending}>Reactivate</Button>}</div></article>;
+  return <article className={`${styles.mobileCard} ${styles.rowEnter}`} style={{ "--row-index": index } as React.CSSProperties}><h2>{session.name}</h2><p>{formatDate(session.startDate)} – {formatDate(session.endDate)}</p><span className={session.isActive ? styles.successChip : styles.neutralChip}>{session.isActive ? "Active" : "Inactive"}</span><div className={styles.actions}><Button size="sm" variant="outline" onClick={onEdit}>Rename</Button><Button size="sm" variant="outline" onClick={onEdit}>Edit dates</Button>{session.isActive ? <Button size="sm" variant="outline" className={styles.dangerButton} onClick={() => void toggle()} disabled={deactivate.isPending}>Deactivate</Button> : <Button size="sm" variant="outline" onClick={() => void toggle()} disabled={update.isPending}>Reactivate</Button>}</div></article>;
 }
 
 function SessionDialog({ session, departmentId, busy, onClose, onSave }: { session: SessionView | null; departmentId: string; busy: boolean; onClose: () => void; onSave: (values: { name: string; startDate: string | null; endDate: string | null }) => Promise<void> }) {

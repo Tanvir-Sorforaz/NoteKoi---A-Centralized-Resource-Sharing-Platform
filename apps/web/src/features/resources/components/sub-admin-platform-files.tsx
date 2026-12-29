@@ -62,7 +62,7 @@ export function SubAdminPlatformFiles() {
     {!resources.isPending && !resources.isError && resources.data?.items.length === 0 ? <div className="platform-state">No files found.</div> : null}
     {resources.data?.items.length ? <>
       <div className="portal-table platform-table">
-        <div className="portal-table-head"><span>FILE</span><span>ADDED BY</span><span>COLLEGE</span><span>DATE ADDED</span><span>SIZE</span><span>ACTIONS</span></div>
+        <div className="portal-table-head"><span>File</span><span>Added by</span><span>College</span><span>Date added</span><span>Size</span><span>Actions</span></div>
         {resources.data.items.map((resource) => <PlatformFileRow key={resource.id} resource={resource} canChange={resource.collegeId === ownCollegeId} onChange={() => setTarget(resource)} />)}
       </div>
       <div className="platform-mobile-list">{resources.data.items.map((resource) => <PlatformFileCard key={resource.id} resource={resource} canChange={resource.collegeId === ownCollegeId} onChange={() => setTarget(resource)} />)}</div>

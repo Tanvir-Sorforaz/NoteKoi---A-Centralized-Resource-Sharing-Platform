@@ -121,6 +121,9 @@ export const deactivateCourse = (courseId: string): Promise<CourseView> =>
 export const fetchFixedSemesters = (signal?: AbortSignal): Promise<FixedSemesterView[]> =>
   apiGet<FixedSemesterView[]>("/semesters", signal);
 
+export const renameSemester = (semesterId: string, input: { name: string }): Promise<FixedSemesterView> =>
+  apiPatch<FixedSemesterView>(`/semesters/${semesterId}`, input);
+
 export const fetchCatalogEntries = (
   params: { semesterId: string; departmentId: string },
   signal?: AbortSignal,

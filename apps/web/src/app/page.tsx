@@ -1,57 +1,169 @@
+import { BookOpen, CalendarClock, Globe, GraduationCap, Lock, Search, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
+import { BookShelf } from "@/components/book-shelf";
+import { SPINE_PALETTE } from "@/lib/spine-palette";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function HomePage() {
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-4">
-        <p className="text-sm font-medium uppercase tracking-widest text-muted-foreground">NoteKoi</p>
-        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-          Course notes, shared by the people who take the course.
-        </h1>
-        <p className="max-w-2xl text-muted-foreground">
-          Students upload notes that their class representative reviews. Teachers publish lecture material to the
-          batches they teach. Everything stays inside your college until someone deliberately shares it wider.
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild size="lg">
-            <Link href="/register">Create an account</Link>
-          </Button>
-          <Button asChild size="lg" variant="outline">
-            <Link href="/login">Sign in</Link>
-          </Button>
+    <div className="flex flex-col gap-5">
+      {/* Hero panel with Book Shelf */}
+      <section className="bs-panel flex flex-col justify-between gap-8 p-6 sm:p-10 lg:flex-row lg:items-end">
+        <div className="flex max-w-[580px] flex-col gap-4">
+          <h1 className="font-display text-[32px] font-extrabold leading-[1.05] tracking-[-0.02em] text-[var(--ink)] sm:text-[44px]">
+            Course notes, shared by the people who take the course.
+          </h1>
+          <p className="text-[17px] leading-[1.6] text-[var(--text-2)]">
+            Students share notes reviewed by their class representatives. Teachers organize private drafts and publish
+            material to specific batches or the entire platform.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <Button asChild size="lg">
+              <Link href="/register">Create an account</Link>
+            </Button>
+            <Button asChild size="lg" variant="secondary">
+              <Link href="/search">
+                <Search className="size-4" aria-hidden="true" />
+                Browse public resources
+              </Link>
+            </Button>
+          </div>
+          <p className="text-[14px] text-[var(--text-3)]">
+            Already have an account?{" "}
+            <Link href="/login" className="font-semibold text-[var(--primary-c)] hover:underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
+
+        <div className="self-start lg:self-end">
+          <BookShelf />
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Students</CardTitle>
-            <CardDescription>Upload to your college and let your CR approve it.</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>CR &amp; Co-CR</CardTitle>
-            <CardDescription>Moderate your own department and session, promote good material.</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Teachers</CardTitle>
-            <CardDescription>Keep files private, then publish to batches or the whole platform.</CardDescription>
-          </CardHeader>
-        </Card>
+      {/* Two capability cards */}
+      <section className="grid gap-4 md:grid-cols-2" aria-label="Platform capabilities">
+        <div className="bs-panel flex flex-col gap-3 p-6">
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className="grid size-11 shrink-0 place-items-center rounded-[14px]"
+              style={{ backgroundColor: SPINE_PALETTE[2].tint, color: "var(--success-c)" }}
+            >
+              <BookOpen className="size-5" aria-hidden="true" />
+            </span>
+            <Badge variant="success" dot>
+              Available now
+            </Badge>
+          </div>
+          <h2 className="font-display text-[24px] font-bold leading-[1.2] text-[var(--ink)]">
+            Centralized academic resources
+          </h2>
+          <p className="text-[15px] leading-[1.5] text-[var(--text-2)]">
+            Organized by college, department, session, semester, and course with version history, batch permissions,
+            and traceable moderation.
+          </p>
+        </div>
+
+        <div className="rounded-[20px] border border-dashed border-[var(--dashed)] bg-transparent p-6 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-[var(--panel-alt)] text-[var(--text-3)]">
+              <CalendarClock className="size-5" aria-hidden="true" />
+            </span>
+            <Badge variant="planned" dot>
+              Planned
+            </Badge>
+          </div>
+          <h2 className="font-display text-[24px] font-bold leading-[1.2] text-[var(--ink)]">
+            Shared examination ecosystem
+          </h2>
+          <p className="text-[15px] leading-[1.5] text-[var(--text-2)]">
+            Cross-college examinations, eligibility rules, submissions, and results are planned on the roadmap and
+            not yet implemented in this release.
+          </p>
+        </div>
       </section>
 
-      <Card>
-        <CardContent className="p-6 text-sm text-muted-foreground">
-          Demo accounts are created by <code className="rounded bg-muted px-1 py-0.5">npm run db:seed</code> (see the
-          handoff note in the playbook). They all use the <code className="rounded bg-muted px-1 py-0.5">SEED_PASSWORD</code>{" "}
-          from <code className="rounded bg-muted px-1 py-0.5">apps/api/.env</code>.
-        </CardContent>
-      </Card>
+      {/* Built for campus roles */}
+      <section className="flex flex-col gap-3" aria-label="Built for campus roles">
+        <h2 className="font-display text-[24px] font-bold leading-[1.2] text-[var(--ink)]">
+          Built for campus roles
+        </h2>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="bs-panel flex flex-col gap-3 p-6">
+            <span
+              className="grid size-11 place-items-center rounded-[14px]"
+              style={{ backgroundColor: SPINE_PALETTE[0].tint, color: "var(--primary-c)" }}
+            >
+              <GraduationCap className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="font-display text-[17px] font-bold leading-[1.3] text-[var(--ink)]">Students</h3>
+            <p className="text-[15px] leading-[1.5] text-[var(--text-2)]">
+              Discover course material within your college and submit uploads for review.
+            </p>
+          </div>
+
+          <div className="bs-panel flex flex-col gap-3 p-6">
+            <span
+              className="grid size-11 place-items-center rounded-[14px]"
+              style={{ backgroundColor: SPINE_PALETTE[3].tint, color: "var(--alert)" }}
+            >
+              <Users className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="font-display text-[17px] font-bold leading-[1.3] text-[var(--ink)]">CR &amp; Co-CR</h3>
+            <p className="text-[15px] leading-[1.5] text-[var(--text-2)]">
+              Review batch uploads, verify classmates, and escalate issues when needed.
+            </p>
+          </div>
+
+          <div className="bs-panel flex flex-col gap-3 p-6">
+            <span
+              className="grid size-11 place-items-center rounded-[14px]"
+              style={{ backgroundColor: SPINE_PALETTE[1].tint, color: "var(--warning-c)" }}
+            >
+              <ShieldCheck className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="font-display text-[17px] font-bold leading-[1.3] text-[var(--ink)]">Teachers &amp; admins</h3>
+            <p className="text-[15px] leading-[1.5] text-[var(--text-2)]">
+              Keep drafts private, grant batch access, or share approved material across colleges.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Visibility levels */}
+      <section aria-label="Resource visibility levels" className="bs-panel p-6">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex items-start gap-3">
+            <Lock className="mt-0.5 size-4 shrink-0 text-[var(--text-3)]" aria-hidden="true" />
+            <div>
+              <p className="text-[15px] font-semibold text-[var(--ink)]">Private</p>
+              <p className="text-[13px] text-[var(--text-3)]">Visible only to the owner.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Users className="mt-0.5 size-4 shrink-0 text-[var(--text-2)]" aria-hidden="true" />
+            <div>
+              <p className="text-[15px] font-semibold text-[var(--ink)]">My session</p>
+              <p className="text-[13px] text-[var(--text-3)]">Shared with selected batches.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <BookOpen className="mt-0.5 size-4 shrink-0 text-[var(--text-2)]" aria-hidden="true" />
+            <div>
+              <p className="text-[15px] font-semibold text-[var(--ink)]">College</p>
+              <p className="text-[13px] text-[var(--text-3)]">Verified members of one college.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Globe className="mt-0.5 size-4 shrink-0 text-[var(--success-c)]" aria-hidden="true" />
+            <div>
+              <p className="text-[15px] font-semibold text-[var(--ink)]">Platform</p>
+              <p className="text-[13px] text-[var(--text-3)]">Accessible across colleges and guests.</p>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

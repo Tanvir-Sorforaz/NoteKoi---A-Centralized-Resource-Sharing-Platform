@@ -5,44 +5,101 @@
   gap: 16px;
 }
 
-.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.filterCard { padding: 10px 12px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
-.required { color: hsl(var(--destructive)); }
-.filterNote { max-width: 360px; align-self: center; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.4; }
-.createCourseOption { color: hsl(var(--primary)); font-weight: 600; }
+.heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
 
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: flex-end;
   gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
 }
 
 .filter {
   display: flex;
   width: min(100%, 240px);
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   color: hsl(var(--muted-foreground));
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .filter select {
   width: 100%;
-  height: 32px;
-  border-color: hsl(var(--primary));
+  height: 40px;
+  font-size: 13px;
+}
+
+.semesterFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.semesterFilterRow select {
+  min-width: 180px;
+  height: 48px;
+  flex: 1 1 180px;
+}
+
+.filterNote {
+  max-width: 360px;
+  margin-left: auto;
+  align-self: center;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.resultBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 0 2px;
+}
+
+.resultTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.resultTitle h2 {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
   color: hsl(var(--foreground));
 }
 
-.toolbarSpacer {
-  min-width: 8px;
-  flex: 1;
+.resultContext {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+}
+
+.resultCount {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .table {
-  --catalog-columns: minmax(0, 1.8fr) minmax(0, 1.2fr) 88px 48px;
-  overflow: visible;
+  --catalog-columns: minmax(150px, 1fr) minmax(0, 1.5fr) 100px 200px;
+  overflow: hidden;
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
   background: hsl(var(--card));
@@ -53,42 +110,44 @@
   display: grid;
   grid-template-columns: var(--catalog-columns);
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 
 .tableHead {
-  min-height: 34px;
-  padding: 7px 16px;
+  min-height: 38px;
+  padding: 9px 16px;
   background: hsl(var(--surface-secondary));
   color: hsl(var(--muted-foreground));
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: .04em;
   text-transform: uppercase;
 }
 
 .tableRow {
-  min-height: 56px;
-  padding: 8px 16px;
+  min-height: 60px;
+  padding: 12px 16px;
   border-top: 1px solid hsl(var(--border));
   font-size: 13px;
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
 
-.tableHead > *:nth-child(n + 2),
-.tableRow > *:nth-child(n + 2) {
-  min-width: 0;
-  justify-self: center;
-  text-align: center;
-}
-
-.tableHead > :first-child,
-.tableRow > :first-child {
+.tableHead > *,
+.tableRow > * {
   min-width: 0;
   justify-self: start;
   text-align: left;
 }
 
+.tableHead > :last-child,
+.tableRow > :last-child {
+  justify-self: end;
+  text-align: right;
+}
+
 .courseName {
   overflow: hidden;
+  font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,32 +156,9 @@
 .teachers {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-}
-
-.muted {
-  color: hsl(var(--muted-foreground));
-}
-
-.teacherChip,.neutralChip,.successChip {
-  display: inline-flex;
-  width: fit-content;
   align-items: center;
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
+  gap: 6px;
 }
-.teacherChip { background: hsl(var(--purple-soft)); color: hsl(var(--purple)); }
-.neutralChip { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
-.successChip { background: hsl(var(--success-soft)); color: hsl(var(--success)); }
-.mobileCards { display: none; }
-.mobileCard { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
-.mobileCourseHeader { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; }
-.mobileCourseHeader h2 { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.mobileTeachers { display: flex; flex-wrap: wrap; gap: 5px; }
 
 .fileCount {
   font-variant-numeric: tabular-nums;
@@ -130,12 +166,85 @@
 
 .actions {
   display: flex;
-  justify-content: center;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
-.moreButton {
-  width: 32px;
-  height: 32px;
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.dangerButton {
+  border-color: hsl(var(--destructive) / 25%) !important;
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--destructive)) !important;
+}
+
+.muted { color: hsl(var(--muted-foreground)); }
+
+.teacherChip,
+.neutralChip,
+.successChip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.teacherChip {
+  overflow: hidden;
+  background: hsl(var(--purple-soft));
+  color: hsl(var(--purple));
+  text-overflow: ellipsis;
+}
+
+.neutralChip { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.successChip { background: hsl(var(--success-soft)); color: hsl(var(--success)); }
+
+.mobileCards { display: none; }
+
+.mobileCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+}
+
+.mobileCardHeader {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobileCardHeader h2 {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rowEnter {
+  animation: rowEnter var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--row-index, 0), 5) * 24ms);
 }
 
 .dialogBackdrop {
@@ -150,13 +259,13 @@
 }
 
 .dialog {
-  width: min(100%, 440px);
-  max-height: min(90vh, 680px);
+  width: min(100%, 480px);
+  max-height: min(90vh, 720px);
   overflow: auto;
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
   background: hsl(var(--card));
-  color: hsl(var(--foreground));
+  color: hsl(var(--card-foreground));
   box-shadow: 0 16px 48px hsl(var(--foreground) / 18%);
   animation: dialogIn var(--duration-modal) var(--ease-out) both;
 }
@@ -166,33 +275,140 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 10px 12px 10px 18px;
   border-bottom: 1px solid hsl(var(--border));
 }
 
-.dialogHeader h2 {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.dialogClose {
-  width: 32px;
-  height: 32px;
-}
+.dialogHeader h2 { font-size: 16px; font-weight: 600; }
 
 .dialogForm {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
+  gap: 14px;
+  padding: 18px;
+}
+
+.dialogGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .dialogField {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
   font-weight: 500;
+}
+
+.dialogHint,
+.inlineHint {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dialogText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.fieldError {
+  margin: 0;
+  color: hsl(var(--destructive));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.choiceFieldset {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choiceLegend {
+  margin-bottom: 2px;
+  padding: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.choiceGroup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--surface-secondary));
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.choice:has(input:checked) {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 10%);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.choice:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.choiceBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.retryButton {
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .dialogActions {
@@ -203,44 +419,97 @@
 }
 
 .dialogError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
   border-left: 3px solid hsl(var(--destructive));
   padding: 8px 10px;
   background: hsl(var(--danger-soft));
   color: hsl(var(--destructive));
   font-size: 13px;
+  animation: errorIn var(--duration-fast) var(--ease-out) backwards;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tableRow:hover {
+    background: hsl(var(--muted) / 35%);
+  }
+
+  .choice:hover:not(:has(input:disabled)) {
+    color: hsl(var(--foreground));
+  }
 }
 
 @media (max-width: 767px) {
+  .heading {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .heading > button {
+    flex: none;
+  }
+
   .toolbar {
     align-items: stretch;
   }
 
   .filter {
-    width: calc(50% - 6px);
-    min-width: 0;
-  }
-
-  .toolbarSpacer {
-    display: none;
-  }
-
-  .toolbar > button {
     width: 100%;
   }
 
+  .filterNote {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+
   .table { display: none; }
-  .mobileCards { display: flex; flex-direction: column; gap: 10px; }
-  .filterNote { width: 100%; max-width: none; }
-  .filterCard { align-items: stretch; }
-  .heading { align-items: flex-start; }
+
+  .mobileCards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
   .dialogBackdrop { align-items: end; padding: 0; }
-  .dialog { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; }
+  .dialog { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; animation: sheetIn var(--duration-drawer) var(--ease-drawer) both; }
+  .dialogGrid { grid-template-columns: 1fr; }
 }
-.dialogSubtitle { padding: 14px 20px 0; color: hsl(var(--muted-foreground)); font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rowEnter {
+    animation: backdropIn 120ms ease-out both;
+    animation-delay: 0ms;
+  }
+
+  .dialogBackdrop,
+  .dialog,
+  .dialogError {
+    animation: backdropIn 120ms ease-out both;
+  }
+
+  .choice,
+  .tableRow {
+    transition: none;
+  }
+}
 
 @keyframes backdropIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes rowEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes errorIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes dialogIn {
@@ -251,15 +520,4 @@
 @keyframes sheetIn {
   from { opacity: 0.9; transform: translateY(100%); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-@media (max-width: 767px) {
-  .dialog { animation: sheetIn var(--duration-drawer) var(--ease-drawer) both; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dialogBackdrop,
-  .dialog {
-    animation: backdropIn 120ms ease-out both;
-  }
 }
