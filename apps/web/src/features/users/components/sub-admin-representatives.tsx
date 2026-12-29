@@ -40,26 +40,103 @@ export function SubAdminRepresentatives() {
   const [appointment, setAppointment] = useState<AppointmentTarget | null>(null);
   const [revocation, setRevocation] = useState<RevokeTarget | null>(null);
   const subAdminRoles = (roles.data ?? []).filter((role) => role.role === "CR" || role.role === "CO_CR");
+  const searchTerm = nameSearch.trim().toLocaleLowerCase();
+  const departments =
+    college.data?.departments.filter(
+      (department) => department.isActive && (!departmentId || department.id === departmentId),
+    ) ??
+    [];
+  const hasSearchResults =
+    !searchTerm ||
+    subAdminRoles.some(
+      (role) =>
+        role.name.toLocaleLowerCase().includes(searchTerm) &&
+        (!departmentId || role.department?.id === departmentId),
+    );
+  const isLoading = college.isPending || roles.isPending;
 
   return (
-    <section className="portal-page">
-      <header className="portal-heading"><h1>CR and Co-CR</h1></header>
-      <p className="portal-info">Each batch has one CR and one Co-CR. They have the same powers.</p>
-      <div className="cr-toolbar">
-        <label><span>Department</span><select aria-label="Filter by department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">All departments</option>{college.data?.departments.filter((department) => department.isActive).map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}</select></label>
-        <label className="cr-search"><span>Search representatives</span><input aria-label="Search representatives by name" value={nameSearch} onChange={(event) => setNameSearch(event.target.value)} placeholder="Search a name" /></label>
+    <section className="portal-page cr-page">
+      <header className="cr-page-heading">
+        <h1>CR and Co-CR</h1>
+        <p>Each batch has one CR and one Co-CR. They have the same powers.</p>
+      </header>
+      <div className="cr-toolbar" role="group" aria-label="Filter batch representatives">
+        <label>
+          <span>Department</span>
+          <select aria-label="Filter by department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
+            <option value="">All departments</option>
+            {college.data?.departments
+              .filter((department) => department.isActive)
+              .map((department) => (
+                <option value={department.id} key={department.id}>
+                  {department.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="cr-search">
+          <span>Search representatives</span>
+          <input
+            aria-label="Search representatives by name"
+            value={nameSearch}
+            onChange={(event) => setNameSearch(event.target.value)}
+            placeholder="Search a name"
+          />
+        </label>
       </div>
-      {college.isPending || roles.isPending ? <LoadingState label="Loading batches…" /> : null}
-      {college.isError ? <ErrorState title="Could not load your college" description={getErrorMessage(college.error)} onRetry={() => void college.refetch()} /> : null}
-      {roles.isError ? <ErrorState title="Could not load representatives" description={getErrorMessage(roles.error)} onRetry={() => void roles.refetch()} /> : null}
-      {!college.isPending && !college.isError && college.data?.departments.filter((department) => department.isActive && (!departmentId || department.id === departmentId)).length === 0 ? <EmptyState title="No departments found." /> : null}
-      {college.data && !college.isPending && !college.isError ? (
-        <div className="portal-table cr-table">
-          <div className="portal-table-head"><span>Department</span><span>Batch</span><span>CR</span><span>Co-CR</span><span>Actions</span></div>
-          {college.data.departments.filter((department) => department.isActive && (!departmentId || department.id === departmentId)).map((department) => (
-            <DepartmentBatchRows key={department.id} collegeId={collegeId} department={department} roles={subAdminRoles} search={nameSearch} onAppoint={setAppointment} onRevoke={(role) => setRevocation({ role })} />
+      {isLoading ? <LoadingState label="Loading batches…" /> : null}
+      {college.isError ? (
+        <ErrorState
+          title="Could not load your college"
+          description={getErrorMessage(college.error)}
+          onRetry={() => void college.refetch()}
+        />
+      ) : null}
+      {roles.isError ? (
+        <ErrorState
+          title="Could not load representatives"
+          description={getErrorMessage(roles.error)}
+          onRetry={() => void roles.refetch()}
+        />
+      ) : null}
+      {!isLoading && !college.isError && !roles.isError && departments.length === 0 ? (
+        <EmptyState title="No departments found." />
+      ) : null}
+      {!isLoading && !college.isError && !roles.isError && departments.length > 0 && !hasSearchResults ? (
+        <EmptyState
+          title="No representatives found"
+          description="Try another name or clear the department filter."
+        />
+      ) : null}
+      {college.data && !isLoading && !college.isError && !roles.isError && departments.length > 0 && hasSearchResults ? (
+        <table className="portal-table cr-table" aria-label="Batch representative assignments">
+          <colgroup>
+            <col className="cr-batch-column" />
+            <col className="cr-representative-column" />
+            <col className="cr-representative-column" />
+            <col className="cr-actions-column" />
+          </colgroup>
+          <thead className="cr-table-head">
+            <tr>
+              <th scope="col">Batch</th>
+              <th scope="col">CR</th>
+              <th scope="col">Co-CR</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          {departments.map((department) => (
+            <DepartmentBatchRows
+              key={department.id}
+              collegeId={collegeId}
+              department={department}
+              roles={subAdminRoles}
+              search={nameSearch}
+              onAppoint={setAppointment}
+              onRevoke={(role) => setRevocation({ role })}
+            />
           ))}
-        </div>
+        </table>
       ) : null}
       {appointment ? <AppointmentDialog target={appointment} roles={subAdminRoles} onClose={() => setAppointment(null)} /> : null}
       {revocation ? <RevokeDialog target={revocation} onClose={() => setRevocation(null)} /> : null}
@@ -76,9 +153,30 @@ function DepartmentBatchRows({ collegeId, department, roles, search, onAppoint, 
   onRevoke: (role: RoleAssignment) => void;
 }) {
   const sessions = useDepartmentSessions(department.id);
-  if (sessions.isPending) return <div className="cr-row-state">Loading {department.name} batches…</div>;
-  if (sessions.isError) return <div className="cr-row-state cr-row-error">{getErrorMessage(sessions.error)}</div>;
-  if (sessions.data?.sessions.length === 0) return <div className="cr-row-state">No batches in {department.name}.</div>;
+  const departmentHeading = (
+    <tr className="cr-department-row">
+      <th scope="rowgroup" colSpan={4}>
+        {department.name}
+      </th>
+    </tr>
+  );
+  const departmentRowState = (message: string, isError = false) => (
+    <tr className="cr-state-row">
+      <td className={`cr-row-state${isError ? " cr-row-error" : ""}`} colSpan={4}>
+        {message}
+      </td>
+    </tr>
+  );
+
+  if (sessions.isPending) {
+    return <tbody>{departmentHeading}{departmentRowState(`Loading ${department.name} batches…`)}</tbody>;
+  }
+  if (sessions.isError) {
+    return <tbody>{departmentHeading}{departmentRowState(getErrorMessage(sessions.error), true)}</tbody>;
+  }
+  if (sessions.data?.sessions.length === 0) {
+    return <tbody>{departmentHeading}{departmentRowState(`No batches in ${department.name}.`)}</tbody>;
+  }
 
   const query = search.trim().toLocaleLowerCase();
   const batches = (sessions.data?.sessions ?? []).map((session) => ({ collegeId, department: { id: department.id, name: department.name }, session }));
@@ -86,30 +184,131 @@ function DepartmentBatchRows({ collegeId, department, roles, search, onAppoint, 
     const assigned = roles.filter((role) => role.department?.id === department.id && role.session?.id === batch.session.id);
     return !query || assigned.some((role) => role.name.toLocaleLowerCase().includes(query));
   });
+  if (query && visible.length === 0) return null;
 
-  return <>{visible.map((batch) => {
-    const assigned = roles.filter((role) => role.department?.id === department.id && role.session?.id === batch.session.id);
-    const cr = assigned.find((role) => role.role === "CR");
-    const coCr = assigned.find((role) => role.role === "CO_CR");
-    return <div className="portal-table-row cr-table-row" key={batch.session.id}>
-      <span className="cr-cell"><small className="cr-mobile-label">DEPARTMENT</small><strong>{department.name}</strong></span>
-      <span className="cr-cell cr-batch-cell"><small className="cr-mobile-label">BATCH</small><span className="portal-chip">{batch.session.name}</span></span>
-      <span className="cr-cell"><small className="cr-mobile-label">CR</small><RepresentativeCell role={cr} label="CR" /></span>
-      <span className="cr-cell"><small className="cr-mobile-label">CO-CR</small><RepresentativeCell role={coCr} label="Co-CR" /></span>
-      <div className="cr-mobile-actions">
-        {cr ? <><Button size="sm" variant="outline" onClick={() => onAppoint({ batch, role: "CR", replaceRoleId: cr.id })}>Replace CR</Button><Button size="sm" variant="outline" className="cr-danger-button" onClick={() => onRevoke(cr)}>Revoke CR</Button></> : <Button size="sm" onClick={() => onAppoint({ batch, role: "CR" })}>Appoint CR</Button>}
-        {coCr ? <><Button size="sm" variant="outline" onClick={() => onAppoint({ batch, role: "CO_CR", replaceRoleId: coCr.id })}>Replace Co-CR</Button><Button size="sm" variant="outline" className="cr-danger-button" onClick={() => onRevoke(coCr)}>Revoke Co-CR</Button></> : <Button size="sm" onClick={() => onAppoint({ batch, role: "CO_CR" })}>Appoint Co-CR</Button>}
-      </div>
-      <div className="cr-actions"><DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="outline" className="cr-more-button" aria-label={`Actions for ${department.name} ${batch.session.name}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
-        {cr ? <><DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CR", replaceRoleId: cr.id })}>Replace CR</DropdownMenuItem><DropdownMenuItem className="danger-action" onSelect={() => onRevoke(cr)}>Revoke CR</DropdownMenuItem></> : <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CR" })}>Appoint CR</DropdownMenuItem>}
-        {coCr ? <><DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CO_CR", replaceRoleId: coCr.id })}>Replace Co-CR</DropdownMenuItem><DropdownMenuItem className="danger-action" onSelect={() => onRevoke(coCr)}>Revoke Co-CR</DropdownMenuItem></> : <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CO_CR" })}>Appoint Co-CR</DropdownMenuItem>}
-      </DropdownMenuContent></DropdownMenu></div>
-    </div>;
-  })}{visible.length === 0 ? <div className="cr-row-state">No batches match that name.</div> : null}</>;
+  return (
+    <tbody>
+      {departmentHeading}
+      {visible.map((batch) => {
+        const assigned = roles.filter(
+          (role) => role.department?.id === department.id && role.session?.id === batch.session.id,
+        );
+        const cr = assigned.find((role) => role.role === "CR");
+        const coCr = assigned.find((role) => role.role === "CO_CR");
+        return (
+          <tr className="cr-table-row" key={batch.session.id}>
+            <td className="cr-cell cr-batch-cell">
+              <small className="cr-mobile-label">BATCH</small>
+              <span className="portal-chip">{batch.session.name}</span>
+            </td>
+            <td className="cr-cell">
+              <small className="cr-mobile-label">CR</small>
+              <RepresentativeCell role={cr} />
+            </td>
+            <td className="cr-cell">
+              <small className="cr-mobile-label">CO-CR</small>
+              <RepresentativeCell role={coCr} />
+            </td>
+            <td className="cr-actions-cell">
+              <div className="cr-actions">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      className="cr-more-button"
+                      aria-label={`Actions for ${department.name} ${batch.session.name}`}
+                    >
+                      <MoreHorizontal aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {cr ? (
+                      <>
+                        <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CR", replaceRoleId: cr.id })}>
+                          Replace CR
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="danger-action" onSelect={() => onRevoke(cr)}>
+                          Revoke CR
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CR" })}>
+                        Appoint CR
+                      </DropdownMenuItem>
+                    )}
+                    {coCr ? (
+                      <>
+                        <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CO_CR", replaceRoleId: coCr.id })}>
+                          Replace Co-CR
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="danger-action" onSelect={() => onRevoke(coCr)}>
+                          Revoke Co-CR
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      <DropdownMenuItem onSelect={() => onAppoint({ batch, role: "CO_CR" })}>
+                        Appoint Co-CR
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div className="cr-mobile-actions">
+                {cr ? (
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => onAppoint({ batch, role: "CR", replaceRoleId: cr.id })}>
+                      Replace CR
+                    </Button>
+                    <Button size="sm" variant="outline" className="cr-danger-button" onClick={() => onRevoke(cr)}>
+                      Revoke CR
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" onClick={() => onAppoint({ batch, role: "CR" })}>
+                    Appoint CR
+                  </Button>
+                )}
+                {coCr ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onAppoint({ batch, role: "CO_CR", replaceRoleId: coCr.id })}
+                    >
+                      Replace Co-CR
+                    </Button>
+                    <Button size="sm" variant="outline" className="cr-danger-button" onClick={() => onRevoke(coCr)}>
+                      Revoke Co-CR
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" onClick={() => onAppoint({ batch, role: "CO_CR" })}>
+                    Appoint Co-CR
+                  </Button>
+                )}
+              </div>
+            </td>
+          </tr>
+        );
+      })}
+    </tbody>
+  );
 }
 
-function RepresentativeCell({ role, label }: { role?: RoleAssignment; label: string }) {
-  return role ? <span className="portal-person"><span className="portal-avatar cr-avatar">{role.name.charAt(0).toUpperCase()}</span><span className="portal-person-copy"><strong>{role.name}</strong><span className="portal-role-chip cr-role-chip">{label}</span></span></span> : <span className="portal-chip cr-vacant">Vacant</span>;
+function RepresentativeCell({ role }: { role?: RoleAssignment }) {
+  return role ? (
+    <span className="portal-person">
+      <span className="portal-avatar cr-avatar" aria-hidden="true">
+        {role.name.charAt(0).toUpperCase()}
+      </span>
+      <span className="portal-person-copy">
+        <strong>{role.name}</strong>
+      </span>
+    </span>
+  ) : (
+    <span className="portal-chip cr-vacant">Vacant</span>
+  );
 }
 
 function AppointmentDialog({ target, roles, onClose }: { target: AppointmentTarget; roles: RoleAssignment[]; onClose: () => void }) {
