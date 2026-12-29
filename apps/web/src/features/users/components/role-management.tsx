@@ -12,7 +12,7 @@ import { Select } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/api";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatDate, roleLabel, scopeLabel } from "../format";
-import { useAppointCr, useRevokeRole, useRoles, useStudents } from "../hooks";
+import { useAppointCr, useReplaceCr, useRevokeRole, useRoles, useStudents } from "../hooks";
 import type { RoleAssignment, StudentDirectoryItem } from "../types";
 
 const FILTERS = [
@@ -214,7 +214,8 @@ function AppointCrForm() {
 
           <p className="text-xs text-muted-foreground">
             A batch holds one CR and one Co-CR. Appointing over an active holder is refused with{" "}
-            <span className="font-mono">ROLE_SLOT_TAKEN</span> — revoke the old role first.
+            <span className="font-mono">ROLE_SLOT_TAKEN</span> — use Replace on the active assignment to hand the
+            role over in one audited step.
           </p>
         </form>
       </CardContent>
@@ -224,9 +225,41 @@ function AppointCrForm() {
 
 export function RoleRow({ role }: { role: RoleAssignment }) {
   const revoke = useRevokeRole();
+  const replace = useReplaceCr();
   const [isRevoking, setIsRevoking] = useState(false);
+  const [isReplacing, setIsReplacing] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [replaceSearch, setReplaceSearch] = useState("");
+  const [replaceSelectedId, setReplaceSelectedId] = useState("");
+  const [replaceReason, setReplaceReason] = useState("");
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const debouncedReplaceSearch = useDebouncedValue(replaceSearch);
+  const canReplace =
+    (role.role === "CR" || role.role === "CO_CR") &&
+    Boolean(role.college && role.department && role.session);
+  const replaceStudents = useStudents(
+    {
+      collegeId: role.college?.id,
+      departmentId: role.department?.id,
+      sessionId: role.session?.id,
+      q: debouncedReplaceSearch || undefined,
+      limit: 100,
+    },
+    isReplacing && canReplace,
+  );
+  const eligibleStudents = (replaceStudents.data ?? []).filter(
+    (student) =>
+      student.userId !== role.userId &&
+      !student.roles.some((assignment) => assignment.role === "CR" || assignment.role === "CO_CR"),
+  );
+
+  const resetReplace = () => {
+    setReplaceSearch("");
+    setReplaceSelectedId("");
+    setReplaceReason("");
+    setReplaceError(null);
+  };
 
   const handleRevoke = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -248,6 +281,31 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
     }
   };
 
+  const handleReplace = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!replaceSelectedId) {
+      setReplaceError("Pick the student who should take over this role");
+      return;
+    }
+
+    setReplaceError(null);
+
+    try {
+      await replace.mutateAsync({
+        roleId: role.id,
+        input: {
+          userId: replaceSelectedId,
+          reason: replaceReason.trim() || undefined,
+        },
+      });
+      setIsReplacing(false);
+      resetReplace();
+    } catch (requestError) {
+      setReplaceError(getErrorMessage(requestError));
+    }
+  };
+
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 p-5">
@@ -264,12 +322,117 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
               Since {formatDate(role.assignedAt)} · {role.expiresAt ? `Expires ${formatDate(role.expiresAt)}` : "No expiry"}
             </p>
           </div>
-          {isRevoking ? null : (
-            <Button size="sm" variant="outline" onClick={() => setIsRevoking(true)}>
-              Revoke role
-            </Button>
+          {isRevoking || isReplacing ? null : (
+            <div className="flex flex-wrap gap-2">
+              {canReplace ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[48px]"
+                  onClick={() => {
+                    resetReplace();
+                    setIsRevoking(false);
+                    setIsReplacing(true);
+                  }}
+                >
+                  Replace {roleLabel(role.role)}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-[48px]"
+                onClick={() => {
+                  setError(null);
+                  setIsReplacing(false);
+                  setIsRevoking(true);
+                }}
+              >
+                Revoke role
+              </Button>
+            </div>
           )}
         </div>
+
+        {isReplacing ? (
+          <form className="flex flex-col gap-2 rounded-md border bg-muted/30 p-4" onSubmit={handleReplace} noValidate>
+            <p className="text-sm font-medium">
+              Replace {roleLabel(role.role)} for {role.name}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              The replacement must be a verified student in {scopeLabel(role)}. {role.name} loses the role as soon as
+              you confirm.
+            </p>
+            <SearchInput
+              label={`Search students in ${scopeLabel(role)}`}
+              value={replaceSearch}
+              onChange={setReplaceSearch}
+              placeholder="Search by name or registration number…"
+            />
+            {replaceStudents.isError ? (
+              <p className="text-sm text-destructive" role="alert">
+                {getErrorMessage(replaceStudents.error)}
+              </p>
+            ) : null}
+            <Select
+              aria-label="Replacement student"
+              value={replaceSelectedId}
+              onChange={(event) => {
+                setReplaceSelectedId(event.target.value);
+                setReplaceError(null);
+              }}
+              disabled={replaceStudents.isPending || eligibleStudents.length === 0}
+            >
+              <option value="">
+                {replaceStudents.isPending
+                  ? "Searching students…"
+                  : eligibleStudents.length === 0
+                    ? "No eligible students found"
+                    : "Select a student"}
+              </option>
+              {eligibleStudents.map((student) => (
+                <option key={student.userId} value={student.userId}>
+                  {student.name} · {student.regNo}
+                </option>
+              ))}
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Current {roleLabel(role.role)}s and students already holding a representative role in this batch are
+              hidden. Search by a different name if the list is empty.
+            </p>
+            <input
+              type="text"
+              value={replaceReason}
+              onChange={(event) => setReplaceReason(event.target.value)}
+              placeholder="Reason (optional, up to 300 characters)"
+              className={INPUT_CLASS}
+              aria-label="Replacement reason"
+              maxLength={300}
+            />
+            {replaceError ? <FieldError>{replaceError}</FieldError> : null}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" className="min-h-[48px]" disabled={replace.isPending || !replaceSelectedId}>
+                {replace.isPending ? "Replacing…" : "Confirm replacement"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="min-h-[48px]"
+                onClick={() => {
+                  setIsReplacing(false);
+                  resetReplace();
+                }}
+                disabled={replace.isPending}
+              >
+                Cancel
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              The old role is revoked in the same transaction and both changes stay in the audit trail.
+            </p>
+          </form>
+        ) : null}
 
         {isRevoking ? (
           <form className="flex flex-col gap-2 rounded-md border bg-muted/30 p-4" onSubmit={handleRevoke} noValidate>
@@ -286,14 +449,15 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
               maxLength={500}
             />
             {error ? <FieldError>{error}</FieldError> : null}
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" variant="destructive" disabled={revoke.isPending}>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" variant="destructive" className="min-h-[48px]" disabled={revoke.isPending}>
                 {revoke.isPending ? "Revoking…" : "Confirm revocation"}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
+                className="min-h-[48px]"
                 onClick={() => {
                   setIsRevoking(false);
                   setReason("");

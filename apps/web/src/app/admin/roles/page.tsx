@@ -15,7 +15,7 @@ export default function AdminRolesPage() {
         <AdminNav />
         <PageHeader
           title="Roles"
-          description="Appoint the CR and Co-CR of a batch, review active roles and revoke a role with a reason. One batch holds one CR and one Co-CR; history is kept (A.2)."
+          description="Appoint, replace or revoke the CR and Co-CR of a batch with a reason. One batch holds one CR and one Co-CR; history is kept (A.2)."
         />
         <Tabs defaultValue="assignments">
           <TabsList className="sm:w-[30rem]">

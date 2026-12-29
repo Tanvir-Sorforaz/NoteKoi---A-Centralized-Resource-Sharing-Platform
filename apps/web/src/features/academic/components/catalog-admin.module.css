@@ -39,6 +39,19 @@
   font-size: 13px;
 }
 
+.semesterFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.semesterFilterRow select {
+  min-width: 180px;
+  height: 48px;
+  flex: 1 1 180px;
+}
+
 .filterNote {
   max-width: 360px;
   margin-left: auto;

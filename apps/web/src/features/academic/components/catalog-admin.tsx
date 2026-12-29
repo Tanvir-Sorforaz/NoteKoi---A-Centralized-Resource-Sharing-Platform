@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/api";
-import { useCatalogEntries, useCourseList, useCreateCatalogEntry, useDepartmentList, useFixedSemesters, useRemoveCatalogEntry, useRenameCatalogEntry } from "../hooks";
+import { useCatalogEntries, useCourseList, useCreateCatalogEntry, useDepartmentList, useFixedSemesters, useRemoveCatalogEntry, useRenameCatalogEntry, useRenameSemester } from "../hooks";
 import type { CatalogEntryCreateInput, CatalogEntryView } from "../types";
 import styles from "./catalog-admin.module.css";
 
@@ -30,6 +30,9 @@ export function CatalogAdmin() {
   const [renameError, setRenameError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<CatalogEntryView | null>(null);
   const [removeError, setRemoveError] = useState("");
+  const [semesterRenameOpen, setSemesterRenameOpen] = useState(false);
+  const [semesterRenameValue, setSemesterRenameValue] = useState("");
+  const [semesterRenameError, setSemesterRenameError] = useState("");
 
   const semesters = useFixedSemesters();
   const departments = useDepartmentList({ status: "all" });
@@ -39,6 +42,7 @@ export function CatalogAdmin() {
   const addCatalogEntry = useCreateCatalogEntry();
   const renameCatalogEntry = useRenameCatalogEntry();
   const removeCatalogEntry = useRemoveCatalogEntry();
+  const renameSemester = useRenameSemester();
 
   const selectedSemesterName = semesters.data?.find((semester) => semester.id === semesterId)?.name;
   const selectedDepartmentName = departments.data?.find((department) => department.id === departmentId)?.name;
@@ -140,6 +144,36 @@ export function CatalogAdmin() {
     }
   };
 
+  const openSemesterRename = () => {
+    if (!semesterId) return;
+    setSemesterRenameValue(selectedSemesterName ?? "");
+    setSemesterRenameError("");
+    setSemesterRenameOpen(true);
+  };
+
+  const closeSemesterRename = () => {
+    if (renameSemester.isPending) return;
+    setSemesterRenameOpen(false);
+    setSemesterRenameError("");
+  };
+
+  const saveSemesterRename = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!semesterId) return;
+    const trimmed = semesterRenameValue.trim();
+    if (trimmed.length < 2) {
+      setSemesterRenameError("Semester name must be at least 2 characters.");
+      return;
+    }
+    setSemesterRenameError("");
+    try {
+      await renameSemester.mutateAsync({ semesterId, name: trimmed });
+      setSemesterRenameOpen(false);
+    } catch (error) {
+      setSemesterRenameError(getErrorMessage(error));
+    }
+  };
+
   const confirmRemove = async () => {
     if (!removeTarget) return;
     setRemoveError("");
@@ -162,13 +196,31 @@ export function CatalogAdmin() {
       </div>
 
       <div className={styles.toolbar}>
-        <label className={styles.filter}>
-          <span>Semester</span>
-          <Select aria-label="Browse catalog by semester" value={semesterId} onChange={(event) => setSemesterId(event.target.value)}>
-            <option value="">Choose a semester</option>
-            {semesters.data?.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
-          </Select>
-        </label>
+        <div className={styles.filter}>
+          <label htmlFor="catalog-semester-filter">Semester</label>
+          <div className={styles.semesterFilterRow}>
+            <Select
+              id="catalog-semester-filter"
+              aria-label="Browse catalog by semester"
+              value={semesterId}
+              onChange={(event) => setSemesterId(event.target.value)}
+            >
+              <option value="">Choose a semester</option>
+              {semesters.data?.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[48px]"
+              disabled={!semesterId}
+              onClick={openSemesterRename}
+              aria-label={selectedSemesterName ? `Rename ${selectedSemesterName}` : "Rename selected semester"}
+            >
+              Rename semester
+            </Button>
+          </div>
+        </div>
         <label className={styles.filter}>
           <span>Department</span>
           <Select aria-label="Browse catalog by department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
@@ -406,6 +458,43 @@ export function CatalogAdmin() {
               <Button type="submit" disabled={!renameValue.trim() || renameCatalogEntry.isPending}>
                 {renameCatalogEntry.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
                 {renameCatalogEntry.isPending ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </form>
+        </CatalogDialog>
+      ) : null}
+
+      {semesterRenameOpen ? (
+        <CatalogDialog title="Rename semester" onClose={closeSemesterRename} busy={renameSemester.isPending}>
+          <form onSubmit={(event) => void saveSemesterRename(event)} className={styles.dialogForm} noValidate>
+            <label className={styles.dialogField}>
+              <span>Semester name</span>
+              <Input
+                autoFocus
+                value={semesterRenameValue}
+                disabled={renameSemester.isPending}
+                onChange={(event) => {
+                  setSemesterRenameValue(event.target.value);
+                  setSemesterRenameError("");
+                }}
+                maxLength={80}
+                minLength={2}
+                placeholder="e.g. Semester 1"
+              />
+            </label>
+            <p className={styles.dialogHint}>
+              This changes the semester label everywhere it appears, including the library and upload screens. Files
+              already in this semester stay where they are.
+            </p>
+            {semesterRenameValue.trim().length === 1 ? (
+              <p className={styles.fieldError}>Semester name must be at least 2 characters.</p>
+            ) : null}
+            {semesterRenameError ? <p className={styles.dialogError} role="alert">{semesterRenameError}</p> : null}
+            <div className={styles.dialogActions}>
+              <Button type="button" variant="outline" onClick={closeSemesterRename} disabled={renameSemester.isPending}>Cancel</Button>
+              <Button type="submit" disabled={semesterRenameValue.trim().length < 2 || renameSemester.isPending}>
+                {renameSemester.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                {renameSemester.isPending ? "Saving…" : "Save rename"}
               </Button>
             </div>
           </form>
