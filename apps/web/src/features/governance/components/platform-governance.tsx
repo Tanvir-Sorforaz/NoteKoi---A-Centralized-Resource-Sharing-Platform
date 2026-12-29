@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { StatePanel } from "@/components/state-panel";
+import { LoadingState } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,8 +59,8 @@ export function PlatformGovernance({ platformAdmin }: { platformAdmin: boolean }
         <CardHeader><CardTitle className="text-lg">Escalations</CardTitle></CardHeader>
         <CardContent>
           {escalations.isPending ? <LoadingState label="Loading escalations…" /> : null}
-          {escalations.isError ? <ErrorState title="Could not load escalations" onRetry={() => void escalations.refetch()} /> : null}
-          {escalations.data?.length === 0 ? <EmptyState title="No open escalations" /> : null}
+          {escalations.isError ? <StatePanel variant="error" title="Could not load escalations" action={<Button type="button" variant="outline" onClick={() => void escalations.refetch()}>Retry</Button>} /> : null}
+          {escalations.data?.length === 0 ? <StatePanel variant="queue" title="No open escalations" description="Escalated reports and deletion requests requiring a decision appear here." /> : null}
           <ul className="flex flex-col gap-3">
             {escalations.data?.map((escalation) => (
               <li key={escalation.id} className="rounded-md border p-4">
@@ -95,18 +96,28 @@ export function PlatformGovernance({ platformAdmin }: { platformAdmin: boolean }
       {platformAdmin ? (
         <>
           <Card>
-            <CardHeader><CardTitle className="text-lg">Platform override</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle className="text-lg">Platform override</CardTitle>
+              <p className="text-xs text-muted-foreground">Exceptional governance path only. Every override requires a mandatory justification and writes an immutable audit entry.</p>
+            </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <Input value={overrideId} onChange={(event) => setOverrideId(event.target.value)} placeholder="Resource UUID" />
               <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Optional replacement title" />
-              <textarea
-                rows={3}
-                maxLength={1000}
-                value={justification}
-                onChange={(event) => setJustification(event.target.value)}
-                placeholder="Mandatory justification (10–1000 characters)"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              />
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <label htmlFor="override-justification">Justification</label>
+                  <span className="nk-tabular">{justification.trim().length} / 1000</span>
+                </div>
+                <textarea
+                  id="override-justification"
+                  rows={3}
+                  maxLength={1000}
+                  value={justification}
+                  onChange={(event) => setJustification(event.target.value)}
+                  placeholder="Mandatory justification (10–1000 characters)"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={() => void submitOverride("update")}>Override update</Button>
                 <Button type="button" variant="destructive" onClick={() => void submitOverride("delete")}>Soft delete</Button>
@@ -118,13 +129,13 @@ export function PlatformGovernance({ platformAdmin }: { platformAdmin: boolean }
             <CardHeader><CardTitle className="text-lg">Audit log</CardTitle></CardHeader>
             <CardContent>
               {auditLogs.isPending ? <LoadingState label="Loading audit logs…" /> : null}
-              {auditLogs.isError ? <ErrorState title="Could not load audit logs" onRetry={() => void auditLogs.refetch()} /> : null}
-              {auditLogs.data?.length === 0 ? <EmptyState title="No audit entries" /> : null}
+              {auditLogs.isError ? <StatePanel variant="error" title="Could not load audit logs" action={<Button type="button" variant="outline" onClick={() => void auditLogs.refetch()}>Retry</Button>} /> : null}
+              {auditLogs.data?.length === 0 ? <StatePanel variant="library" title="No audit entries" description="Governance actions and overrides will be recorded here." /> : null}
               <ul className="flex flex-col gap-2">
                 {auditLogs.data?.map((entry) => (
                   <li key={entry.id} className="rounded-md border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{entry.action}</p><Badge variant="outline">{entry.targetType}</Badge></div>
-                    <p className="mt-1 text-xs text-muted-foreground">{entry.actor.name} · {new Date(entry.createdAt).toLocaleString()}</p>
+                    <p className="mt-1 text-xs text-muted-foreground nk-tabular">{entry.actor.name} — {new Date(entry.createdAt).toLocaleString()}</p>
                     {entry.justification ? <p className="mt-2 text-sm">{entry.justification}</p> : null}
                   </li>
                 ))}

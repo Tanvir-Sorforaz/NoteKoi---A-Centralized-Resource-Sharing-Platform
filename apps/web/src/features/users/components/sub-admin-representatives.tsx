@@ -55,7 +55,7 @@ export function SubAdminRepresentatives() {
       {!college.isPending && !college.isError && college.data?.departments.filter((department) => department.isActive && (!departmentId || department.id === departmentId)).length === 0 ? <EmptyState title="No departments found." /> : null}
       {college.data && !college.isPending && !college.isError ? (
         <div className="portal-table cr-table">
-          <div className="portal-table-head"><span>DEPARTMENT</span><span>BATCH</span><span>CR</span><span>CO-CR</span><span>ACTIONS</span></div>
+          <div className="portal-table-head"><span>Department</span><span>Batch</span><span>CR</span><span>Co-CR</span><span>Actions</span></div>
           {college.data.departments.filter((department) => department.isActive && (!departmentId || department.id === departmentId)).map((department) => (
             <DepartmentBatchRows key={department.id} collegeId={collegeId} department={department} roles={subAdminRoles} search={nameSearch} onAppoint={setAppointment} onRevoke={(role) => setRevocation({ role })} />
           ))}

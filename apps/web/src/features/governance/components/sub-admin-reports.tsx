@@ -5,7 +5,10 @@ import { Download, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { StatePanel } from "@/components/state-panel";
 import { Button } from "@/components/ui/button";
+import type { ResourceAudience } from "@/features/resources/types";
+import { AUDIENCE_META } from "@/features/resources/format";
 import { useResourceDetail } from "@/features/resources/hooks";
 import { getErrorMessage } from "@/lib/api";
 import { env } from "@/lib/env";
@@ -63,11 +66,11 @@ export function SubAdminReports() {
         <button type="button" role="tab" aria-selected={tab === "done"} className={tab === "done" ? "active" : ""} onClick={() => { setTab("done"); setSelected(null); }}>Done</button>
       </div>
       {loading ? <div className="portal-state" aria-label="Loading reports"><span className="portal-skeleton" /><span className="portal-skeleton" /></div> : null}
-      {failed ? <div className="portal-state portal-error" role="alert">{getErrorMessage(failed.error)}<button type="button" onClick={() => void failed.refetch()}>Retry</button></div> : null}
-      {!loading && !failed && entries.length === 0 ? <div className="portal-state">{tab === "reports" ? "No reports to handle." : tab === "escalations" ? "Nothing escalated." : "Nothing completed yet."}</div> : null}
+      {failed ? <StatePanel variant="error" title="Could not load reports" description={getErrorMessage(failed.error)} action={<Button type="button" variant="outline" onClick={() => void failed.refetch()}>Retry</Button>} /> : null}
+      {!loading && !failed && entries.length === 0 ? <StatePanel variant="queue" title={tab === "reports" ? "No reports to handle" : tab === "escalations" ? "Nothing escalated" : "Nothing completed yet"} description={tab === "reports" ? "Open reports filed within your college scope appear here." : tab === "escalations" ? "CR and Co-CR escalations requiring college admin review appear here." : "Resolved and dismissed decisions are recorded here."} /> : null}
       {!loading && !failed && entries.length > 0 ? <>
         <div className="portal-table report-table">
-          <div className="portal-table-head"><span>FILE</span><span>UPLOADER</span><span>{tab === "escalations" ? "ESCALATED BY" : "REPORTED BY"}</span><span>REASON</span><span>DATE</span><span>STATUS</span><span>ACTIONS</span></div>
+          <div className="portal-table-head"><span>File</span><span>Uploader</span><span>{tab === "escalations" ? "Escalated by" : "Reported by"}</span><span>Reason</span><span>Date</span><span>Status</span><span>Actions</span></div>
           {entries.map((entry) => <ReportRow key={`${entry.kind}:${entry.item.id}`} entry={entry} onOpen={() => setSelected(entry)} />)}
         </div>
         <div className="report-mobile-list">{entries.map((entry) => <ReportMobileCard key={`${entry.kind}:${entry.item.id}`} entry={entry} onOpen={() => setSelected(entry)} />)}</div>
@@ -188,6 +191,8 @@ function ReportDetailPanel({ entry, readOnly, onClose }: { entry: PortalEntry; r
 
   if (typeof document === "undefined") return null;
   const currentAudience = resource.data?.audience ?? (entry.kind === "report" ? entry.item.resource.audience : entry.item.resource.audience);
+  const audienceMeta = AUDIENCE_META[currentAudience as ResourceAudience] ?? null;
+  const AudienceIcon = audienceMeta?.icon ?? null;
   const downloadHref = `${env.apiBaseUrl}/resources/${encodeURIComponent(fields.resourceId)}/download`;
   const detail = resource.data;
   const confirmText = confirmation?.action === "REMOVE"
@@ -207,22 +212,22 @@ function ReportDetailPanel({ entry, readOnly, onClose }: { entry: PortalEntry; r
           <div><dt>Course</dt><dd>{detail?.course.name ?? (entry.kind === "report" ? entry.item.resource.course.name : entry.item.resource.course.name)}</dd></div>
           <div><dt>Semester</dt><dd>{detail?.semester ?? "Not assigned"}</dd></div>
           <div><dt>Category</dt><dd>{detail?.category ?? "Not assigned"}</dd></div>
-          <div><dt>Audience</dt><dd>{detail?.audience ?? currentAudience}</dd></div>
-          <div><dt>Size</dt><dd>{sizeLabel(detail?.sizeBytes)}</dd></div>
-          <div><dt>Uploader</dt><dd>{detail?.uploader.name ?? fields.uploader.name} · {roleLabel(fields.uploaderRole)}</dd></div>
-          <div><dt>Date added</dt><dd>{dateLabel(detail?.createdAt ?? fields.createdAt)}</dd></div>
+          <div><dt>Audience</dt><dd className="inline-flex items-center gap-1">{AudienceIcon ? <AudienceIcon className="size-3.5" aria-hidden="true" /> : null}{audienceMeta ? audienceMeta.label : currentAudience}</dd></div>
+          <div><dt>Size</dt><dd className="nk-tabular">{sizeLabel(detail?.sizeBytes)}</dd></div>
+          <div><dt>Uploader</dt><dd>{detail?.uploader.name ?? fields.uploader.name}, {roleLabel(fields.uploaderRole)}</dd></div>
+          <div><dt>Date added</dt><dd className="nk-tabular">{dateLabel(detail?.createdAt ?? fields.createdAt)}</dd></div>
         </dl>
         <div className="report-panel-links"><Link href={`/resources/${fields.resourceId}`}><ExternalLink />View</Link><a href={downloadHref}><Download />Download</a></div>
         <section className="report-reason-detail"><h3>{entry.kind === "escalation" ? "Escalation reason" : "Report reason"}</h3><p>{entry.kind === "escalation" && entry.item.report ? `${entry.item.report.reason}\n\nCR note: ${entry.item.reason}` : entry.kind === "escalation" && entry.item.deletionRequest ? `${entry.item.deletionRequest.reason}\n\nCR note: ${entry.item.reason}` : fields.reason}</p></section>
         {!readOnly ? <>
-          <label className="report-note-field">Decision note<textarea rows={4} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setError(""); }} placeholder="Required for every decision" /></label>
+          <label className="report-note-field"><span className="flex items-center justify-between"><span>Decision note</span><span className="text-xs font-normal text-muted-foreground nk-tabular">{note.trim().length} / 500</span></span><textarea rows={4} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setError(""); }} placeholder="Required for every decision (at least 5 characters)" className="text-base sm:text-sm" /></label>
           {error ? <p className="portal-error" role="alert">{error}</p> : null}
           {isDeletionEscalation ? <div className="report-panel-actions"><Button className="portal-approve" onClick={() => void decision("APPROVED")} disabled={pending || note.trim().length < 5}>Approve deletion</Button><Button variant="outline" onClick={() => void decision("DENIED")} disabled={pending || note.trim().length < 5}>Keep file</Button></div> : <>
             <label className="report-note-field">Change visibility<select value={audience} onChange={(event) => setAudience(event.target.value as typeof audience)}><option value="PRIVATE">Private</option><option value="COLLEGE">My college</option><option value="PLATFORM">Everyone</option></select></label>
             <div className="report-panel-actions"><Button className="report-danger-button" onClick={() => setConfirmation({ action: "REMOVE" })} disabled={pending || note.trim().length < 5}>Remove file</Button><Button variant="outline" onClick={() => setConfirmation({ action: "VISIBILITY", audience })} disabled={pending || note.trim().length < 5}>Change visibility</Button></div>
             <div className="report-panel-actions"><Button variant="outline" onClick={() => void decision("DISMISSED")} disabled={pending || note.trim().length < 5}>Dismiss report</Button><Button className="portal-approve" onClick={() => void decision("RESOLVED")} disabled={pending || note.trim().length < 5}>Mark resolved</Button></div>
           </>}
-        </> : <p className="report-readonly-label">Decision recorded · Read only</p>}
+        </> : <p className="report-readonly-label">Decision recorded (read only)</p>}
       </div>
     </aside>
     {confirmation ? <div className="portal-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !pending) setConfirmation(null); }}><section className="portal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="report-confirm-title"><h2 id="report-confirm-title">{confirmation.action === "REMOVE" ? "Remove this file?" : "Change file visibility?"}</h2><p className="portal-info">{confirmText}</p><div className="portal-dialog-actions"><Button variant="outline" onClick={() => setConfirmation(null)} disabled={pending}>Cancel</Button><Button className={confirmation.action === "REMOVE" ? "report-danger-button" : "portal-approve"} onClick={() => void runResourceAction(confirmation)} disabled={pending}>{pending ? "Saving…" : confirmation.action === "REMOVE" ? "Remove file" : "Confirm change"}</Button></div></section></div> : null}

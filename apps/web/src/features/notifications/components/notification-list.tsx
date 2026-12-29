@@ -1,33 +1,16 @@
 "use client";
 
-import { Bell, ChevronLeft, ChevronRight, ExternalLink, MailOpen } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCheck } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { QueueClearIllustration } from "@/components/illustrations/blue-shelf-illustrations";
+import { ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from "../hooks";
-import type { NotificationItem, NotificationType } from "../types";
-
-const notificationTitle: Record<NotificationType, string> = {
-  RESOURCE_APPROVED: "Resource approved",
-  RESOURCE_REJECTED: "Resource needs changes",
-  RESOURCE_SHARED: "Resource shared with your batch",
-  RESOURCE_DELETED: "Resource deleted",
-  DELETION_APPROVED: "Deletion request approved",
-  DELETION_DENIED: "Deletion request denied",
-};
-
-const detailText = (item: NotificationItem): string => {
-  const parts: string[] = [];
-  if (item.payload.resourceTitle) parts.push(item.payload.resourceTitle);
-  if (item.payload.sessionName) parts.push(`Shared with ${item.payload.sessionName}`);
-  if (item.payload.reason) parts.push(item.payload.reason);
-  return parts.join(" · ");
-};
+import type { NotificationItem } from "../types";
+import { NotificationEntry } from "./notification-entry";
 
 export function NotificationList() {
   const [page, setPage] = useState(1);
@@ -35,105 +18,171 @@ export function NotificationList() {
   const notifications = useNotifications(page, unreadOnly);
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
+  const data = notifications.data;
 
-  const onMarkRead = async (id: string) => {
-    try {
-      await markRead.mutateAsync(id);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not mark notification read");
-    }
+  useEffect(() => {
+    if (data && page > Math.max(1, data.totalPages)) setPage(Math.max(1, data.totalPages));
+  }, [data, page]);
+
+  const onRead = (id: string) => {
+    void markRead.mutateAsync(id).catch((error: unknown) =>
+      toast.error(error instanceof Error ? error.message : "Could not mark notification read"),
+    );
   };
 
+  const groups = new Map<string, NotificationItem[]>();
+  for (const item of data?.items ?? []) {
+    const date = new Date(item.createdAt).toLocaleDateString(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+    groups.set(date, [...(groups.get(date) ?? []), item]);
+  }
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title="Notifications"
-        description={notifications.data ? `${notifications.data.unread} unread` : "Updates about your resources"}
+        description="Resource updates and review decisions, in one place."
         actions={
-          <Button type="button" variant="outline" onClick={() => markAll.mutate()} disabled={markAll.isPending || !notifications.data?.unread}>
-            <MailOpen aria-hidden /> Mark all read
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => markAll.mutate()}
+            disabled={markAll.isPending || !data?.unread}
+          >
+            <CheckCheck aria-hidden="true" />
+            {markAll.isPending ? "Marking as read…" : "Mark all read"}
           </Button>
         }
       />
 
-      <label className="flex w-fit items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={unreadOnly}
-          onChange={(event) => {
-            setUnreadOnly(event.target.checked);
-            setPage(1);
-          }}
-          className="size-4 accent-foreground"
-        />
-        Unread only
-      </label>
+      <section className="bs-panel overflow-hidden">
+        {/* Filter toolbar joined to the notification list */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-c)] px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter notifications">
+            <button
+              type="button"
+              aria-pressed={!unreadOnly}
+              onClick={() => {
+                setUnreadOnly(false);
+                setPage(1);
+              }}
+              className={`min-h-[44px] rounded-full border px-4 text-[14px] font-semibold transition-colors ${
+                !unreadOnly
+                  ? "border-[var(--active-nav-bg)] bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]"
+                  : "border-[var(--control)] bg-[var(--panel)] text-[var(--ink)] hover:bg-[var(--app)]"
+              }`}
+            >
+              All updates
+            </button>
+            <button
+              type="button"
+              aria-pressed={unreadOnly}
+              onClick={() => {
+                setUnreadOnly(true);
+                setPage(1);
+              }}
+              className={`min-h-[44px] rounded-full border px-4 text-[14px] font-semibold transition-colors tnum ${
+                unreadOnly
+                  ? "border-[var(--active-nav-bg)] bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]"
+                  : "border-[var(--control)] bg-[var(--panel)] text-[var(--ink)] hover:bg-[var(--app)]"
+              }`}
+            >
+              Unread{data ? ` (${data.unread})` : ""}
+            </button>
+          </div>
+          <span className="text-[13px] font-semibold text-[var(--text-3)] tnum" role="status">
+            {data
+              ? `${data.total} ${unreadOnly ? "unread " : ""}update${data.total === 1 ? "" : "s"}`
+              : "Loading updates…"}
+          </span>
+        </div>
 
-      {notifications.isPending ? <LoadingState label="Loading notifications…" /> : null}
-      {notifications.isError ? (
-        <ErrorState
-          title="Could not load notifications"
-          description={notifications.error instanceof Error ? notifications.error.message : undefined}
-          onRetry={() => void notifications.refetch()}
-        />
-      ) : null}
-      {notifications.data?.items.length === 0 ? (
-        <EmptyState title={unreadOnly ? "No unread notifications" : "You are all caught up"} />
-      ) : null}
+        {notifications.isPending ? (
+          <div className="p-5">
+            <LoadingState label="Loading notifications…" />
+          </div>
+        ) : null}
 
-      <ul className="flex flex-col gap-2">
-        {notifications.data?.items.map((item) => (
-          <li key={item.id}>
-            <NotificationRow item={item} busy={markRead.isPending} onMarkRead={() => void onMarkRead(item.id)} />
-          </li>
-        ))}
-      </ul>
+        {notifications.isError ? (
+          <div className="p-6">
+            <ErrorState title="Could not load notifications" onRetry={() => void notifications.refetch()} />
+          </div>
+        ) : null}
 
-      {notifications.data && notifications.data.totalPages > 1 ? (
+        {!notifications.isError && data?.items.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <QueueClearIllustration />
+            <h2 className="font-display text-[22px] font-bold text-[var(--ink)]">
+              {unreadOnly ? "No unread updates" : "Your inbox is clear"}
+            </h2>
+            <p className="max-w-md text-[15px] text-[var(--text-2)]">
+              {unreadOnly
+                ? "You’ve caught up with your latest resource and review updates."
+                : "You’ll find sharing updates and review decisions here."}
+            </p>
+            {unreadOnly ? (
+              <Button variant="secondary" onClick={() => setUnreadOnly(false)}>
+                View all updates
+              </Button>
+            ) : (
+              <Button asChild variant="secondary">
+                <Link href="/semesters">Browse semesters</Link>
+              </Button>
+            )}
+          </div>
+        ) : null}
+
+        {data && data.items.length > 0 ? (
+          <div className="divide-y divide-[var(--border-c)]">
+            {Array.from(groups, ([date, items]) => (
+              <section key={date} aria-label={date}>
+                <h2 className="border-b border-[var(--border-c)] bg-[var(--app)]/60 px-5 py-2.5 text-[13px] font-semibold text-[var(--text-3)]">
+                  {date}
+                </h2>
+                <ul className="divide-y divide-[var(--border-c)]">
+                  {items.map((item) => (
+                    <li key={item.id}>
+                      <NotificationEntry
+                        item={item}
+                        busy={markRead.isPending || markAll.isPending}
+                        onRead={() => onRead(item.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      {data && data.totalPages > 1 ? (
         <nav aria-label="Notification pages" className="flex items-center justify-center gap-3">
-          <Button type="button" variant="outline" size="icon" aria-label="Previous page" disabled={page <= 1 || notifications.isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))}>
-            <ChevronLeft aria-hidden />
+          <Button
+            variant="secondary"
+            disabled={page <= 1 || notifications.isFetching}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+          >
+            <ArrowLeft aria-hidden="true" />
+            Previous
           </Button>
-          <span className="min-w-28 text-center text-sm text-muted-foreground">Page {notifications.data.page} of {notifications.data.totalPages}</span>
-          <Button type="button" variant="outline" size="icon" aria-label="Next page" disabled={page >= notifications.data.totalPages || notifications.isFetching} onClick={() => setPage((value) => Math.min(notifications.data?.totalPages ?? value, value + 1))}>
-            <ChevronRight aria-hidden />
+          <span className="text-[14px] text-[var(--text-3)] tnum">
+            Page {data.page} of {data.totalPages}
+          </span>
+          <Button
+            variant="secondary"
+            disabled={page >= data.totalPages || notifications.isFetching}
+            onClick={() => setPage((value) => Math.min(data.totalPages, value + 1))}
+          >
+            Next
+            <ArrowRight aria-hidden="true" />
           </Button>
         </nav>
       ) : null}
     </div>
-  );
-}
-
-function NotificationRow({ item, busy, onMarkRead }: { item: NotificationItem; busy: boolean; onMarkRead: () => void }) {
-  const text = detailText(item);
-
-  return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <Bell className={`mt-0.5 size-4 shrink-0 ${item.readAt ? "text-muted-foreground" : "text-foreground"}`} aria-hidden />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="font-medium">{notificationTitle[item.type]}</p>
-              {!item.readAt ? <Badge variant="warning">New</Badge> : null}
-            </div>
-            {text ? <p className="mt-1 break-words text-sm text-muted-foreground">{text}</p> : null}
-            <time className="mt-2 block text-xs text-muted-foreground" dateTime={item.createdAt}>
-              {new Date(item.createdAt).toLocaleString()}
-            </time>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 sm:pl-4">
-          {item.payload.resourceId ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/resources/${item.payload.resourceId}`}>
-                View resource <ExternalLink aria-hidden />
-              </Link>
-            </Button>
-          ) : null}
-          {!item.readAt ? <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onMarkRead}>Mark read</Button> : null}
-        </div>
-      </CardContent>
-    </Card>
   );
 }
