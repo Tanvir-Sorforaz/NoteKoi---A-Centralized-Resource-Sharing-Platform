@@ -14,9 +14,11 @@ import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
+import com.notekoi.core.network.AddFolderGrantsRequest
 import com.notekoi.core.network.ApiErrorMapper
 import com.notekoi.core.network.CreateFolderRequest
 import com.notekoi.core.network.EditResourceRequest
+import com.notekoi.core.network.FolderGrantItem
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.ShareResourcesRequest
 import com.notekoi.core.network.UpdateFolderRequest
@@ -65,11 +67,16 @@ data class MySpaceUiState(
     val teacherBulkMode: Boolean = false,
     val selectedUploadIds: Set<String> = emptySet(),
     val isBulkShareSheetOpen: Boolean = false,
+    val isBulkMoveSheetOpen: Boolean = false,
+    val sharingFolder: FolderItem? = null,
+    val folderGrants: List<FolderGrantItem> = emptyList(),
+    val isFolderGrantsLoading: Boolean = false,
     val isPromotionSheetOpen: Boolean = false,
     val pendingPromotionRequests: List<PromotionRequestItem> = emptyList(),
     val isFolderPickerOpen: Boolean = false,
     val movingResourceId: String? = null,
     val isNewFolderDialogOpen: Boolean = false,
+    val isCreatingFolder: Boolean = false,
     val editingFolder: FolderItem? = null,
     val deletingFolderId: String? = null,
     val availableSessions: List<EntityRef> = emptyList(),
@@ -255,7 +262,7 @@ class MySpaceViewModel @Inject constructor(
                     async { runCatching { api.listPromotionRequests("PENDING").data }.getOrNull() }
                 } else null
                 val sessionsDeferred = if (isTeacher) {
-                    async { runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }.getOrNull() }
+                    async { runCatching { api.listSessions(status = "active", pageSize = 100).data }.getOrNull() }
                 } else null
                 val folderResDeferred = if (canUseFolders && activeFolderId != null) {
                     async {
@@ -542,11 +549,175 @@ class MySpaceViewModel @Inject constructor(
         _uiState.update { it.copy(selectedUploadIds = emptySet()) }
     }
 
+    fun selectAllUploads(ids: List<String>) {
+        _uiState.update { it.copy(selectedUploadIds = ids.toSet()) }
+    }
+
+    fun openBulkMoveSheet() {
+        if (_uiState.value.selectedUploadIds.isEmpty()) return
+        _uiState.update { it.copy(isBulkMoveSheetOpen = true) }
+    }
+
+    fun closeBulkMoveSheet() {
+        _uiState.update { it.copy(isBulkMoveSheetOpen = false) }
+    }
+
+    fun bulkMoveToFolder(folderId: String?) {
+        val resourceIds = _uiState.value.selectedUploadIds.toList()
+        if (resourceIds.isEmpty()) return
+        viewModelScope.launch {
+            var movedCount = 0
+            var lastError: String? = null
+            resourceIds.forEach { resId ->
+                runCatching {
+                    if (folderId == null) {
+                        api.editResourceRaw(resId, buildJsonObject { put("folderId", JsonNull) })
+                    } else {
+                        api.editResource(resId, EditResourceRequest(folderId = folderId))
+                    }
+                }.onSuccess {
+                    movedCount++
+                }.onFailure { err ->
+                    lastError = ApiErrorMapper.fromThrowable(err).message
+                }
+            }
+            loadAll(isRefresh = true)
+            _uiState.update {
+                it.copy(
+                    isBulkMoveSheetOpen = false,
+                    teacherBulkMode = false,
+                    selectedUploadIds = emptySet(),
+                    successMessage = if (movedCount > 0) {
+                        if (folderId != null) "Moved $movedCount uploads to folder" else "Unlinked $movedCount uploads from folder"
+                    } else null,
+                    errorMessage = if (movedCount == 0) (lastError ?: "Could not move uploads") else lastError,
+                )
+            }
+        }
+    }
+
+    fun openShareFolderContents(folderId: String) {
+        val folder = _uiState.value.flatFolders.firstOrNull { it.id == folderId }
+            ?: _uiState.value.folders.firstOrNull { it.id == folderId }
+        if (folder != null) {
+            openFolderSharingSheet(folder)
+            return
+        }
+        viewModelScope.launch {
+            val matchingIds = runCatching {
+                api.listMyResources(folderId = folderId, page = 1, pageSize = 100).data
+                    .map { it.id }
+            }.getOrElse {
+                _uiState.value.uploads
+                    .filter { it.folderId == folderId }
+                    .map { it.id }
+            }
+            if (matchingIds.isEmpty()) {
+                _uiState.update { it.copy(errorMessage = "No uploads in this folder to share yet.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    selectedUploadIds = matchingIds.toSet(),
+                    isBulkShareSheetOpen = true,
+                )
+            }
+            if (_uiState.value.availableSessions.isEmpty()) {
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
+                    .onSuccess { sessions ->
+                        _uiState.update { it.copy(availableSessions = sessions) }
+                    }
+            }
+        }
+    }
+
+    fun openFolderSharingSheet(folder: FolderItem) {
+        _uiState.update {
+            it.copy(
+                sharingFolder = folder,
+                folderGrants = emptyList(),
+                isFolderGrantsLoading = true,
+            )
+        }
+        viewModelScope.launch {
+            if (_uiState.value.availableSessions.isEmpty()) {
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
+                    .onSuccess { sessions ->
+                        _uiState.update { it.copy(availableSessions = sessions) }
+                    }
+            }
+            runCatching { api.listFolderGrants(folder.id).data }
+                .onSuccess { grants ->
+                    _uiState.update { it.copy(folderGrants = grants, isFolderGrantsLoading = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFolderGrantsLoading = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeFolderSharingSheet() {
+        _uiState.update { it.copy(sharingFolder = null, folderGrants = emptyList(), isFolderGrantsLoading = false) }
+    }
+
+    fun addFolderGrants(sessionIds: List<String>) {
+        val folder = _uiState.value.sharingFolder ?: return
+        if (sessionIds.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFolderGrantsLoading = true) }
+            runCatching {
+                api.addFolderGrants(folder.id, AddFolderGrantsRequest(sessionIds = sessionIds, applyToExisting = true))
+            }
+                .onSuccess { res ->
+                    loadAll(isRefresh = true)
+                    _uiState.update {
+                        it.copy(
+                            folderGrants = res.data,
+                            isFolderGrantsLoading = false,
+                            successMessage = "Folder shared with ${sessionIds.size} session(s)",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFolderGrantsLoading = false,
+                            errorMessage = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun removeFolderGrant(sessionId: String) {
+        val folder = _uiState.value.sharingFolder ?: return
+        viewModelScope.launch {
+            runCatching { api.removeFolderGrant(folder.id, sessionId) }
+                .onSuccess {
+                    loadAll(isRefresh = true)
+                    _uiState.update { state ->
+                        state.copy(
+                            folderGrants = state.folderGrants.filterNot { it.sessionId == sessionId },
+                            successMessage = "Session removed from folder",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(errorMessage = ApiErrorMapper.fromThrowable(err).message) }
+                }
+        }
+    }
+
     fun openBulkShareSheet() {
         _uiState.update { it.copy(isBulkShareSheetOpen = true) }
         if (_uiState.value.availableSessions.isEmpty()) {
             viewModelScope.launch {
-                runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
                     .onSuccess { sessions ->
                         _uiState.update { it.copy(availableSessions = sessions) }
                     }
@@ -563,7 +734,7 @@ class MySpaceViewModel @Inject constructor(
         }
         if (_uiState.value.availableSessions.isEmpty()) {
             viewModelScope.launch {
-                runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }
+                runCatching { api.listSessions(status = "active", pageSize = 100).data }
                     .onSuccess { sessions ->
                         _uiState.update { it.copy(availableSessions = sessions) }
                     }
@@ -704,13 +875,17 @@ class MySpaceViewModel @Inject constructor(
     }
 
     fun createFolder(name: String, parentId: String? = null) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || _uiState.value.isCreatingFolder) return
         val targetParentId = parentId ?: _uiState.value.activeFolderId
+        _uiState.update { it.copy(isCreatingFolder = true, errorMessage = null) }
         viewModelScope.launch {
-            runCatching { api.createFolder(CreateFolderRequest(name = name.trim(), parentId = targetParentId)) }
+            runCatching { api.createFolder(CreateFolderRequest(name = trimmed, parentId = targetParentId)) }
                 .onSuccess {
                     loadAll(isRefresh = true)
                     _uiState.update {
                         it.copy(
+                            isCreatingFolder = false,
                             isNewFolderDialogOpen = false,
                             successMessage = if (targetParentId != null) "Subfolder created" else "Folder created",
                         )
@@ -718,7 +893,12 @@ class MySpaceViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     val mapped = ApiErrorMapper.fromThrowable(err)
-                    _uiState.update { it.copy(errorMessage = mapped.message) }
+                    _uiState.update {
+                        it.copy(
+                            isCreatingFolder = false,
+                            errorMessage = mapped.message,
+                        )
+                    }
                 }
         }
     }

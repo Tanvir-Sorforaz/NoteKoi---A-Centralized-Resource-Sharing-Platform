@@ -1,20 +1,23 @@
 package com.notekoi.feature.admin
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.notekoi.core.ui.components.NoteKoiMotion
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import kotlinx.coroutines.flow.merge
 
 @Composable
@@ -65,17 +68,16 @@ fun AdminDestinationHost(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            when (destination) {
+    val reducedMotion = rememberIsReducedMotionEnabled()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = { NoteKoiMotion.fadeThrough(reducedMotion) },
+            label = "admin_destination",
+            modifier = Modifier.fillMaxSize(),
+        ) { targetDestination ->
+            when (targetDestination) {
                 AdminDestination.ADMIN_HEALTH -> AdminHealthScreen(
                     state = structureState,
                     onRefresh = { structureViewModel.loadHealth(refreshing = true) },
@@ -190,5 +192,12 @@ fun AdminDestinationHost(
                 )
             }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        )
     }
 }

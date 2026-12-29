@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -51,7 +52,10 @@ import com.notekoi.core.model.SemesterCourseItem
 import com.notekoi.core.model.UserRoleType
 import com.notekoi.core.model.UserType
 import com.notekoi.core.network.NoteKoiApi
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
+import com.notekoi.core.ui.components.rotateByState
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ProtectedBadge
@@ -113,16 +117,21 @@ class UploadViewModel @Inject constructor(
                 emptyList()
             }
             val sessionList = runCatching { api.listSessions().data }.getOrDefault(emptyList())
-            val semesterCourses = runCatching {
-                val semesters = api.listSemesters().data
-                val collected = mutableListOf<SemesterCourseItem>()
-                semesters.forEach { sem ->
-                    runCatching { api.getSemesterDetail(sem.id).data.courses }
-                        .getOrNull()
-                        ?.let { collected.addAll(it) }
-                }
-                collected.distinctBy { it.id }
-            }.getOrDefault(emptyList())
+            val semesterCourses = if (isTeacher) {
+                // Backend requires teacher uploads with semesterCourseId to be linked to that placement.
+                runCatching { api.listTeacherCourses().data }.getOrDefault(emptyList())
+            } else {
+                runCatching {
+                    val semesters = api.listSemesters().data
+                    val collected = mutableListOf<SemesterCourseItem>()
+                    semesters.forEach { sem ->
+                        runCatching { api.getSemesterDetail(sem.id).data.courses }
+                            .getOrNull()
+                            ?.let { collected.addAll(it) }
+                    }
+                    collected.distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
 
             val sessionName = user?.profile?.session?.name
             val availableSessions = buildList {
@@ -214,7 +223,7 @@ class UploadViewModel @Inject constructor(
 @Composable
 fun ProgressiveUploadDialog(
     onDismiss: () -> Unit,
-    onEnqueued: () -> Unit,
+    onEnqueued: (String) -> Unit,
     preselectedCourseId: String? = null,
     preselectedFolderId: String? = null,
     viewModel: UploadViewModel = hiltViewModel(),
@@ -244,6 +253,14 @@ fun ProgressiveUploadDialog(
     var description by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf<List<String>>(emptyList()) }
     var isProtected by remember { mutableStateOf(false) }
+    var showDiscardConfirmation by remember { mutableStateOf(false) }
+    val requestDismiss = {
+        if (selectedUri != null || title.isNotBlank() || description.isNotBlank() || tags.isNotEmpty()) {
+            showDiscardConfirmation = true
+        } else {
+            onDismiss()
+        }
+    }
 
     // Synchronize initial selections from options or parameters
     LaunchedEffect(options.courses, preselectedCourseId) {
@@ -299,12 +316,13 @@ fun ProgressiveUploadDialog(
         fileError = FileValidator.validateFile(resolvedMime, resolvedSize)
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = requestDismiss)
+
+    // Render inside MainActivity's edge-to-edge window (adjustResize) instead of a separate Dialog window
+    // so status bar, 3-button/gesture navigation bar, cutout, and IME insets work reliably on all phones.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
     ) {
         UploadResourceContent(
             options = options,
@@ -373,16 +391,32 @@ fun ProgressiveUploadDialog(
                         folderId = if (options.canUsePersonalFolders) selectedFolder?.id else null,
                         audience = selectedAudience,
                         description = description.takeIf { it.isNotBlank() },
-                        semesterCourseId = if (selectedCategory?.id != null) matchedSemesterCourse?.id else null,
-                        categoryId = selectedCategory?.id,
+                        semesterCourseId = matchedSemesterCourse?.id,
+                        categoryId = if (options.isTeacher) null else selectedCategory?.id,
                         tags = if (tags.isNotEmpty()) tags.joinToString(",") else null,
                         sessionIds = if (selectedAudience == "PERMITTED" && selectedSessions.isNotEmpty()) selectedSessions.joinToString(",") else null,
                         isProtected = isProtected,
                     )
-                    onEnqueued()
+                    onEnqueued(title.trim())
                 }
             },
-            onCloseClick = onDismiss,
+            onCloseClick = requestDismiss,
+        )
+    }
+    if (showDiscardConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmation = false },
+            title = { Text("Discard upload?") },
+            text = { Text("Your selected file and form details will be lost.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardConfirmation = false
+                    onDismiss()
+                }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirmation = false }) { Text("Keep editing") }
+            },
         )
     }
 }
@@ -449,6 +483,8 @@ fun UploadResourceContent(
         disabledReason
     }
 
+    var validationTouched by remember { mutableStateOf(false) }
+
     val fileBadge = when {
         mimeType == "application/pdf" || fileName.endsWith(".pdf", ignoreCase = true) -> "PDF"
         mimeType == "image/png" || fileName.endsWith(".png", ignoreCase = true) -> "PNG"
@@ -461,6 +497,7 @@ fun UploadResourceContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -470,7 +507,9 @@ fun UploadResourceContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -498,23 +537,37 @@ fun UploadResourceContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .windowInsetsPadding(
+                            WindowInsets.ime
+                                .union(WindowInsets.navigationBars)
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = submitHelperText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = if (disabledReason == null) NoteKoiMonoStyle.fontFamily else null,
-                        ),
-                        color = if (disabledReason == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (disabledReason == null || validationTouched) {
+                        Text(
+                            text = submitHelperText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = if (disabledReason == null) NoteKoiMonoStyle.fontFamily else null,
+                            ),
+                            color = if (disabledReason == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Button(
-                        onClick = onSubmitClick,
-                        enabled = disabledReason == null,
+                        onClick = {
+                            if (disabledReason == null) {
+                                onSubmitClick()
+                            } else {
+                                validationTouched = true
+                            }
+                        },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -760,35 +813,43 @@ fun UploadResourceContent(
                     }
                 }
 
-                // Course Category Picker (CR-managed categories for the selected course)
-                var isCategorySheetOpen by remember { mutableStateOf(false) }
-                val courseCategories = remember(selectedCourse?.id, options.semesterCourses) {
-                    options.semesterCourses
-                        .filter { it.courseId == selectedCourse?.id }
-                        .flatMap { it.categories }
-                        .filter { !it.isSystem && !it.id.isNullOrBlank() }
-                        .distinctBy { it.id }
-                }
-                NoteKoiSelectorField(
-                    label = "Course Category (Optional)",
-                    selectedTitle = selectedCategory?.name,
-                    placeholder = if (courseCategories.isEmpty()) "No CR categories for this course" else "Select Course Category",
-                    onClick = { if (courseCategories.isNotEmpty()) isCategorySheetOpen = true },
-                )
-
-                if (isCategorySheetOpen) {
-                    val categoryOptions = listOf(PickerOption("", "None (General)")) +
-                        courseCategories.mapNotNull { cat -> cat.id?.let { PickerOption(it, cat.name) } }
-                    SearchableSingleSelectSheet(
-                        title = "Select Course Category",
-                        groups = listOf(PickerGroup("CR-Managed Categories", categoryOptions)),
-                        selectedId = selectedCategory?.id ?: "",
-                        onSelect = { opt ->
-                            if (opt.id.isEmpty()) onCategoryChange(null)
-                            else onCategoryChange(courseCategories.find { it.id == opt.id })
-                        },
-                        onDismiss = { isCategorySheetOpen = false },
+                if (options.isTeacher) {
+                    Text(
+                        text = "Teacher uploads appear in Sir's slides automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    // Course Category Picker (CR-managed categories for the selected course)
+                    var isCategorySheetOpen by remember { mutableStateOf(false) }
+                    val courseCategories = remember(selectedCourse?.id, options.semesterCourses) {
+                        options.semesterCourses
+                            .filter { it.courseId == selectedCourse?.id }
+                            .flatMap { it.categories }
+                            .filter { !it.isSystem && !it.id.isNullOrBlank() }
+                            .distinctBy { it.id }
+                    }
+                    NoteKoiSelectorField(
+                        label = "Course Category (Optional)",
+                        selectedTitle = selectedCategory?.name,
+                        placeholder = if (courseCategories.isEmpty()) "No CR categories for this course" else "Select Course Category",
+                        onClick = { if (courseCategories.isNotEmpty()) isCategorySheetOpen = true },
+                    )
+
+                    if (isCategorySheetOpen) {
+                        val categoryOptions = listOf(PickerOption("", "None (General)")) +
+                            courseCategories.mapNotNull { cat -> cat.id?.let { PickerOption(it, cat.name) } }
+                        SearchableSingleSelectSheet(
+                            title = "Select Course Category",
+                            groups = listOf(PickerGroup("CR-Managed Categories", categoryOptions)),
+                            selectedId = selectedCategory?.id ?: "",
+                            onSelect = { opt ->
+                                if (opt.id.isEmpty()) onCategoryChange(null)
+                                else onCategoryChange(courseCategories.find { it.id == opt.id })
+                            },
+                            onDismiss = { isCategorySheetOpen = false },
+                        )
+                    }
                 }
             }
 
@@ -823,13 +884,20 @@ fun UploadResourceContent(
                             )
                         }
                         Icon(
-                            imageVector = if (showMoreOptions) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .rotateByState(showMoreOptions),
                         )
                     }
 
-                    AnimatedVisibility(visible = showMoreOptions) {
+                    val optionsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = showMoreOptions,
+                        enter = NoteKoiMotion.expandEnter(optionsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(optionsReducedMotion),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1199,7 +1267,7 @@ fun UploadResourceContent(
                                                     }
                                                 },
                                                 shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                             ) {
                                                 Text("Add")
                                             }
@@ -1208,7 +1276,7 @@ fun UploadResourceContent(
                                                     newTagText = ""
                                                     isAddingTag = false
                                                 },
-                                                modifier = Modifier.size(44.dp),
+                                                modifier = Modifier.size(48.dp),
                                             ) {
                                                 Icon(Icons.Outlined.Close, contentDescription = "Cancel tag")
                                             }

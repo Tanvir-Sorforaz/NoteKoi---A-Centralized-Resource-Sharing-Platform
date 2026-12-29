@@ -139,10 +139,14 @@ class LibraryViewModel @Inject constructor(
         const val PAGE_SIZE = 20
     }
 
+    private var lastObservedUserId: String? = null
+    private var hasObservedSession = false
+
     init {
         sessionManager.state
             .onEach { sessionState ->
                 val user = (sessionState as? SessionState.Authenticated)?.user
+                val userId = user?.id
                 val isCr = user?.roles?.any { it.role == UserRoleType.CR || it.role == UserRoleType.CO_CR } == true
                 val isSubAdmin = user?.roles?.any { it.role == UserRoleType.SUB_ADMIN } == true
                 val isPlatformAdmin = user?.type == UserType.PLATFORM_ADMIN ||
@@ -156,18 +160,36 @@ class LibraryViewModel @Inject constructor(
                 }
 
                 val previousRoleMode = _uiState.value.roleMode
-                _uiState.update {
-                    it.copy(
-                        roleMode = roleMode,
-                        isCr = isCr,
-                        isPlatformAdmin = isPlatformAdmin,
-                        userCollegeId = user?.profile?.college?.id,
-                        userSessionId = user?.profile?.session?.id,
-                    )
-                }
+                val userChanged = hasObservedSession && lastObservedUserId != userId
+                hasObservedSession = true
+                lastObservedUserId = userId
 
-                if (previousRoleMode != roleMode || (roleMode == LibraryRoleMode.GUEST && _uiState.value.items.isEmpty())) {
+                if (userChanged) {
+                    keywordQuery.value = ""
+                    _uiState.update {
+                        LibraryUiState(
+                            roleMode = roleMode,
+                            isCr = isCr,
+                            isPlatformAdmin = isPlatformAdmin,
+                            userCollegeId = user?.profile?.college?.id,
+                            userSessionId = user?.profile?.session?.id,
+                        )
+                    }
                     loadInitialData(roleMode)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            roleMode = roleMode,
+                            isCr = isCr,
+                            isPlatformAdmin = isPlatformAdmin,
+                            userCollegeId = user?.profile?.college?.id,
+                            userSessionId = user?.profile?.session?.id,
+                        )
+                    }
+
+                    if (previousRoleMode != roleMode || (roleMode == LibraryRoleMode.GUEST && _uiState.value.items.isEmpty())) {
+                        loadInitialData(roleMode)
+                    }
                 }
             }
             .launchIn(viewModelScope)
@@ -366,12 +388,12 @@ class LibraryViewModel @Inject constructor(
                 val collegesDeferred = async { runCatching { api.listColleges().data }.getOrDefault(emptyList()) }
                 val deptsDeferred = async {
                     runCatching {
-                        if (colId != null) api.listCollegeDepartments(colId).data else api.listDepartments().data
+                        if (colId != null) api.listCollegeDepartments(colId).data.departments else api.listDepartments().data
                     }.getOrDefault(emptyList())
                 }
                 val sessionsDeferred = async {
                     runCatching {
-                        api.listSessions(departmentId = deptId, status = "ACTIVE", pageSize = 100).data
+                        api.listSessions(departmentId = deptId, status = "active", pageSize = 100).data
                     }.getOrDefault(emptyList())
                 }
                 val coursesDeferred = async {
@@ -403,11 +425,11 @@ class LibraryViewModel @Inject constructor(
             coroutineScope {
                 val deptsDeferred = async {
                     runCatching {
-                        if (college != null) api.listCollegeDepartments(college.id).data else api.listDepartments().data
+                        if (college != null) api.listCollegeDepartments(college.id).data.departments else api.listDepartments().data
                     }.getOrDefault(emptyList())
                 }
                 val sessionsDeferred = async {
-                    runCatching { api.listSessions(status = "ACTIVE", pageSize = 100).data }.getOrDefault(emptyList())
+                    runCatching { api.listSessions(status = "active", pageSize = 100).data }.getOrDefault(emptyList())
                 }
                 val coursesDeferred = async {
                     runCatching { api.listCourses().data }.getOrDefault(emptyList())
@@ -435,7 +457,7 @@ class LibraryViewModel @Inject constructor(
             coroutineScope {
                 val sessionsDeferred = async {
                     runCatching {
-                        api.listSessions(departmentId = department?.id, status = "ACTIVE", pageSize = 100).data
+                        api.listSessions(departmentId = department?.id, status = "active", pageSize = 100).data
                     }.getOrDefault(emptyList())
                 }
                 val coursesDeferred = async {
@@ -597,6 +619,8 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    private val catalogCourseSemesterIds = mutableMapOf<String, String>()
+
     private fun loadCatalogCoursesForTeacher() {
         viewModelScope.launch {
             runCatching {
@@ -604,6 +628,9 @@ class LibraryViewModel @Inject constructor(
                 val all = mutableListOf<SemesterCourseItem>()
                 sems.forEach { sem ->
                     val detail = api.getSemesterDetail(sem.id).data
+                    detail.courses.forEach { item ->
+                        catalogCourseSemesterIds[item.id] = sem.id
+                    }
                     all.addAll(detail.courses)
                 }
                 all.distinctBy { it.id }
@@ -633,8 +660,17 @@ class LibraryViewModel @Inject constructor(
                     }
             } else {
                 val user = (sessionManager.state.value as? SessionState.Authenticated)?.user
-                val deptId = user?.profile?.departments?.firstOrNull()?.id ?: user?.profile?.department?.id ?: ""
-                val semId = _uiState.value.semesters.firstOrNull()?.id ?: ""
+                val deptName = (course.department ?: course.departmentName)?.trim()
+                val teacherDepts = user?.profile?.departments.orEmpty()
+                val deptId = teacherDepts
+                    .firstOrNull { !deptName.isNullOrBlank() && it.name.equals(deptName, ignoreCase = true) }
+                    ?.id
+                    ?: teacherDepts.firstOrNull()?.id
+                    ?: user?.profile?.department?.id
+                    ?: ""
+                val semId = catalogCourseSemesterIds[course.id]
+                    ?: _uiState.value.semesters.firstOrNull()?.id
+                    ?: ""
                 runCatching {
                     api.addTeacherCourse(
                         AddTeacherCourseRequest(

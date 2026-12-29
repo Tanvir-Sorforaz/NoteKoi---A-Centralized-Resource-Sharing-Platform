@@ -603,8 +603,41 @@ fun CrStudentVerificationScreen(
     onLoadMore: () -> Unit,
     onApprove: (String) -> Unit,
     onReject: (String, String) -> Unit,
+    onSelectCollegeFilter: (EntityRef?) -> Unit = {},
+    onSelectDeptFilter: (EntityRef?) -> Unit = {},
 ) {
+    val isGlobalAdmin = state.scope.collegeId == null
     var rejectTarget by remember { mutableStateOf<VerificationCandidateItem?>(null) }
+    var showCollegeFilterSheet by remember { mutableStateOf(false) }
+    var showDeptFilterSheet by remember { mutableStateOf(false) }
+
+    if (showCollegeFilterSheet) {
+        val options = listOf(PickerOption(id = "__ALL__", title = "All Colleges")) +
+            state.colleges.map { PickerOption(id = it.id, title = it.name) }
+        SearchableSingleSelectSheet(
+            title = "Filter by College",
+            groups = listOf(PickerGroup("Colleges", options)),
+            selectedId = state.studentCollegeFilter?.id ?: "__ALL__",
+            onSelect = { opt ->
+                onSelectCollegeFilter(if (opt.id == "__ALL__") null else EntityRef(opt.id, opt.title))
+            },
+            onDismiss = { showCollegeFilterSheet = false },
+        )
+    }
+
+    if (showDeptFilterSheet) {
+        val options = listOf(PickerOption(id = "__ALL__", title = "All Departments")) +
+            state.collegeDepartments.map { PickerOption(id = it.id, title = it.name) }
+        SearchableSingleSelectSheet(
+            title = "Filter by Department",
+            groups = listOf(PickerGroup(state.studentCollegeFilter?.name ?: "Departments", options)),
+            selectedId = state.studentDeptFilter?.id ?: "__ALL__",
+            onSelect = { opt ->
+                onSelectDeptFilter(if (opt.id == "__ALL__") null else EntityRef(opt.id, opt.title))
+            },
+            onDismiss = { showDeptFilterSheet = false },
+        )
+    }
 
     rejectTarget?.let { student ->
         RejectReasonBottomSheet(
@@ -619,74 +652,108 @@ fun CrStudentVerificationScreen(
         )
     }
 
-    PullToRefreshBox(
-        isRefreshing = state.isPendingStudentsRefreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        when {
-            state.isPendingStudentsLoading -> NoteKoiLoadingState("Loading pending students...")
-            state.pendingStudentsError != null && state.pendingStudents.isEmpty() -> NoteKoiErrorState(
-                message = state.pendingStudentsError,
-                onRetry = onRefresh,
-            )
-            state.pendingStudents.isEmpty() -> NoteKoiEmptyState(
-                title = "No pending registrations",
-                description = "All student registrations for your batch have been verified.",
-                icon = Icons.Outlined.HowToReg,
-            )
-            else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(state.pendingStudents, key = { it.profileId }) { student ->
-                        GovernanceCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = student.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = formatShortDate(student.registeredAt),
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (isGlobalAdmin) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NoteKoiSelectorField(
+                    label = "College",
+                    selectedTitle = state.studentCollegeFilter?.name ?: "All Colleges",
+                    onClick = { showCollegeFilterSheet = true },
+                    modifier = Modifier.weight(1f),
+                )
+                NoteKoiSelectorField(
+                    label = "Department",
+                    selectedTitle = state.studentDeptFilter?.name,
+                    placeholder = if (state.studentCollegeFilter == null) "Pick college" else "All depts",
+                    onClick = { showDeptFilterSheet = true },
+                    enabled = state.studentCollegeFilter != null && state.collegeDepartments.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                GovernancePillBadge(
-                                    text = "Reg: ${student.regNo ?: "—"}",
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = student.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+        PullToRefreshBox(
+            isRefreshing = state.isPendingStudentsRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                state.isPendingStudentsLoading -> NoteKoiLoadingState("Loading pending students...")
+                state.pendingStudentsError != null && state.pendingStudents.isEmpty() -> NoteKoiErrorState(
+                    message = state.pendingStudentsError,
+                    onRetry = onRefresh,
+                )
+                state.pendingStudents.isEmpty() -> NoteKoiEmptyState(
+                    title = "No pending registrations",
+                    description = if (isGlobalAdmin) {
+                        val scopeLabel = state.studentCollegeFilter?.name ?: "all colleges"
+                        "All student registrations for $scopeLabel have been verified."
+                    } else {
+                        "All student registrations for your batch have been verified."
+                    },
+                    icon = Icons.Outlined.HowToReg,
+                )
+                else -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(state.pendingStudents, key = { it.profileId }) { student ->
+                            GovernanceCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = student.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = formatShortDate(student.registeredAt),
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
 
-                            val deptSess = listOfNotNull(student.department?.name, student.session?.name)
-                                .joinToString(" · ")
-                            if (deptSess.isNotBlank()) {
-                                Text(
-                                    text = deptSess,
-                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    GovernancePillBadge(
+                                        text = "Reg: ${student.regNo ?: "—"}",
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                    Text(
+                                        text = student.email,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                val deptSess = listOfNotNull(
+                                    if (isGlobalAdmin) student.college?.name else null,
+                                    student.department?.name,
+                                    student.session?.name,
                                 )
-                            }
+                                    .joinToString(" · ")
+                                if (deptSess.isNotBlank()) {
+                                    Text(
+                                        text = deptSess,
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -712,12 +779,13 @@ fun CrStudentVerificationScreen(
                         }
                     }
 
-                    item(key = "students_verify_footer") {
-                        PaginatedFooter(
-                            isLoading = state.isPendingStudentsLoadingMore,
-                            hasMore = state.pendingStudentsHasMore,
-                            onRetry = onLoadMore,
-                        )
+                        item(key = "students_verify_footer") {
+                            PaginatedFooter(
+                                isLoading = state.isPendingStudentsLoadingMore,
+                                hasMore = state.pendingStudentsHasMore,
+                                onRetry = onLoadMore,
+                            )
+                        }
                     }
                 }
             }

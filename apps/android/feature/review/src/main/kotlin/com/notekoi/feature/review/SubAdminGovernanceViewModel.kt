@@ -14,6 +14,7 @@ import com.notekoi.core.network.DeletionRequestItem
 import com.notekoi.core.network.EscalationItem
 import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.network.ReasonRequest
+import com.notekoi.core.network.ReportDecisionRequest
 import com.notekoi.core.network.ReportItem
 import com.notekoi.core.network.RoleAssignmentItem
 import com.notekoi.core.network.StudentDirectoryItem
@@ -32,6 +33,36 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class ReportDecisionAction { RESOLVE, DISMISS }
+
+data class ReportDecisionPrompt(
+    val reportId: String,
+    val resourceTitle: String,
+    val action: ReportDecisionAction,
+)
+
+internal suspend fun submitReportDecision(
+    api: NoteKoiApi,
+    prompt: ReportDecisionPrompt,
+    trimmedNote: String,
+) = runCatching {
+    val body = ReportDecisionRequest(note = trimmedNote)
+    when (prompt.action) {
+        ReportDecisionAction.RESOLVE -> api.resolveReport(prompt.reportId, body)
+        ReportDecisionAction.DISMISS -> api.dismissReport(prompt.reportId, body)
+    }
+}
+
+fun validateReportDecisionNote(raw: String): String? {
+    val trimmed = raw.trim()
+    return when {
+        trimmed.isEmpty() -> "Enter a decision note"
+        trimmed.length < 5 -> "Decision note must be at least 5 non-whitespace characters"
+        trimmed.length > 500 -> "Decision note must be 500 characters or fewer"
+        else -> null
+    }
+}
+
 data class SubAdminScopeInfo(
     val collegeId: String? = null,
     val collegeName: String? = null,
@@ -39,11 +70,14 @@ data class SubAdminScopeInfo(
 
 data class AppointCrSheetState(
     val isOpen: Boolean = false,
+    val college: EntityRef? = null,
     val department: EntityRef? = null,
     val session: EntityRef? = null,
     val student: StudentDirectoryItem? = null,
     val roleType: String = "CR", // CR | CO_CR
     val reason: String = "",
+    val departmentOptions: List<EntityRef> = emptyList(),
+    val isDepartmentsLoading: Boolean = false,
     val sessionOptions: List<EntityRef> = emptyList(),
     val sessionSearchQuery: String = "",
     val sessionPage: Int = 1,
@@ -59,16 +93,21 @@ data class AppointCrSheetState(
 
 data class SubAdminGovernanceUiState(
     val scope: SubAdminScopeInfo = SubAdminScopeInfo(),
+    val colleges: List<EntityRef> = emptyList(),
     val collegeDepartments: List<EntityRef> = emptyList(),
     val snackbarMessage: String? = null,
 
     // 1. Teacher Verification
+    val teacherCollegeFilter: EntityRef? = null,
+    val teacherVerifyDepartments: List<EntityRef> = emptyList(),
+    val isTeacherVerifyDepartmentsLoading: Boolean = false,
     val pendingTeachers: List<VerificationCandidateItem> = emptyList(),
     val isPendingTeachersLoading: Boolean = false,
     val isPendingTeachersRefreshing: Boolean = false,
     val pendingTeachersError: String? = null,
 
     // 2. CR / Co-CR Roles
+    val roleCollegeFilter: EntityRef? = null,
     val roleTypeFilter: String? = null, // null (All) | CR | CO_CR
     val roleDeptFilter: EntityRef? = null,
     val roleSessionFilter: EntityRef? = null,
@@ -122,6 +161,10 @@ data class SubAdminGovernanceUiState(
     val isReportsLoadingMore: Boolean = false,
     val reportsError: String? = null,
     val reportsPaginationError: String? = null,
+    val reportDecisionPrompt: ReportDecisionPrompt? = null,
+    val reportDecisionNote: String = "",
+    val isReportDecisionSubmitting: Boolean = false,
+    val reportDecisionError: String? = null,
 
     // 6. Deletion Requests
     val deletionStatusFilter: String = "PENDING",
@@ -147,6 +190,22 @@ data class SubAdminGovernanceUiState(
     val escalationsError: String? = null,
     val escalationsPaginationError: String? = null,
 )
+
+internal fun isBatchCrRole(role: UserRoleType): Boolean =
+    role == UserRoleType.CR || role == UserRoleType.CO_CR
+
+internal fun filterBatchCrRoles(roles: List<RoleAssignmentItem>): List<RoleAssignmentItem> =
+    roles.filter { isBatchCrRole(it.role) }
+
+internal fun roleBadgeLabel(role: UserRoleType): String = when (role) {
+    UserRoleType.CR -> "CR"
+    UserRoleType.CO_CR -> "COCR"
+    UserRoleType.SUB_ADMIN -> "SA"
+    UserRoleType.PLATFORM_ADMIN -> "PA"
+}
+
+internal fun soleDepartmentOrNull(departments: List<EntityRef>): EntityRef? =
+    departments.singleOrNull()
 
 @HiltViewModel
 class SubAdminGovernanceViewModel @Inject constructor(
@@ -188,8 +247,13 @@ class SubAdminGovernanceViewModel @Inject constructor(
 
     fun ensureLoaded(destination: ReviewDestination) {
         val scope = refreshScope()
+        if (scope.collegeId == null && _uiState.value.colleges.isEmpty()) {
+            loadColleges()
+        }
         if (_uiState.value.collegeDepartments.isEmpty() && !scope.collegeId.isNullOrBlank()) {
             loadCollegeDepartments(scope.collegeId)
+        } else if (scope.collegeId == null && _uiState.value.collegeDepartments.isEmpty()) {
+            loadCollegeDepartments(_uiState.value.roleCollegeFilter?.id)
         }
         val s = _uiState.value
         when (destination) {
@@ -204,11 +268,71 @@ class SubAdminGovernanceViewModel @Inject constructor(
         }
     }
 
-    private fun loadCollegeDepartments(collegeId: String) {
+    private fun loadColleges() {
         viewModelScope.launch {
-            runCatching { api.listCollegeDepartments(collegeId).data }
+            runCatching { api.listColleges().data }
+                .onSuccess { list -> _uiState.update { it.copy(colleges = list) } }
+        }
+    }
+
+    fun setTeacherCollegeFilter(college: EntityRef?) {
+        _uiState.update { it.copy(teacherCollegeFilter = college) }
+        loadPendingTeachers()
+    }
+
+    fun loadTeacherVerifyDepartments(collegeId: String?) {
+        if (collegeId.isNullOrBlank()) {
+            _uiState.update { it.copy(teacherVerifyDepartments = emptyList(), isTeacherVerifyDepartmentsLoading = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTeacherVerifyDepartmentsLoading = true) }
+            runCatching { api.listCollegeDepartments(collegeId).data.departments }
                 .onSuccess { depts ->
-                    _uiState.update { it.copy(collegeDepartments = depts) }
+                    _uiState.update {
+                        it.copy(teacherVerifyDepartments = depts, isTeacherVerifyDepartmentsLoading = false)
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isTeacherVerifyDepartmentsLoading = false) }
+                }
+        }
+    }
+
+    private fun loadCollegeDepartments(collegeId: String?) {
+        viewModelScope.launch {
+            runCatching {
+                if (!collegeId.isNullOrBlank()) {
+                    api.listCollegeDepartments(collegeId).data.departments
+                } else {
+                    api.listDepartments().data
+                }
+            }
+                .onSuccess { depts ->
+                    val soleDept = soleDepartmentOrNull(depts)
+                    var shouldLoadRoleSessions = false
+                    var shouldLoadStudentSessions = false
+                    _uiState.update { s ->
+                        val nextRoleDept = s.roleDeptFilter ?: soleDept
+                        val nextStudentDept = s.studentDeptFilter ?: soleDept
+                        val nextTeacherDept = s.teacherDeptFilter ?: soleDept
+                        shouldLoadRoleSessions = s.roleDeptFilter == null && soleDept != null
+                        shouldLoadStudentSessions = s.studentDeptFilter == null && soleDept != null
+                        s.copy(
+                            collegeDepartments = depts,
+                            roleDeptFilter = nextRoleDept,
+                            studentDeptFilter = nextStudentDept,
+                            teacherDeptFilter = nextTeacherDept,
+                        )
+                    }
+                    if (soleDept != null) {
+                        if (shouldLoadRoleSessions) {
+                            loadRoleSessions(soleDept.id, search = "", reset = true)
+                        }
+                        if (shouldLoadStudentSessions) {
+                            loadStudentFilterSessions(soleDept.id, search = "", reset = true)
+                        }
+                    }
                 }
         }
     }
@@ -217,7 +341,8 @@ class SubAdminGovernanceViewModel @Inject constructor(
     // 1. Teacher Verification
     // -------------------------------------------------------------------------
     fun loadPendingTeachers(refreshing: Boolean = false) {
-        val collegeId = refreshScope().collegeId
+        val scope = refreshScope()
+        val collegeId = scope.collegeId ?: _uiState.value.teacherCollegeFilter?.id
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -287,6 +412,22 @@ class SubAdminGovernanceViewModel @Inject constructor(
     // -------------------------------------------------------------------------
     // 2. CR / Co-CR Roles + Appoint CR Sheet (100+ Sessions)
     // -------------------------------------------------------------------------
+    fun setRoleCollegeFilter(college: EntityRef?) {
+        _uiState.update {
+            it.copy(
+                roleCollegeFilter = college,
+                roleDeptFilter = null,
+                roleSessionFilter = null,
+                roleSessionOptions = emptyList(),
+                roleSessionSearchQuery = "",
+                roleSessionPage = 1,
+                roleSessionHasMore = false,
+            )
+        }
+        loadCollegeDepartments(college?.id)
+        loadRoles()
+    }
+
     fun setRoleTypeFilter(role: String?) {
         if (_uiState.value.roleTypeFilter == role) return
         _uiState.update { it.copy(roleTypeFilter = role) }
@@ -376,15 +517,16 @@ class SubAdminGovernanceViewModel @Inject constructor(
             runCatching {
                 api.listRoles(
                     role = s.roleTypeFilter,
-                    collegeId = scope.collegeId,
+                    collegeId = scope.collegeId ?: s.roleCollegeFilter?.id,
                     departmentId = s.roleDeptFilter?.id,
                     sessionId = s.roleSessionFilter?.id,
                     limit = 100,
                 )
             }.onSuccess { res ->
+                val batchRoles = filterBatchCrRoles(res.data)
                 _uiState.update {
                     it.copy(
-                        roles = res.data,
+                        roles = batchRoles,
                         isRolesLoading = false,
                         isRolesRefreshing = false,
                     )
@@ -414,11 +556,67 @@ class SubAdminGovernanceViewModel @Inject constructor(
 
     fun openAppointCrSheet() {
         val scope = refreshScope()
-        if (_uiState.value.collegeDepartments.isEmpty() && !scope.collegeId.isNullOrBlank()) {
-            loadCollegeDepartments(scope.collegeId)
+        if (scope.collegeId == null && _uiState.value.colleges.isEmpty()) {
+            loadColleges()
+        }
+        val preCollege = if (!scope.collegeId.isNullOrBlank()) {
+            EntityRef(scope.collegeId, scope.collegeName.orEmpty())
+        } else {
+            _uiState.value.roleCollegeFilter
         }
         _uiState.update {
-            it.copy(appointSheet = AppointCrSheetState(isOpen = true))
+            it.copy(
+                appointSheet = AppointCrSheetState(
+                    isOpen = true,
+                    college = preCollege,
+                    departmentOptions = if (!scope.collegeId.isNullOrBlank()) it.collegeDepartments else emptyList(),
+                ),
+            )
+        }
+        if (preCollege != null) {
+            loadAppointDepartments(preCollege.id)
+        }
+    }
+
+    fun selectAppointCollege(college: EntityRef) {
+        _uiState.update {
+            it.copy(
+                appointSheet = it.appointSheet.copy(
+                    college = college,
+                    department = null,
+                    session = null,
+                    student = null,
+                    departmentOptions = emptyList(),
+                    sessionOptions = emptyList(),
+                    sessionSearchQuery = "",
+                    sessionPage = 1,
+                    sessionHasMore = false,
+                    studentOptions = emptyList(),
+                    studentSearchQuery = "",
+                    inlineError = null,
+                ),
+            )
+        }
+        loadAppointDepartments(college.id)
+    }
+
+    private fun loadAppointDepartments(collegeId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isDepartmentsLoading = true)) }
+            runCatching { api.listCollegeDepartments(collegeId).data.departments }
+                .onSuccess { depts ->
+                    _uiState.update {
+                        it.copy(
+                            appointSheet = it.appointSheet.copy(
+                                departmentOptions = depts,
+                                isDepartmentsLoading = false,
+                            ),
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isDepartmentsLoading = false)) }
+                }
         }
     }
 
@@ -528,7 +726,7 @@ class SubAdminGovernanceViewModel @Inject constructor(
             _uiState.update { it.copy(appointSheet = it.appointSheet.copy(isStudentsLoading = true)) }
             runCatching {
                 api.listCollegeStudents(
-                    collegeId = scope.collegeId,
+                    collegeId = scope.collegeId ?: _uiState.value.appointSheet.college?.id,
                     departmentId = deptId,
                     sessionId = sessionId,
                     q = search.trim().ifBlank { null },
@@ -568,14 +766,14 @@ class SubAdminGovernanceViewModel @Inject constructor(
     fun submitAppointCr() {
         val scope = _uiState.value.scope
         val sheet = _uiState.value.appointSheet
-        val collegeId = scope.collegeId
+        val student = sheet.student
+        val collegeId = scope.collegeId ?: sheet.college?.id ?: student?.college?.id
         val deptId = sheet.department?.id
         val sessionId = sheet.session?.id
-        val student = sheet.student
 
         if (collegeId.isNullOrBlank() || deptId.isNullOrBlank() || sessionId.isNullOrBlank() || student == null) {
             _uiState.update {
-                it.copy(appointSheet = it.appointSheet.copy(inlineError = "Select department, session, and student first."))
+                it.copy(appointSheet = it.appointSheet.copy(inlineError = "Select college, department, session, and student first."))
             }
             return
         }
@@ -657,11 +855,12 @@ class SubAdminGovernanceViewModel @Inject constructor(
     }
 
     fun clearStudentFilters() {
+        val soleDept = soleDepartmentOrNull(_uiState.value.collegeDepartments)
         _uiState.update {
             it.copy(
-                studentDeptFilter = null,
+                studentDeptFilter = soleDept,
                 studentSessionFilter = null,
-                studentSessionOptions = emptyList(),
+                studentSessionOptions = if (soleDept != null) it.studentSessionOptions else emptyList(),
                 studentLimit = 50,
             )
         }
@@ -894,17 +1093,104 @@ class SubAdminGovernanceViewModel @Inject constructor(
         }
     }
 
-    fun resolveReport(id: String) = mutateAndRefresh(
-        action = { api.resolveReport(id) },
-        fallbackMessage = "Report resolved",
-        onDone = { loadReports(reset = true) },
-    )
+    fun openReportDecisionDialog(report: ReportItem, action: ReportDecisionAction) {
+        _uiState.update {
+            it.copy(
+                reportDecisionPrompt = ReportDecisionPrompt(
+                    reportId = report.id,
+                    resourceTitle = report.resource?.title ?: "Resource #${report.resourceId.take(8)}",
+                    action = action,
+                ),
+                reportDecisionNote = "",
+                isReportDecisionSubmitting = false,
+                reportDecisionError = null,
+            )
+        }
+    }
 
-    fun dismissReport(id: String) = mutateAndRefresh(
-        action = { api.dismissReport(id) },
-        fallbackMessage = "Report dismissed",
-        onDone = { loadReports(reset = true) },
-    )
+    fun onReportDecisionNoteChange(value: String) {
+        _uiState.update {
+            it.copy(
+                reportDecisionNote = value.take(500),
+                reportDecisionError = null,
+            )
+        }
+    }
+
+    fun dismissReportDecisionDialog() {
+        if (_uiState.value.isReportDecisionSubmitting) return
+        _uiState.update {
+            it.copy(
+                reportDecisionPrompt = null,
+                reportDecisionNote = "",
+                reportDecisionError = null,
+            )
+        }
+    }
+
+    fun confirmReportDecision() {
+        val current = _uiState.value
+        if (current.isReportDecisionSubmitting) return
+        val prompt = current.reportDecisionPrompt ?: return
+        val validationError = validateReportDecisionNote(current.reportDecisionNote)
+        if (validationError != null) {
+            _uiState.update { it.copy(reportDecisionError = validationError) }
+            return
+        }
+
+        val trimmedNote = current.reportDecisionNote.trim()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isReportDecisionSubmitting = true, reportDecisionError = null) }
+            val result = submitReportDecision(api, prompt, trimmedNote)
+            result
+                .onSuccess { res ->
+                    val fallback = if (prompt.action == ReportDecisionAction.RESOLVE) {
+                        "Report resolved"
+                    } else {
+                        "Report dismissed"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isReportDecisionSubmitting = false,
+                            reportDecisionPrompt = null,
+                            reportDecisionNote = "",
+                            reportDecisionError = null,
+                            snackbarMessage = res.message.ifBlank { fallback },
+                        )
+                    }
+                    _mutationEvents.tryEmit(Unit)
+                    loadReports(reset = true)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isReportDecisionSubmitting = false,
+                            reportDecisionError = ApiErrorMapper.fromThrowable(err).message,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun resolveReport(id: String, note: String) {
+        val trimmed = note.trim()
+        if (validateReportDecisionNote(trimmed) != null) return
+        mutateAndRefresh(
+            action = { api.resolveReport(id, ReportDecisionRequest(note = trimmed)) },
+            fallbackMessage = "Report resolved",
+            onDone = { loadReports(reset = true) },
+        )
+    }
+
+    fun dismissReport(id: String, note: String) {
+        val trimmed = note.trim()
+        if (validateReportDecisionNote(trimmed) != null) return
+        mutateAndRefresh(
+            action = { api.dismissReport(id, ReportDecisionRequest(note = trimmed)) },
+            fallbackMessage = "Report dismissed",
+            onDone = { loadReports(reset = true) },
+        )
+    }
 
     // -------------------------------------------------------------------------
     // 6. Deletion Requests

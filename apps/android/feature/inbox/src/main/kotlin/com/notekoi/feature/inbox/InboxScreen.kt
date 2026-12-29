@@ -1,5 +1,11 @@
 package com.notekoi.feature.inbox
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +40,8 @@ import com.notekoi.core.network.NoteKoiApi
 import com.notekoi.core.ui.components.NoteKoiEmptyState
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
+import com.notekoi.core.ui.components.NoteKoiMotion
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
 import com.notekoi.core.ui.theme.NoteKoiTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -192,7 +200,12 @@ fun InboxContent(
                 )
             }
 
-            if (state.unreadCount > 0) {
+            val reducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedVisibility(
+                visible = state.unreadCount > 0,
+                enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(NoteKoiMotion.Durations.fast)),
+                exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(NoteKoiMotion.Durations.instant)),
+            ) {
                 TextButton(
                     onClick = onMarkAllRead,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
@@ -206,29 +219,43 @@ fun InboxContent(
             }
         }
 
-        when {
-            state.isLoading && state.items.isEmpty() -> NoteKoiLoadingState("Loading notifications...")
-            state.errorMessage != null && state.items.isEmpty() -> NoteKoiErrorState(
-                message = state.errorMessage,
-                onRetry = onRetry,
-            )
-            state.items.isEmpty() -> NoteKoiEmptyState(
-                title = "All caught up",
-                description = "Approvals, rejections, and shared resource updates will appear here.",
-                icon = Icons.Outlined.NotificationsNone,
-                actionLabel = "Browse Library",
-                onAction = onBrowseLibrary,
-            )
-            else -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(state.items, key = { it.id }) { item ->
-                    NotificationCard(
-                        item = item,
-                        onClick = { onNotificationClick(item) },
-                    )
+        val inboxStateKey = when {
+            state.isLoading && state.items.isEmpty() -> "loading"
+            state.errorMessage != null && state.items.isEmpty() -> "error"
+            state.items.isEmpty() -> "empty"
+            else -> "ready"
+        }
+        val contentReducedMotion = rememberIsReducedMotionEnabled()
+        AnimatedContent(
+            targetState = inboxStateKey,
+            transitionSpec = { NoteKoiMotion.contentFade(contentReducedMotion) },
+            label = "inbox_state",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { targetKey ->
+            when (targetKey) {
+                "loading" -> NoteKoiLoadingState("Loading notifications...")
+                "error" -> NoteKoiErrorState(
+                    message = state.errorMessage ?: "Couldn't load notifications.",
+                    onRetry = onRetry,
+                )
+                "empty" -> NoteKoiEmptyState(
+                    title = "All caught up",
+                    description = "Approvals, rejections, and shared resource updates will appear here.",
+                    icon = Icons.Outlined.NotificationsNone,
+                    actionLabel = "Browse Library",
+                    onAction = onBrowseLibrary,
+                )
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(state.items, key = { it.id }) { item ->
+                        NotificationCard(
+                            item = item,
+                            onClick = { onNotificationClick(item) },
+                        )
+                    }
                 }
             }
         }
@@ -350,7 +377,7 @@ private fun NotificationCard(
                     )
                     Text(
                         text = formatRelativeTimestamp(item.createdAt),
-                        style = NoteKoiMonoStyle.copy(fontSize = 11.sp),
+                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

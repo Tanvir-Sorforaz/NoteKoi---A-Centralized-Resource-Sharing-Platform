@@ -6,6 +6,7 @@ import { collegeRouter } from "../module/college/college.route.js";
 import { courseRouter } from "../module/course/course.route.js";
 import { departmentRouter } from "../module/department/department.route.js";
 import { deletionRouter } from "../module/deletion/deletion.route.js";
+import { diagnosticsRouter } from "../module/diagnostics/diagnostics.route.js";
 import { folderRouter } from "../module/folder/folder.route.js";
 import { moderationRouter } from "../module/moderation/moderation.route.js";
 import { notificationRouter } from "../module/notification/notification.route.js";
@@ -50,8 +51,9 @@ apiRouter.use("/api/v1/moderation", moderationRouter);
 apiRouter.use("/api/v1/reports", reportRouter);
 apiRouter.use("/api/v1/deletions", deletionRouter);
 
-// Admin module
+// Admin & diagnostics modules
 apiRouter.use("/api/v1/admin", adminRouter);
+apiRouter.use("/api/v1/diagnostics", diagnosticsRouter);
 
 async function isDatabaseUp(): Promise<boolean> {
   try {

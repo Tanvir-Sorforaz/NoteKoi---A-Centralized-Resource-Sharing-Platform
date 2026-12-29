@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.notekoi.core.auth.SessionManager
 import com.notekoi.core.auth.SessionState
 import com.notekoi.core.model.BulkPromoteRequest
+import com.notekoi.core.model.EntityRef
 import com.notekoi.core.model.PromotionRequestItem
 import com.notekoi.core.model.ResourceListItem
 import com.notekoi.core.model.SemesterCourseItem
@@ -44,6 +45,10 @@ data class CrScopeInfo(
 
 data class CrGovernanceUiState(
     val scope: CrScopeInfo = CrScopeInfo(),
+    val colleges: List<EntityRef> = emptyList(),
+    val collegeDepartments: List<EntityRef> = emptyList(),
+    val studentCollegeFilter: EntityRef? = null,
+    val studentDeptFilter: EntityRef? = null,
     val snackbarMessage: String? = null,
 
     // 1. Upload Queue
@@ -174,7 +179,10 @@ class CrGovernanceViewModel @Inject constructor(
     }
 
     fun ensureLoaded(destination: ReviewDestination) {
-        refreshScope()
+        val scope = refreshScope()
+        if (destination == ReviewDestination.CR_STUDENT_VERIFICATION && scope.collegeId == null && _uiState.value.colleges.isEmpty()) {
+            loadColleges()
+        }
         val s = _uiState.value
         when (destination) {
             ReviewDestination.CR_UPLOAD_QUEUE -> if (s.queueItems.isEmpty() && !s.isQueueLoading && s.queueError == null) loadQueue(reset = true)
@@ -469,8 +477,38 @@ class CrGovernanceViewModel @Inject constructor(
     // -------------------------------------------------------------------------
     // 4. Student Verification
     // -------------------------------------------------------------------------
+    private fun loadColleges() {
+        viewModelScope.launch {
+            runCatching { api.listColleges().data }
+                .onSuccess { list -> _uiState.update { it.copy(colleges = list) } }
+        }
+    }
+
+    fun setStudentCollegeFilter(college: EntityRef?) {
+        _uiState.update {
+            it.copy(
+                studentCollegeFilter = college,
+                studentDeptFilter = null,
+                collegeDepartments = emptyList(),
+            )
+        }
+        if (college != null) {
+            viewModelScope.launch {
+                runCatching { api.listCollegeDepartments(college.id).data.departments }
+                    .onSuccess { depts -> _uiState.update { it.copy(collegeDepartments = depts) } }
+            }
+        }
+        loadPendingStudents()
+    }
+
+    fun setStudentDeptFilter(dept: EntityRef?) {
+        _uiState.update { it.copy(studentDeptFilter = dept) }
+        loadPendingStudents()
+    }
+
     fun loadPendingStudents(refreshing: Boolean = false, loadMore: Boolean = false) {
         val current = _uiState.value
+        val scope = current.scope
         val targetLimit = if (loadMore) (current.pendingStudentsLimit + 25).coerceAtMost(100) else current.pendingStudentsLimit
 
         viewModelScope.launch {
@@ -482,7 +520,14 @@ class CrGovernanceViewModel @Inject constructor(
                     pendingStudentsError = null,
                 )
             }
-            runCatching { api.listPendingStudents(status = "PENDING_VERIFICATION", limit = targetLimit) }
+            runCatching {
+                api.listPendingStudents(
+                    status = "PENDING_VERIFICATION",
+                    collegeId = scope.collegeId ?: current.studentCollegeFilter?.id,
+                    departmentId = if (scope.collegeId == null) current.studentDeptFilter?.id else null,
+                    limit = targetLimit,
+                )
+            }
                 .onSuccess { res ->
                     _uiState.update {
                         it.copy(

@@ -1,7 +1,10 @@
 package com.notekoi.feature.myspace
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -22,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -69,6 +73,8 @@ fun MySpaceScreen(
     onOpenOfflineFile: (DownloadedFileEntity) -> Unit,
     onUploadClick: () -> Unit,
     onOpenUploadNewVersion: (String) -> Unit = onOpenResource,
+    onBulkModeChanged: (Boolean) -> Unit = {},
+    onShowSnackbar: ((String) -> Unit)? = null,
     viewModel: MySpaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,6 +83,13 @@ fun MySpaceScreen(
         mutableStateOf(initialMySpaceTab(initialTab, state.canUsePersonalFolders))
     }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.teacherBulkMode, selectedTab) {
+        onBulkModeChanged(state.teacherBulkMode && selectedTab == MySpaceTab.UPLOADS)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onBulkModeChanged(false) }
+    }
 
     LaunchedEffect(initialTab, state.canUsePersonalFolders) {
         if (initialTab == 1 && state.canUsePersonalFolders) {
@@ -93,7 +106,11 @@ fun MySpaceScreen(
     LaunchedEffect(state.errorMessage, state.successMessage) {
         val message = state.successMessage ?: state.errorMessage
         if (!message.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(message)
+            if (onShowSnackbar != null) {
+                onShowSnackbar(message)
+            } else {
+                snackbarHostState.showSnackbar(message)
+            }
             viewModel.clearMessages()
         }
     }
@@ -110,7 +127,7 @@ fun MySpaceScreen(
         var folderName by remember { mutableStateOf("") }
         val isSubfolder = state.activeFolderId != null
         AlertDialog(
-            onDismissRequest = { viewModel.openNewFolderDialog(false) },
+            onDismissRequest = { if (!state.isCreatingFolder) viewModel.openNewFolderDialog(false) },
             title = {
                 Text(
                     text = if (isSubfolder) "New Subfolder" else "New Personal Folder",
@@ -121,6 +138,7 @@ fun MySpaceScreen(
                 OutlinedTextField(
                     value = folderName,
                     onValueChange = { folderName = it },
+                    enabled = !state.isCreatingFolder,
                     label = { Text(if (isSubfolder) "Subfolder name" else "Folder name") },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
@@ -130,16 +148,17 @@ fun MySpaceScreen(
             confirmButton = {
                 Button(
                     onClick = { viewModel.createFolder(folderName) },
-                    enabled = folderName.isNotBlank(),
+                    enabled = !state.isCreatingFolder && folderName.isNotBlank(),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text("Create")
+                    Text(if (state.isCreatingFolder) "Creating..." else "Create")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { viewModel.openNewFolderDialog(false) },
+                    enabled = !state.isCreatingFolder,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text("Cancel")
@@ -249,6 +268,30 @@ fun MySpaceScreen(
         )
     }
 
+    if (state.isBulkMoveSheetOpen && state.canUsePersonalFolders && state.selectedUploadIds.isNotEmpty()) {
+        FolderPickerBottomSheet(
+            folders = allFolders,
+            folderPaths = folderPaths,
+            selectedFolderId = null,
+            onSelectFolder = { targetFolderId ->
+                viewModel.bulkMoveToFolder(targetFolderId)
+            },
+            onDismiss = viewModel::closeBulkMoveSheet,
+        )
+    }
+
+    if (state.sharingFolder != null && state.isTeacher) {
+        FolderSharingBottomSheet(
+            folder = state.sharingFolder!!,
+            grants = state.folderGrants,
+            availableSessions = state.availableSessions,
+            isLoading = state.isFolderGrantsLoading,
+            onAddSessions = { sessionIds -> viewModel.addFolderGrants(sessionIds) },
+            onRemoveSession = { sessionId -> viewModel.removeFolderGrant(sessionId) },
+            onDismiss = viewModel::closeFolderSharingSheet,
+        )
+    }
+
     if (state.isBulkShareSheetOpen && state.isTeacher) {
         BulkShareBottomSheet(
             availableSessions = state.availableSessions,
@@ -272,21 +315,32 @@ fun MySpaceScreen(
     } else null
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (activeFolder != null) {
+        val folderReducedMotion = rememberIsReducedMotionEnabled()
+        AnimatedContent(
+            targetState = activeFolder,
+            transitionSpec = {
+                NoteKoiMotion.pushTransition(
+                    forward = targetState != null,
+                    reducedMotion = folderReducedMotion,
+                )
+            },
+            label = "myspace_folder_detail",
+        ) { targetFolder ->
+        if (targetFolder != null) {
             BackHandler {
-                viewModel.openFolder(activeFolder.parentId)
+                viewModel.openFolder(targetFolder.parentId)
             }
 
-            val breadcrumb = remember(activeFolder.id, allFolders) {
-                folderBreadcrumbTrail(activeFolder.id, allFolders)
+            val breadcrumb = remember(targetFolder.id, allFolders) {
+                folderBreadcrumbTrail(targetFolder.id, allFolders)
             }
-            val childFolders = remember(activeFolder.id, allFolders) {
-                val fromFlat = allFolders.filter { it.parentId == activeFolder.id }
-                if (fromFlat.isNotEmpty()) fromFlat else activeFolder.children
+            val childFolders = remember(targetFolder.id, allFolders) {
+                val fromFlat = allFolders.filter { it.parentId == targetFolder.id }
+                if (fromFlat.isNotEmpty()) fromFlat else targetFolder.children
             }
 
             FolderDetailContent(
-                folder = activeFolder,
+                folder = targetFolder,
                 breadcrumb = breadcrumb,
                 childFolders = childFolders,
                 linkedUploads = state.activeFolderResources,
@@ -294,7 +348,7 @@ fun MySpaceScreen(
                 isLoading = state.isLoadingFolderResources,
                 isRefreshing = state.isRefreshing,
                 errorMessage = state.folderResourcesError,
-                onBack = { viewModel.openFolder(activeFolder.parentId) },
+                onBack = { viewModel.openFolder(targetFolder.parentId) },
                 onSelectBreadcrumbFolder = { folderId -> viewModel.openFolder(folderId) },
                 onOpenSubfolder = { folderId -> viewModel.openFolder(folderId) },
                 onCreateSubfolder = { viewModel.openNewFolderDialog(true) },
@@ -317,7 +371,11 @@ fun MySpaceScreen(
                 onResetFilters = viewModel::resetUploadFilters,
                 onToggleTeacherBulkMode = viewModel::toggleTeacherBulkMode,
                 onToggleUploadSelect = viewModel::toggleUploadSelection,
+                onSelectAllUploads = viewModel::selectAllUploads,
+                onClearUploadSelection = viewModel::clearUploadSelection,
                 onOpenBulkShare = viewModel::openBulkShareSheet,
+                onOpenBulkMove = viewModel::openBulkMoveSheet,
+                onOpenShareFolderContents = viewModel::openShareFolderContents,
                 onOpenShareForResource = viewModel::openShareSheetForResource,
                 onOpenResource = onOpenResource,
                 onViewNow = onViewNow,
@@ -337,14 +395,17 @@ fun MySpaceScreen(
                 onLoadMoreUploads = viewModel::loadNextUploadsPage,
             )
         }
+        }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        )
+        if (onShowSnackbar == null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp),
+            )
+        }
     }
 }
 
@@ -364,7 +425,11 @@ fun MySpaceContent(
     onResetFilters: () -> Unit = {},
     onToggleTeacherBulkMode: () -> Unit,
     onToggleUploadSelect: (String) -> Unit,
+    onSelectAllUploads: (List<String>) -> Unit = {},
+    onClearUploadSelection: () -> Unit = {},
     onOpenBulkShare: () -> Unit,
+    onOpenBulkMove: () -> Unit = {},
+    onOpenShareFolderContents: (String) -> Unit = {},
     onOpenShareForResource: (String) -> Unit = {},
     onOpenResource: (String) -> Unit,
     onViewNow: (String) -> Unit = onOpenResource,
@@ -409,54 +474,15 @@ fun MySpaceContent(
         state.folders.filter { it.parentId == null }.ifEmpty { state.folders }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "${state.selectedUploadIds.size} selected",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Button(
-                            onClick = onOpenBulkShare,
-                            enabled = state.selectedUploadIds.isNotEmpty(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Text(
-                                text = "Share to batches",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
             // M3 Primary Tab Row:
             // Students & CRs: Uploads | Saved offline (2 tabs)
@@ -486,7 +512,13 @@ fun MySpaceContent(
             }
 
             // Tab Content
-            when (resolvedTab) {
+            val mySpaceReducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedContent(
+                targetState = resolvedTab,
+                transitionSpec = { NoteKoiMotion.fadeThrough(mySpaceReducedMotion) },
+                label = "myspace_tab_content",
+            ) { targetTab ->
+            when (targetTab) {
                 MySpaceTab.UPLOADS -> UploadsTabContent(
                     uploads = state.uploads,
                     allFolders = allFolders,
@@ -515,6 +547,8 @@ fun MySpaceContent(
                     onViewNow = onViewNow,
                     onToggleTeacherBulkMode = onToggleTeacherBulkMode,
                     onToggleUploadSelect = onToggleUploadSelect,
+                    onSelectAllUploads = onSelectAllUploads,
+                    onClearUploadSelection = onClearUploadSelection,
                     onOpenShareForResource = onOpenShareForResource,
                     onOpenResource = onOpenResource,
                     onOpenUploadNewVersion = onOpenUploadNewVersion,
@@ -525,12 +559,14 @@ fun MySpaceContent(
                 )
                 MySpaceTab.FOLDERS -> FoldersTabContent(
                     folders = rootFolders,
+                    isTeacher = state.isTeacher,
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
                     onOpenFolder = onOpenFolder,
                     onOpenNewFolder = onOpenNewFolder,
                     onOpenEditFolder = onOpenEditFolder,
                     onOpenDeleteFolder = onOpenDeleteFolder,
+                    onShareFolderContents = onOpenShareFolderContents,
                 )
                 MySpaceTab.SAVED_OFFLINE -> SavedOfflineTabContent(
                     files = savedOffline,
@@ -539,6 +575,69 @@ fun MySpaceContent(
                     onRemoveOffline = onRemoveOffline,
                     onBrowseLibraryClick = onBrowseLibraryClick,
                 )
+            }
+            }
+        }
+        val bulkBarReducedMotion = rememberIsReducedMotionEnabled()
+        AnimatedVisibility(
+            visible = state.isTeacher && state.teacherBulkMode && resolvedTab == MySpaceTab.UPLOADS,
+            enter = NoteKoiMotion.barEnter(bulkBarReducedMotion),
+            exit = NoteKoiMotion.barExit(bulkBarReducedMotion),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 6.dp,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 84.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "${state.selectedUploadIds.size} selected",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.canUsePersonalFolders) {
+                        OutlinedButton(
+                            onClick = onOpenBulkMove,
+                            enabled = state.selectedUploadIds.isNotEmpty(),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Move")
+                        }
+                    }
+                    Button(
+                        onClick = onOpenBulkShare,
+                        enabled = state.selectedUploadIds.isNotEmpty(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Share",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
             }
         }
     }
@@ -578,6 +677,8 @@ private fun UploadsTabContent(
     onViewNow: (String) -> Unit = {},
     onToggleTeacherBulkMode: () -> Unit,
     onToggleUploadSelect: (String) -> Unit,
+    onSelectAllUploads: (List<String>) -> Unit = {},
+    onClearUploadSelection: () -> Unit = {},
     onOpenShareForResource: (String) -> Unit,
     onOpenResource: (String) -> Unit,
     onOpenUploadNewVersion: (String) -> Unit,
@@ -588,7 +689,20 @@ private fun UploadsTabContent(
 ) {
     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
     var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
+    var quickChipFilter by remember { mutableStateOf("__ALL__") }
     val listState = rememberLazyListState()
+
+    val courseCounts = remember(uploads) {
+        uploads.groupingBy { it.course.name.ifBlank { "Other" } }.eachCount()
+    }
+    val unfiledCount = remember(uploads) { uploads.count { it.folderId.isNullOrBlank() } }
+    val displayedUploads = remember(uploads, quickChipFilter) {
+        when (quickChipFilter) {
+            "__ALL__" -> uploads
+            "__UNFILED__" -> uploads.filter { it.folderId.isNullOrBlank() }
+            else -> uploads.filter { it.course.name.ifBlank { "Other" } == quickChipFilter }
+        }
+    }
 
     val activeFilterSummary = remember(sortOption, selectedStatus, selectedAudience, selectedResourceType) {
         buildList {
@@ -710,7 +824,7 @@ private fun UploadsTabContent(
                             ) {
                                 Text(
                                     text = "$activeFilterCount",
-                                    style = NoteKoiMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                 )
                             }
                         }
@@ -804,6 +918,40 @@ private fun UploadsTabContent(
                 }
             }
 
+            // Quick Course & Unfiled chips (instant local filter for 48+ uploads)
+            if (uploads.isNotEmpty() && (courseCounts.size > 1 || (canUsePersonalFolders && unfiledCount > 0))) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = quickChipFilter == "__ALL__",
+                        onClick = { quickChipFilter = "__ALL__" },
+                        label = { Text("All (${uploads.size})") },
+                        modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                    )
+                    if (canUsePersonalFolders && unfiledCount > 0) {
+                        FilterChip(
+                            selected = quickChipFilter == "__UNFILED__",
+                            onClick = { quickChipFilter = "__UNFILED__" },
+                            label = { Text("Unfiled ($unfiledCount)") },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                        )
+                    }
+                    courseCounts.entries.sortedBy { it.key }.forEach { (courseName, count) ->
+                        FilterChip(
+                            selected = quickChipFilter == courseName,
+                            onClick = { quickChipFilter = courseName },
+                            label = { Text("$courseName ($count)") },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                        )
+                    }
+                }
+            }
+
             if (isTeacher && teacherBulkMode) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -812,12 +960,33 @@ private fun UploadsTabContent(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Text(
-                        text = "Tap rows to select multiple uploads for batch sharing.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Select uploads to share or move.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val visibleIds = displayedUploads.map { it.id }
+                        val allSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedUploadIds }
+                        TextButton(
+                            onClick = {
+                                if (allSelected) onClearUploadSelection() else onSelectAllUploads(visibleIds)
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                        ) {
+                            Text(
+                                text = if (allSelected) "Clear" else "Select all",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -846,11 +1015,11 @@ private fun UploadsTabContent(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 172.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(uploads, key = { it.id }) { item ->
+                        items(displayedUploads, key = { it.id }) { item ->
                             val isSelected = item.id in selectedUploadIds
                             val linkedFolder = allFolders.find { it.id == item.folderId }
                             val linkedFolderPath = item.folderId?.let { folderPaths[it] } ?: linkedFolder?.name
@@ -980,7 +1149,7 @@ private fun UploadsTabContent(
 // Uploads Filter & Sort Bottom Sheet
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UploadsFilterSortSheet(
     currentSort: String,
@@ -997,6 +1166,11 @@ private fun UploadsFilterSortSheet(
     var draftResourceType by remember(currentResourceType) { mutableStateOf(currentResourceType) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val hasAnyFilter = draftSort != "newest" ||
+        draftStatus != "All" ||
+        draftAudience != null ||
+        draftResourceType != null
+
     NoteKoiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1006,176 +1180,199 @@ private fun UploadsFilterSortSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Sort & Filter Uploads",
+                    text = "Sort & Filter",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasAnyFilter) {
+                        TextButton(
+                            onClick = {
+                                draftSort = "newest"
+                                draftStatus = "All"
+                                draftAudience = null
+                                draftResourceType = null
+                                onReset()
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Reset", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
+                    }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Sort by
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Sort by — sleek 3-segment pill track
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = "Sort by",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        listOf(
-                            "newest" to "Newest first",
-                            "oldest" to "Oldest first",
-                            "title" to "Title (A–Z)",
-                        ).forEach { (key, label) ->
-                            val selected = draftSort == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftSort = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                        ) {
+                            listOf(
+                                "newest" to "Newest",
+                                "oldest" to "Oldest",
+                                "title" to "A–Z",
+                            ).forEach { (key, label) ->
+                                val selected = draftSort == key
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { draftSort = key },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Status
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Status",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            "All" to "All",
-                            "APPROVED" to "Approved",
-                            "PENDING" to "Pending",
-                            "IN_REVIEW" to "In review",
-                            "REJECTED" to "Rejected",
-                        ).forEach { (key, label) ->
-                            val selected = draftStatus == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftStatus = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Status — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Status",
+                    options = listOf(
+                        "All" to "All",
+                        "APPROVED" to "Approved",
+                        "PENDING" to "Pending",
+                        "IN_REVIEW" to "In review",
+                        "REJECTED" to "Rejected",
+                    ),
+                    selectedKey = draftStatus,
+                    onSelect = { draftStatus = it },
+                )
 
-                // Audience
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Audience",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val options = listOf<Pair<String?, String>>(null to "All") +
-                            AudienceType.entries.map { it.name to it.label }
-                        options.forEach { (key, label) ->
-                            val selected = draftAudience == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftAudience = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Audience — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Visibility",
+                    options = listOf("__ALL__" to "All") +
+                        AudienceType.entries.map { it.name to it.label },
+                    selectedKey = draftAudience ?: "__ALL__",
+                    onSelect = { key -> draftAudience = if (key == "__ALL__") null else key },
+                )
 
-                // Resource Type
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Resource Type",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val options = listOf<Pair<String?, String>>(null to "All") +
-                            ResourceType.entries.map { it.name to it.label }
-                        options.forEach { (key, label) ->
-                            val selected = draftResourceType == key
-                            FilterChip(
-                                selected = selected,
-                                onClick = { draftResourceType = key },
-                                label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                            )
-                        }
-                    }
-                }
+                // Resource Type — single-line horizontal soft pills
+                FilterPillSection(
+                    title = "Type",
+                    options = listOf("__ALL__" to "All") +
+                        ResourceType.entries.map { it.name to it.label },
+                    selectedKey = draftResourceType ?: "__ALL__",
+                    onSelect = { key -> draftResourceType = if (key == "__ALL__") null else key },
+                )
             }
 
-            // Sticky Bottom Reset / Apply Bar
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Row(
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
-                    onClick = onReset,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(0.4f)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("Reset", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                }
                 Button(
                     onClick = { onApply(draftSort, draftStatus, draftAudience, draftResourceType) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
-                        .weight(0.6f)
-                        .defaultMinSize(minHeight = 48.dp),
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 50.dp),
                 ) {
-                    Text("Apply", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        text = "Apply",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPillSection(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (key, label) ->
+                val selected = selectedKey == key
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onSelect(key) },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1190,12 +1387,14 @@ private fun UploadsFilterSortSheet(
 @Composable
 private fun FoldersTabContent(
     folders: List<FolderItem>,
+    isTeacher: Boolean = false,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenFolder: (String) -> Unit,
     onOpenNewFolder: () -> Unit,
     onOpenEditFolder: (FolderItem) -> Unit,
     onOpenDeleteFolder: (String) -> Unit,
+    onShareFolderContents: (String) -> Unit = {},
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -1245,15 +1444,17 @@ private fun FoldersTabContent(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp),
+                    contentPadding = PaddingValues(bottom = 172.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(folders, key = { it.id }) { folder ->
                         FolderRowCard(
                             folder = folder,
+                            isTeacher = isTeacher,
                             onOpen = { onOpenFolder(folder.id) },
                             onEdit = { onOpenEditFolder(folder) },
                             onDelete = { onOpenDeleteFolder(folder.id) },
+                            onShareContents = { onShareFolderContents(folder.id) },
                         )
                     }
                 }
@@ -1265,16 +1466,23 @@ private fun FoldersTabContent(
 @Composable
 private fun FolderRowCard(
     folder: FolderItem,
+    isTeacher: Boolean = false,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onShareContents: () -> Unit = {},
 ) {
     var isMenuOpen by remember { mutableStateOf(false) }
     val subfolderCount = maxOf(folder.childCount, folder.children.size)
-    val metaText = if (subfolderCount > 0) {
-        "$subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} · ${folder.resourceCount} uploads"
+    val shareLabel = if (folder.grantCount > 0) {
+        "Shared (${folder.grantCount} ${if (folder.grantCount == 1) "session" else "sessions"})"
     } else {
-        "${folder.resourceCount} linked uploads"
+        "Private"
+    }
+    val metaText = if (subfolderCount > 0) {
+        "$shareLabel · $subfolderCount subfolder${if (subfolderCount > 1) "s" else ""} · ${folder.resourceCount} uploads"
+    } else {
+        "$shareLabel · ${folder.resourceCount} uploads"
     }
 
     Surface(
@@ -1336,6 +1544,16 @@ private fun FolderRowCard(
                     expanded = isMenuOpen,
                     onDismissRequest = { isMenuOpen = false },
                 ) {
+                    if (isTeacher) {
+                        DropdownMenuItem(
+                            text = { Text("Share folder") },
+                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                            onClick = {
+                                isMenuOpen = false
+                                onShareContents()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Rename") },
                         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
@@ -1389,57 +1607,40 @@ fun FolderDetailContent(
     var detailsItem by remember { mutableStateOf<ResourceListItem?>(null) }
     var actionSheetItem by remember { mutableStateOf<ResourceListItem?>(null) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Text(
-                        text = folder.name,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onCreateSubfolder,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New subfolder")
-                    }
-                    Button(
-                        onClick = onUploadToFolder,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Upload")
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        NoteKoiSubScreenTopBar(
+            title = folder.name,
+            onBack = onBack,
+            actions = {
+                IconButton(
+                    onClick = onCreateSubfolder,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New subfolder")
+                }
+                Button(
+                    onClick = onUploadToFolder,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Upload")
+                }
+            },
+        )
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -1527,7 +1728,7 @@ fun FolderDetailContent(
                     else -> {
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(0.dp),
-                            contentPadding = PaddingValues(bottom = 96.dp),
+                            contentPadding = PaddingValues(bottom = 172.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             if (childFolders.isNotEmpty()) {
@@ -1750,7 +1951,7 @@ private fun SavedOfflineTabContent(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(0.dp),
-                contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 172.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(files, key = { it.resourceId }) { file ->
@@ -1865,6 +2066,139 @@ private fun FolderPickerBottomSheet(
         },
         onDismiss = onDismiss,
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderSharingBottomSheet(
+    folder: FolderItem,
+    grants: List<com.notekoi.core.network.FolderGrantItem>,
+    availableSessions: List<EntityRef>,
+    isLoading: Boolean,
+    onAddSessions: (List<String>) -> Unit,
+    onRemoveSession: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showSessionPicker by remember { mutableStateOf(false) }
+
+    val existingIds = remember(grants) { grants.map { it.sessionId }.toSet() }
+    val addableSessions = remember(availableSessions, existingIds) {
+        availableSessions.filterNot { it.id in existingIds }
+    }
+
+    if (showSessionPicker) {
+        SearchableMultiSelectSheet(
+            title = "Share \"${folder.name}\" with sessions",
+            groups = listOf(
+                PickerGroup(
+                    title = "Active Sessions",
+                    items = addableSessions.map { PickerOption(it.id, it.name) },
+                ),
+            ),
+            selectedIds = selectedSessionIds,
+            onSelectionChanged = { selectedSessionIds = it },
+            onApply = { applied ->
+                showSessionPicker = false
+                if (applied.isNotEmpty()) {
+                    onAddSessions(applied.toList())
+                    selectedSessionIds = emptySet()
+                }
+            },
+            onDismiss = { showSessionPicker = false },
+        )
+    }
+
+    NoteKoiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Share \"${folder.name}\"",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "New or linked files added to this folder are automatically shared with these sessions. You can still override visibility on any individual file.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (isLoading && grants.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                }
+            } else if (grants.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Private folder — only you can see it unless you share individual files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    grants.forEach { grant ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = grant.sessionName,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        text = grant.departmentName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveSession(grant.sessionId) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Remove ${grant.sessionName}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = { showSessionPicker = true },
+                enabled = !isLoading && addableSessions.isNotEmpty(),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (addableSessions.isEmpty()) "All active sessions added" else "Add sessions")
+            }
+        }
+    }
 }
 
 @Composable

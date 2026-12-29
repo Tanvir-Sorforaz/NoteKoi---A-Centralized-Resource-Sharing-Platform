@@ -62,14 +62,20 @@ import com.notekoi.core.model.*
 import com.notekoi.core.ui.components.NoteKoiErrorState
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
+import com.notekoi.core.ui.components.rotateByState
 import com.notekoi.core.ui.components.NoteKoiStatusBadge
 import com.notekoi.core.ui.components.PickerGroup
 import com.notekoi.core.ui.components.PickerOption
 import com.notekoi.core.ui.components.ProtectedBadge
 import com.notekoi.core.ui.components.SearchableMultiSelectSheet
 import com.notekoi.core.ui.theme.NoteKoiMonoStyle
+import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.core.ui.theme.NoteKoiViewerTheme
+import com.notekoi.core.ui.theme.NoteKoiViewerTokens
 import com.notekoi.core.ui.theme.noteKoiCardContainerColor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,20 +133,10 @@ fun ResourceDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Resource detail", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
+            NoteKoiSubScreenTopBar(
+                title = "Resource detail",
+                onBack = onBack,
+                applyStatusBarPadding = true,
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -248,6 +244,7 @@ fun ResourceDetailScreen(
 // Stateless Resource Detail Content
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResourceDetailContent(
     state: ResourceDetailUiState,
@@ -297,175 +294,170 @@ fun ResourceDetailContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        // Section 1: Summary Card (20dp rounded, 1dp border)
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
+        // Section 1: Clean borderless hero header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Course Code + Mono Metadata Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Course Code + Mono Metadata Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
+                    Text(
+                        text = activeCourse.ifEmpty { "COURSE" },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+
+                Text(
+                    text = "$fileBadge · v$activeVersionNo${if (sizeText.isNotEmpty()) " · $sizeText" else ""}",
+                    style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Title
+            Text(
+                text = activeTitle,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            // Uploader Metadata
+            if (detail != null) {
+                Text(
+                    text = "${detail.uploader.name} · ${detail.college.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Status Badges Row (wraps cleanly when 4+ badges are shown)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (detail != null) {
+                    val (label, icon) = when (detail.state) {
+                        ResourceState.APPROVED -> "Approved" to Icons.Outlined.CheckCircle
+                        ResourceState.PENDING -> "Pending" to Icons.Outlined.HourglassTop
+                        ResourceState.IN_REVIEW -> "In review" to Icons.Outlined.Visibility
+                        ResourceState.REJECTED -> "Rejected" to Icons.Outlined.ErrorOutline
+                        ResourceState.DELETED -> "Deleted" to Icons.Outlined.Delete
+                    }
+                    NoteKoiStatusBadge(label = label, icon = icon)
+                    AudiencePill(audience = detail.audience)
+                }
+                if (isProtected) {
+                    ProtectedBadge()
+                }
+                if (state.isOfflineSaved) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Text(
-                            text = activeCourse.ifEmpty { "COURSE" },
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Saved offline",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
-
-                    Text(
-                        text = "$fileBadge • v$activeVersionNo${if (sizeText.isNotEmpty()) " • $sizeText" else ""}",
-                        style = NoteKoiMonoStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
+            }
 
-                // Title
+            // Outdated Offline Copy Notice
+            if (state.isOutdatedOffline && offline != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Update available",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = "v$activeVersionNo is live online (saved v${offline.versionNo}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                        }
+                        Button(
+                            onClick = { onSaveOffline(activeVersionNo) },
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("Update")
+                        }
+                    }
+                }
+            }
+
+            // Description
+            detail?.description?.takeIf { it.isNotBlank() }?.let { desc ->
                 Text(
-                    text = activeTitle,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    lineHeight = 26.sp,
+                    text = desc,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 20.sp,
                 )
+            }
 
-                // Uploader Metadata
-                if (detail != null) {
-                    Text(
-                        text = "Uploaded by ${detail.uploader.name} • ${detail.college.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // Status Badges Row
+            // Tags
+            if (detail != null && detail.tags.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (detail != null) {
-                        val (label, icon) = when (detail.state) {
-                            ResourceState.APPROVED -> "Approved" to Icons.Outlined.CheckCircle
-                            ResourceState.PENDING -> "Pending" to Icons.Outlined.HourglassTop
-                            ResourceState.IN_REVIEW -> "In review" to Icons.Outlined.Visibility
-                            ResourceState.REJECTED -> "Rejected" to Icons.Outlined.ErrorOutline
-                            ResourceState.DELETED -> "Deleted" to Icons.Outlined.Delete
-                        }
-                        NoteKoiStatusBadge(label = label, icon = icon)
-                        AudiencePill(audience = detail.audience)
-                    }
-                    if (isProtected) {
-                        ProtectedBadge()
-                    }
-                    if (state.isOfflineSaved) {
+                    detail.tags.forEach { tag ->
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
-                            Row(
+                            Text(
+                                text = "#$tag",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = "Saved offline",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Outdated Offline Copy Notice
-                if (state.isOutdatedOffline && offline != null) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(
-                                    text = "Outdated offline copy",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                )
-                                Text(
-                                    text = "Version v$activeVersionNo is live online. You have v${offline.versionNo} saved.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                )
-                            }
-                            Button(
-                                onClick = { onSaveOffline(activeVersionNo) },
-                                shape = RoundedCornerShape(999.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                            ) {
-                                Text("Update")
-                            }
-                        }
-                    }
-                }
-
-                // Description
-                detail?.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                    Text(
-                        text = desc,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 20.sp,
-                    )
-                }
-
-                // Tags
-                if (detail != null && detail.tags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        detail.tags.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -533,119 +525,104 @@ fun ResourceDetailContent(
             }
         }
 
-        // Section 3: Owner-Only Statistics Card
+        // Section 3: Compact flat inline stats strip (owner/admin only — no nested boxes)
         if (state.isOwner || state.isAdmin) {
             state.stats?.let { stats ->
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .let { mod ->
+                                if (stats.versionStats.size > 1) mod.clickable(onClick = onToggleStats) else mod
+                            },
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.BarChart,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    "Resource statistics",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                )
-                            }
-                            Text(
-                                "Owner only",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        // 2x2 Metric Grid
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            StatCard(
-                                title = "Total views",
-                                value = stats.totalViews.toString(),
-                                subtitle = "${stats.uniqueViewers} unique",
-                                subtitleColor = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            StatCard(
-                                title = "Downloads",
-                                value = stats.totalDownloads.toString(),
-                                subtitle = "${stats.offlineSaves} offline saves",
-                                subtitleColor = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        // Expandable breakdown toggle
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClick = onToggleStats),
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text(
-                                    "Per-version breakdown",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                    text = stats.totalViews.toString(),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 )
-                                Icon(
-                                    imageVector = if (state.isStatsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                    contentDescription = null,
+                                Text(
+                                    text = "Views",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            VerticalDivider(
+                                modifier = Modifier.height(28.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = stats.totalDownloads.toString(),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "Downloads",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            VerticalDivider(
+                                modifier = Modifier.height(28.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = stats.offlineSaves.toString(),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "Saved",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
+                    }
 
-                        AnimatedVisibility(visible = state.isStatsExpanded) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                stats.versionStats.forEach { vs ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text("v${vs.versionNo}", style = NoteKoiMonoStyle)
-                                            Text(
-                                                "${vs.views} views • ${vs.downloads} downloads",
-                                                style = NoteKoiMonoStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
+                    val statsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = state.isStatsExpanded && stats.versionStats.size > 1,
+                        enter = NoteKoiMotion.expandEnter(statsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(statsReducedMotion),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            stats.versionStats.forEach { vs ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("v${vs.versionNo}", style = NoteKoiMonoStyle.copy(fontSize = 12.sp))
+                                    Text(
+                                        "${vs.views} views · ${vs.downloads} downloads",
+                                        style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -654,56 +631,256 @@ fun ResourceDetailContent(
             }
         }
 
-        // Section 4: Version History Card
-        if (detail != null && detail.versions.isNotEmpty()) {
+        // Section 4: Unified, calm grouped management & details card
+        var showVersions by remember { mutableStateOf(detail != null && detail.versions.size > 1) }
+
+        val showCrPromote = state.isCr && detail != null &&
+            detail.uploaderType == UploaderType.TEACHER &&
+            detail.state == ResourceState.APPROVED &&
+            (detail.audience == AudienceType.PERMITTED || detail.audience == AudienceType.COLLEGE)
+
+        if (showCrPromote) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenPromotionRequestSheet),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Icon(Icons.Outlined.Upgrade, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Version history",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            text = if (state.isPromotionRequested) "Platform share requested" else "Request platform share",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
-                        if (state.isOwner) {
-                            TextButton(
-                                onClick = onOpenUploadVersion,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("New version")
+                        Text(
+                            text = "Ask ${detail.uploader.name} to publish platform-wide",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                        )
+                    }
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                var needsDivider = false
+
+                // Folder / Edit details
+                if (state.isOwner) {
+                    val linkedFolder = if (state.canUsePersonalFolders) {
+                        state.folders.find { it.id == detail?.folderId }
+                    } else null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable(onClick = onOpenEditMetadata)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (state.canUsePersonalFolders) Icons.Outlined.Folder else Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Edit details",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            )
+                            if (state.canUsePersonalFolders) {
+                                Text(
+                                    text = "Folder: ${linkedFolder?.name ?: "None"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
+                        Icon(
+                            Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    needsDivider = true
+                }
+
+                // Sharing & visibility
+                if (state.isTeacher || state.isCr) {
+                    if (needsDivider) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(start = 50.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable(onClick = onOpenPublishGrants)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (state.isCr) "Visibility" else "Sharing",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            )
+                            Text(
+                                text = when (detail?.audience) {
+                                    AudienceType.PRIVATE -> "Only you"
+                                    AudienceType.PERMITTED -> "Selected sessions"
+                                    AudienceType.COLLEGE -> "Your college"
+                                    AudienceType.PLATFORM -> "Everyone on NoteKoi"
+                                    null -> "Manage who can view"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    needsDivider = true
+                }
+
+                // Upload new version (owner)
+                if (state.isOwner) {
+                    if (needsDivider) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(start = 50.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable(onClick = onOpenUploadVersion)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.UploadFile,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = "Upload new version",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    needsDivider = true
+                }
+
+                // Collapsible Version history (defaults collapsed when only 1 version)
+                if (detail != null && detail.versions.isNotEmpty()) {
+                    if (needsDivider) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(start = 50.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable { showVersions = !showVersions }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Version history",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            )
+                            Text(
+                                text = if (detail.versions.size == 1) "Current: v${detail.versions.first().versionNo}" else "${detail.versions.size} versions",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.rotateByState(showVersions),
+                        )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        detail.versions.forEach { ver ->
-                            val isSelected = state.selectedVersionNo == ver.versionNo
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectVersion(if (isSelected) null else ver.versionNo) },
-                            ) {
+                    val versionsReducedMotion = rememberIsReducedMotionEnabled()
+                    AnimatedVisibility(
+                        visible = showVersions,
+                        enter = NoteKoiMotion.expandEnter(versionsReducedMotion),
+                        exit = NoteKoiMotion.collapseExit(versionsReducedMotion),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            detail.versions.forEach { ver ->
+                                val isSelected = state.selectedVersionNo == ver.versionNo
+                                val friendlyType = when {
+                                    ver.mimeType?.contains("pdf", ignoreCase = true) == true -> "PDF"
+                                    ver.mimeType?.contains("presentation", ignoreCase = true) == true -> "Slides"
+                                    ver.mimeType?.contains("word", ignoreCase = true) == true -> "Document"
+                                    ver.mimeType?.contains("image", ignoreCase = true) == true -> "Image"
+                                    else -> "File"
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh
+                                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                                        )
+                                        .clickable { onSelectVersion(if (isSelected) null else ver.versionNo) }
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
@@ -714,29 +891,29 @@ fun ResourceDetailContent(
                                         ) {
                                             Text(
                                                 "v${ver.versionNo}",
-                                                style = NoteKoiMonoStyle.copy(fontWeight = FontWeight.Bold),
+                                                style = NoteKoiMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                             )
                                             VersionStateBadge(state = ver.state)
                                         }
                                         Text(
-                                            ver.mimeType ?: "File",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = friendlyType,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row {
                                         IconButton(
                                             onClick = { onOpenPreview(ver.versionNo) },
-                                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                                            modifier = Modifier.size(48.dp),
                                         ) {
-                                            Icon(Icons.Outlined.Visibility, contentDescription = "Preview version ${ver.versionNo}")
+                                            Icon(Icons.Outlined.Visibility, contentDescription = "Preview version ${ver.versionNo}", modifier = Modifier.size(20.dp))
                                         }
                                         IconButton(
                                             onClick = { onSaveOffline(ver.versionNo) },
-                                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                                            modifier = Modifier.size(48.dp),
                                         ) {
-                                            Icon(Icons.Outlined.Download, contentDescription = "Download version ${ver.versionNo}")
+                                            Icon(Icons.Outlined.Download, contentDescription = "Download version ${ver.versionNo}", modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -747,193 +924,42 @@ fun ResourceDetailContent(
             }
         }
 
-        // Section 5: Secondary & Role Actions
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Owner folder management (Teachers & Platform Admins only)
-            if (state.isOwner && state.canUsePersonalFolders) {
-                val linkedFolder = state.folders.find { it.id == detail?.folderId }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenEditMetadata),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Folder: ${linkedFolder?.name ?: "Unassigned"}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
-                        Text(
-                            text = "Edit metadata",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            } else if (state.isOwner) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenEditMetadata),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Outlined.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = "Edit resource details",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
-                        Text(
-                            text = "Edit metadata",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-
-            // CR Request Platform Share to Teacher
-            if (state.isCr && detail != null && detail.uploaderType == UploaderType.TEACHER && detail.state == ResourceState.APPROVED && (detail.audience == AudienceType.PERMITTED || detail.audience == AudienceType.COLLEGE)) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenPromotionRequestSheet),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Outlined.Upgrade, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Column {
-                                Text(
-                                    text = if (state.isPromotionRequested) "Platform share requested" else "Request platform share",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                                Text(
-                                    text = "Ask ${detail.uploader.name} to publish this lecture platform-wide",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                                )
-                            }
-                        }
-                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                }
-            }
-
-            // Teacher or CR publish & grants
-            if (state.isTeacher || state.isCr) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenPublishGrants),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = if (state.isCr) "Promote / Change visibility" else "Publish & batch grants",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                        }
-                        Icon(Icons.Outlined.ChevronRight, contentDescription = null)
-                    }
-                }
-            }
-
-            // Action row: Report / Delete / Copy Link
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Section 5: Quiet bottom actions (Report + Delete / Copy ID)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            TextButton(
+                onClick = onOpenReportDialog,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
-                OutlinedButton(
-                    onClick = onOpenReportDialog,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Report")
-                }
+                Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Report")
+            }
 
-                if (state.isOwner || state.isCr) {
-                    OutlinedButton(
-                        onClick = onOpenDeleteDialog,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (state.isCr) "Delete" else "Request delete")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = {
-                            clipboardManager.setText(AnnotatedString(detail?.id ?: ""))
-                        },
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Copy ID")
-                    }
+            if (state.isOwner || state.isCr) {
+                TextButton(
+                    onClick = onOpenDeleteDialog,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (state.isCr) "Delete" else "Request delete")
+                }
+            } else {
+                TextButton(
+                    onClick = { clipboardManager.setText(AnnotatedString(detail?.id ?: "")) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy ID")
                 }
             }
         }
@@ -1059,6 +1085,7 @@ fun InAppDocumentViewerScreen(
     val totalPages = pfdAndRenderer?.second?.pageCount ?: 1
     var currentPage by remember(viewer.previewFile) { mutableIntStateOf(1) }
 
+    val viewerColors = NoteKoiViewerTokens.colors
     InAppDocumentViewerChrome(
         title = viewer.title,
         courseCode = viewer.courseCode,
@@ -1078,8 +1105,8 @@ fun InAppDocumentViewerScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1A1F1A),
-                        border = BorderStroke(1.dp, Color(0xFF2E332E)),
+                        color = viewerColors.surface,
+                        border = BorderStroke(1.dp, viewerColors.surfaceBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -1090,18 +1117,18 @@ fun InAppDocumentViewerScreen(
                             Icon(
                                 Icons.Outlined.Description,
                                 contentDescription = null,
-                                tint = Color(0xFF89D6A8),
+                                tint = viewerColors.accent,
                                 modifier = Modifier.size(48.dp),
                             )
                             Text(
                                 text = viewer.title,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFEFF2ED),
+                                color = viewerColors.onSurface,
                             )
                             Text(
                                 text = "${viewer.courseCode} • v${viewer.versionNo} • Office document ready",
                                 style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                                color = Color(0xFFB0B5AF),
+                                color = viewerColors.onSurfaceMuted,
                             )
                             Button(
                                 onClick = { onOpenExternalOffice(viewer.externalOfficeUri, viewer.mimeType) },
@@ -1114,10 +1141,10 @@ fun InAppDocumentViewerScreen(
                                 OutlinedButton(
                                     onClick = onSaveOffline,
                                     shape = RoundedCornerShape(999.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF4F554F)),
+                                    border = BorderStroke(1.dp, viewerColors.controlBorder),
                                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text("Save offline", color = Color(0xFFEFF2ED), fontWeight = FontWeight.Bold)
+                                    Text("Save offline", color = viewerColors.onSurface, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1128,7 +1155,14 @@ fun InAppDocumentViewerScreen(
                 var imageBitmap by remember(viewer.previewFile) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(viewer.previewFile) {
                     imageBitmap = withContext(Dispatchers.IO) {
-                        BitmapFactory.decodeFile(viewer.previewFile.absolutePath)
+                        val path = viewer.previewFile.absolutePath
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(path, bounds)
+                        var sampleSize = 1
+                        while (bounds.outWidth / sampleSize > 1600 || bounds.outHeight / sampleSize > 2400) {
+                            sampleSize *= 2
+                        }
+                        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
                     }
                 }
                 var scale by remember { mutableFloatStateOf(1f) }
@@ -1180,7 +1214,7 @@ fun InAppDocumentViewerScreen(
                                     translationY = offsetY,
                                 ),
                         )
-                    } ?: CircularProgressIndicator(color = Color(0xFF89D6A8))
+                    } ?: CircularProgressIndicator(color = viewerColors.accent)
                     if (viewer.isProtected && userEmail.isNotBlank()) {
                         ViewerIdentityWatermark(userEmail = userEmail)
                     }
@@ -1188,7 +1222,14 @@ fun InAppDocumentViewerScreen(
             }
             pfdAndRenderer != null -> {
                 val renderer = pfdAndRenderer.second
-                val pageCache = remember(renderer) { LruCache<Int, Bitmap>(6) }
+                // Bound cached bitmap bytes, rather than the number of pages: page sizes vary widely.
+                val pageCache = remember(renderer) {
+                    object : LruCache<Int, Bitmap>(24 * 1024) {
+                        override fun sizeOf(key: Int, value: Bitmap): Int =
+                            (value.allocationByteCount / 1024).coerceAtLeast(1)
+                    }
+                }
+                val displayWidth = context.resources.displayMetrics.widthPixels.coerceAtMost(1600)
                 val listState = rememberLazyListState()
                 var zoomScale by remember { mutableFloatStateOf(1f) }
 
@@ -1230,10 +1271,14 @@ fun InAppDocumentViewerScreen(
                                     val rendered = withContext(Dispatchers.IO) {
                                         synchronized(renderer) {
                                             renderer.openPage(index).use { page ->
-                                                val scaleFactor = 2
+                                                val scaleFactor = minOf(
+                                                    2f,
+                                                    displayWidth / page.width.toFloat(),
+                                                    2400f / page.height.toFloat(),
+                                                )
                                                 val bmp = Bitmap.createBitmap(
-                                                    (page.width * scaleFactor).coerceAtMost(2400),
-                                                    (page.height * scaleFactor).coerceAtMost(3400),
+                                                    (page.width * scaleFactor).toInt().coerceAtLeast(1),
+                                                    (page.height * scaleFactor).toInt().coerceAtLeast(1),
                                                     Bitmap.Config.ARGB_8888,
                                                 )
                                                 bmp.eraseColor(android.graphics.Color.WHITE)
@@ -1249,7 +1294,7 @@ fun InAppDocumentViewerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFFFAF9F5), RoundedCornerShape(12.dp))
+                                    .background(viewerColors.pagePaper, RoundedCornerShape(12.dp))
                                     .padding(6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -1279,7 +1324,7 @@ fun InAppDocumentViewerScreen(
             }
             else -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Unable to render document", color = Color(0xFFEFF2ED))
+                    Text("Unable to render document", color = viewerColors.onSurface)
                 }
             }
         }
@@ -1315,14 +1360,16 @@ internal fun InAppDocumentViewerChrome(
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    NoteKoiViewerTheme {
+    val viewerColors = NoteKoiViewerTokens.colors
     Scaffold(
-        containerColor = Color(0xFF101310),
+        containerColor = viewerColors.background,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF1A1F1A),
-                    titleContentColor = Color(0xFFEFF2ED),
-                    navigationIconContentColor = Color(0xFFEFF2ED),
+                    containerColor = viewerColors.surface,
+                    titleContentColor = viewerColors.onSurface,
+                    navigationIconContentColor = viewerColors.onSurface,
                 ),
                 title = {
                     Column {
@@ -1335,7 +1382,7 @@ internal fun InAppDocumentViewerChrome(
                         Text(
                             text = "$courseCode • v$versionNo • Page $currentPage / ${totalPages.coerceAtLeast(1)}",
                             style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                            color = Color(0xFFB0B5AF),
+                            color = viewerColors.onSurfaceMuted,
                         )
                     }
                 },
@@ -1356,14 +1403,14 @@ internal fun InAppDocumentViewerChrome(
                             Icon(
                                 Icons.Outlined.Download,
                                 contentDescription = "Save offline",
-                                tint = Color(0xFF89D6A8),
+                                tint = viewerColors.accent,
                             )
                         }
                     }
                     if (isProtected) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0xFF4F378B),
+                            color = viewerColors.protectedBadgeBg,
                             modifier = Modifier.padding(end = 12.dp),
                         ) {
                             Row(
@@ -1374,13 +1421,13 @@ internal fun InAppDocumentViewerChrome(
                                 Icon(
                                     Icons.Outlined.Lock,
                                     contentDescription = null,
-                                    tint = Color(0xFFE9DDFF),
+                                    tint = viewerColors.protectedBadgeFg,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
                                     text = "No export",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFE9DDFF),
+                                    color = viewerColors.protectedBadgeFg,
                                 )
                             }
                         }
@@ -1396,8 +1443,8 @@ internal fun InAppDocumentViewerChrome(
         ) {
             if (isProtected) {
                 Surface(
-                    color = Color(0xFFE9DDFF),
-                    contentColor = Color(0xFF22095D),
+                    color = viewerColors.protectedBannerBg,
+                    contentColor = viewerColors.protectedBannerFg,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -1410,14 +1457,14 @@ internal fun InAppDocumentViewerChrome(
                         Icon(
                             Icons.Outlined.Security,
                             contentDescription = null,
-                            tint = Color(0xFF22095D),
+                            tint = viewerColors.protectedBannerFg,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "FLAG_SECURE • Encrypted AES-256-GCM • Screenshots blocked",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF22095D),
+                            color = viewerColors.protectedBannerFg,
                         )
                     }
                 }
@@ -1432,8 +1479,8 @@ internal fun InAppDocumentViewerChrome(
             }
 
             Surface(
-                color = Color(0xFF1A1F1A),
-                border = BorderStroke(1.dp, Color(0xFF2E332E)),
+                color = viewerColors.surface,
+                border = BorderStroke(1.dp, viewerColors.surfaceBorder),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -1444,30 +1491,38 @@ internal fun InAppDocumentViewerChrome(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             imageVector = if (isOfflineSaved) Icons.Outlined.CheckCircle else Icons.Outlined.CloudQueue,
                             contentDescription = null,
-                            tint = Color(0xFF89D6A8),
+                            tint = viewerColors.accent,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = if (isOfflineSaved) "Saved offline" else "Streaming preview",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFEFF2ED),
+                            color = viewerColors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+
+                    Spacer(Modifier.width(12.dp))
 
                     Text(
                         text = "Page $currentPage of ${totalPages.coerceAtLeast(1)}",
                         style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
-                        color = Color(0xFFB0B5AF),
+                        color = viewerColors.onSurfaceMuted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
         }
+    }
     }
 }
 
@@ -2220,7 +2275,8 @@ fun ResourceDetailStudentDarkPreview() {
 @Composable
 fun InAppDocumentViewerProtectedPreview() {
     NoteKoiTheme(darkTheme = true) {
-        InAppDocumentViewerChrome(
+        val viewerColors = NoteKoiViewerTokens.colors
+    InAppDocumentViewerChrome(
             title = "Graph Algorithms — Sir's Slides",
             courseCode = "CSE-3101",
             versionNo = 2,
@@ -2235,13 +2291,13 @@ fun InAppDocumentViewerProtectedPreview() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp)
-                    .background(Color(0xFFFAF9F5), RoundedCornerShape(12.dp)),
+                    .background(NoteKoiViewerTokens.colors.pagePaper, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "Page 2 rendered via PdfRenderer",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xFF1F241F),
+                    color = NoteKoiViewerTokens.colors.pageInk,
                 )
                 ViewerIdentityWatermark(userEmail = "student@notekoi.com")
             }

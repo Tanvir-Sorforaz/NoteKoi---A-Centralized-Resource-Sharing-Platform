@@ -25,7 +25,7 @@ data class LogoutRequest(val refreshToken: String? = null)
 
 @Serializable
 data class RegisterStudentRequest(
-    val role: String = "STUDENT",
+    val role: String,
     val name: String,
     val email: String,
     val password: String,
@@ -37,7 +37,7 @@ data class RegisterStudentRequest(
 
 @Serializable
 data class RegisterTeacherRequest(
-    val role: String = "TEACHER",
+    val role: String,
     val name: String,
     val email: String,
     val password: String,
@@ -85,6 +85,9 @@ data class ShareResourcesRequest(
 
 @Serializable
 data class ReasonRequest(val reason: String)
+
+@Serializable
+data class ReportDecisionRequest(val note: String? = null)
 
 @Serializable
 data class VerificationCandidateItem(
@@ -539,6 +542,36 @@ data class CatalogRenamedResponse(
 )
 
 @Serializable
+data class CollegeDepartmentsResponse(
+    val college: EntityRef,
+    val departments: List<EntityRef> = emptyList(),
+)
+
+@Serializable
+data class DepartmentSessionsResponse(
+    val department: EntityRef,
+    val sessions: List<EntityRef> = emptyList(),
+)
+
+@Serializable
+data class FolderGrantItem(
+    val id: String,
+    val folderId: String,
+    val sessionId: String,
+    val sessionName: String,
+    val departmentId: String,
+    val departmentName: String,
+    val collegeId: String,
+    val grantedAt: String,
+)
+
+@Serializable
+data class AddFolderGrantsRequest(
+    val sessionIds: List<String>,
+    val applyToExisting: Boolean = true,
+)
+
+@Serializable
 data class IdOnlyResponse(val id: String)
 
 @Serializable
@@ -679,11 +712,11 @@ interface NoteKoiApi {
 
     @GET("/api/v1/colleges/{id}/departments")
     @Headers("No-Auth: true")
-    suspend fun listCollegeDepartments(@Path("id") collegeId: String): ApiEnvelope<List<EntityRef>>
+    suspend fun listCollegeDepartments(@Path("id") collegeId: String): ApiEnvelope<CollegeDepartmentsResponse>
 
     @GET("/api/v1/departments/{id}/sessions")
     @Headers("No-Auth: true")
-    suspend fun listDepartmentSessions(@Path("id") departmentId: String): ApiEnvelope<List<EntityRef>>
+    suspend fun listDepartmentSessions(@Path("id") departmentId: String): ApiEnvelope<DepartmentSessionsResponse>
 
     @GET("/api/v1/sessions")
     suspend fun listSessions(
@@ -878,6 +911,21 @@ interface NoteKoiApi {
     @DELETE("/api/v1/folders/{id}")
     suspend fun deleteFolder(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
 
+    @GET("/api/v1/folders/{id}/grants")
+    suspend fun listFolderGrants(@Path("id") id: String): ApiEnvelope<List<FolderGrantItem>>
+
+    @POST("/api/v1/folders/{id}/grants")
+    suspend fun addFolderGrants(
+        @Path("id") id: String,
+        @Body body: AddFolderGrantsRequest,
+    ): ApiEnvelope<List<FolderGrantItem>>
+
+    @DELETE("/api/v1/folders/{id}/grants/{sessionId}")
+    suspend fun removeFolderGrant(
+        @Path("id") id: String,
+        @Path("sessionId") sessionId: String,
+    ): ApiEnvelope<SimpleMessageResponse>
+
     @POST("/api/v1/resources/share")
     suspend fun bulkShareResources(@Body body: ShareResourcesRequest): ApiEnvelope<SimpleMessageResponse>
 
@@ -1008,10 +1056,16 @@ interface NoteKoiApi {
     ): ApiEnvelope<List<ReportItem>>
 
     @POST("/api/v1/reports/{id}/resolve")
-    suspend fun resolveReport(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
+    suspend fun resolveReport(
+        @Path("id") id: String,
+        @Body body: ReportDecisionRequest = ReportDecisionRequest(),
+    ): ApiEnvelope<SimpleMessageResponse>
 
     @POST("/api/v1/reports/{id}/dismiss")
-    suspend fun dismissReport(@Path("id") id: String): ApiEnvelope<SimpleMessageResponse>
+    suspend fun dismissReport(
+        @Path("id") id: String,
+        @Body body: ReportDecisionRequest = ReportDecisionRequest(),
+    ): ApiEnvelope<SimpleMessageResponse>
 
     @GET("/api/v1/deletions/requests")
     suspend fun listDeletionRequests(

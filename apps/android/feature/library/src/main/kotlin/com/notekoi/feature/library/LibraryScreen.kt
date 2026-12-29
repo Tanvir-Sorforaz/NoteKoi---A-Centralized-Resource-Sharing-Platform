@@ -1,6 +1,7 @@
 package com.notekoi.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import com.notekoi.core.ui.components.NoteKoiFileActionsSheet
 import com.notekoi.core.ui.components.NoteKoiFileRow
 import com.notekoi.core.ui.components.NoteKoiLoadingState
 import com.notekoi.core.ui.components.NoteKoiModalBottomSheet
+import com.notekoi.core.ui.components.NoteKoiMotion
 import com.notekoi.core.ui.components.NoteKoiSelectorField
 import com.notekoi.core.ui.components.NoteKoiSubScreenTopBar
 import com.notekoi.core.ui.components.NoteKoiTopAppBar
@@ -70,6 +72,7 @@ import com.notekoi.core.ui.components.ResourceInfoBottomSheet
 import com.notekoi.core.ui.components.SearchableSingleSelectSheet
 import com.notekoi.core.ui.components.buildFileActionSubtitle
 import com.notekoi.core.ui.components.fileTypeBadgeFor
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.NoteKoiTheme
 
 @Composable
@@ -78,6 +81,11 @@ fun LibraryScreen(
     onViewNow: (String) -> Unit = onOpenResource,
     onProfileClick: () -> Unit = {},
     showTopBar: Boolean = false,
+    onCourseDetailVisibilityChanged: (Boolean) -> Unit = {},
+    pendingOpenCourse: SemesterCourseItem? = null,
+    onPendingCourseConsumed: () -> Unit = {},
+    onBackFromCourse: (() -> Unit)? = null,
+    onShowSnackbar: ((String) -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -85,17 +93,40 @@ fun LibraryScreen(
     val user = (session as? SessionState.Authenticated)?.user
     val currentCollegeId = user?.profile?.college?.id
     val isGuest = state.roleMode == LibraryRoleMode.GUEST
+    val isCourseDetailOpen = state.selectedCourse != null
+
+    LaunchedEffect(pendingOpenCourse) {
+        if (pendingOpenCourse != null) {
+            viewModel.selectCourse(pendingOpenCourse)
+            onPendingCourseConsumed()
+        }
+    }
+
+    LaunchedEffect(isCourseDetailOpen) {
+        onCourseDetailVisibilityChanged(isCourseDetailOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onCourseDetailVisibilityChanged(false) }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.actionMessage) {
         state.actionMessage?.let {
-            snackbarHostState.showSnackbar(it)
+            if (onShowSnackbar != null) {
+                onShowSnackbar(it)
+            } else {
+                snackbarHostState.showSnackbar(it)
+            }
             viewModel.clearActionMessage()
         }
     }
 
-    Scaffold(
-        topBar = {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (showTopBar) {
                 NoteKoiTopAppBar(
                     title = "Library",
@@ -104,16 +135,26 @@ fun LibraryScreen(
                     onProfileOrSignInClick = onProfileClick,
                 )
             }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (state.selectedCourse != null) {
-                BackHandler { viewModel.backToCourses() }
+            val libraryReducedMotion = rememberIsReducedMotionEnabled()
+            AnimatedContent(
+                targetState = state.selectedCourse,
+                transitionSpec = {
+                    NoteKoiMotion.pushTransition(
+                        forward = targetState != null,
+                        reducedMotion = libraryReducedMotion,
+                    )
+                },
+                label = "library_course_detail",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { targetCourse ->
+            if (targetCourse != null) {
+                val handleCourseBack: () -> Unit = {
+                    viewModel.backToCourses()
+                    onBackFromCourse?.invoke()
+                }
+                BackHandler { handleCourseBack() }
                 CourseDetailContent(
-                    course = state.selectedCourse!!,
+                    course = targetCourse,
                     selectedCategory = state.selectedCategory,
                     resources = state.items,
                     currentCollegeId = currentCollegeId,
@@ -124,7 +165,8 @@ fun LibraryScreen(
                     paginationError = state.paginationError,
                     errorMessage = state.errorMessage,
                     isCr = state.isCr,
-                    onBack = viewModel::backToCourses,
+                    isGuest = isGuest,
+                    onBack = handleCourseBack,
                     onSelectCategory = viewModel::selectCategory,
                     onOpenManageCategories = { viewModel.setManageCategoriesVisible(true) },
                     onOpenResource = onOpenResource,
@@ -192,6 +234,16 @@ fun LibraryScreen(
                     onDismiss = { viewModel.setTeacherCourseLinkerVisible(false) },
                 )
             }
+            }
+        }
+        if (onShowSnackbar == null) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp),
+            )
         }
     }
 }
@@ -371,7 +423,7 @@ fun LibraryContent(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 96.dp),
+                            contentPadding = PaddingValues(bottom = 172.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -409,7 +461,7 @@ fun LibraryContent(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 96.dp),
+                            contentPadding = PaddingValues(bottom = 172.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -434,11 +486,20 @@ fun LibraryContent(
                 }
                 // Global / Search / Platform / All Files paginated resource list
                 state.items.isEmpty() && !state.isLoading -> {
+                    val emptyCopy = libraryEmptyStateCopy(
+                        isGuest = state.roleMode == LibraryRoleMode.GUEST,
+                        hasQueryOrFilters = state.keyword.isNotBlank() ||
+                            state.selectedType != null ||
+                            state.selectedCollege != null ||
+                            state.selectedDepartment != null ||
+                            state.selectedSessionFilter != null ||
+                            state.selectedCourseFilter != null,
+                    )
                     Column(modifier = Modifier.fillMaxSize()) {
                         headerControls()
                         NoteKoiEmptyState(
-                            title = if (state.keyword.isNotEmpty()) "No matching resources" else "No resources found",
-                            description = "Try adjusting your search query or reset your filters.",
+                            title = emptyCopy.first,
+                            description = emptyCopy.second,
                             icon = Icons.Outlined.Description,
                             actionLabel = "Refresh",
                             onAction = onRetry,
@@ -466,7 +527,7 @@ fun LibraryContent(
 
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 172.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -883,6 +944,47 @@ private fun CompactPickerChip(
     }
 }
 
+internal fun libraryEmptyStateCopy(
+    isGuest: Boolean,
+    hasQueryOrFilters: Boolean,
+): Pair<String, String> = when {
+    hasQueryOrFilters -> "No matching resources" to "Try adjusting your search query or reset your filters."
+    isGuest -> "No public Platform resources yet" to "Sign in to access your college and batch notes, or refresh to check for public Platform materials."
+    else -> "No resources found" to "Try adjusting your search query or reset your filters."
+}
+
+internal fun courseDetailEmptyStateCopy(
+    courseName: String,
+    selectedCategory: CategoryItem?,
+    isGuest: Boolean,
+): Pair<String, String> {
+    val title = if (selectedCategory != null) {
+        "No files in \"${selectedCategory.name}\""
+    } else {
+        "No files in $courseName"
+    }
+    val description = if (isGuest) {
+        "No public Platform resources are available here right now. Sign in to access your college and batch materials."
+    } else {
+        "Be the first to share study material for this category or view all files."
+    }
+    return title to description
+}
+
+internal fun customCourseCategories(categories: List<CategoryItem>): List<CategoryItem> =
+    categories
+        .filter { !it.isSystem && it.id != null }
+        .distinctBy { it.id }
+
+internal fun isCustomCategorySelected(
+    selectedCategory: CategoryItem?,
+    candidate: CategoryItem,
+): Boolean =
+    selectedCategory != null &&
+        !selectedCategory.isSystem &&
+        selectedCategory.id != null &&
+        selectedCategory.id == candidate.id
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseDetailContent(
@@ -892,6 +994,7 @@ fun CourseDetailContent(
     isLoading: Boolean,
     errorMessage: String?,
     isCr: Boolean,
+    isGuest: Boolean = false,
     onBack: () -> Unit,
     onSelectCategory: (CategoryItem?) -> Unit,
     onOpenManageCategories: () -> Unit,
@@ -916,22 +1019,6 @@ fun CourseDetailContent(
             title = course.displayName(),
             subtitle = course.departmentName ?: course.department ?: "Course",
             onBack = onBack,
-            actions = {
-                if (isCr) {
-                    TextButton(
-                        onClick = onOpenManageCategories,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            Icons.Outlined.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Manage")
-                    }
-                }
-            },
         )
 
         // Subtitle / Teacher info
@@ -986,8 +1073,9 @@ fun CourseDetailContent(
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             )
 
-            course.categories.forEach { cat ->
-                val isSelected = selectedCategory?.id == cat.id && selectedCategory?.isSystem != true
+            val customCategories = remember(course.categories) { customCourseCategories(course.categories) }
+            customCategories.forEach { cat ->
+                val isSelected = isCustomCategorySelected(selectedCategory, cat)
                 FilterChip(
                     selected = isSelected,
                     onClick = { onSelectCategory(cat) },
@@ -1053,10 +1141,14 @@ fun CourseDetailContent(
                 isLoading -> NoteKoiLoadingState("Loading files in ${course.displayName()}...")
                 errorMessage != null && resources.isEmpty() -> NoteKoiErrorState(errorMessage, onRetry = onRetry)
                 resources.isEmpty() -> {
-                    val catLabel = selectedCategory?.name ?: "this course"
+                    val emptyCopy = courseDetailEmptyStateCopy(
+                        courseName = course.displayName(),
+                        selectedCategory = selectedCategory,
+                        isGuest = isGuest,
+                    )
                     NoteKoiEmptyState(
-                        title = "No files in \"$catLabel\"",
-                        description = "Be the first to share study material for this category or view all files.",
+                        title = emptyCopy.first,
+                        description = emptyCopy.second,
                         icon = Icons.Outlined.Description,
                         actionLabel = if (selectedCategory != null) "Show all files" else "Refresh",
                         onAction = {
@@ -1090,7 +1182,7 @@ fun CourseDetailContent(
                         )
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = 0.dp, bottom = 96.dp),
+                            contentPadding = PaddingValues(top = 0.dp, bottom = 172.dp),
                             verticalArrangement = Arrangement.spacedBy(0.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {

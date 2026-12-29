@@ -3,7 +3,9 @@ import { checkAuth } from "../../middleware/checkAuth.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import * as controller from "./folder.controller.js";
 import {
+  addFolderGrantsSchema,
   createFolderSchema,
+  folderGrantParamsSchema,
   folderIdParamsSchema,
   listFoldersQuerySchema,
   updateFolderSchema,
@@ -21,3 +23,15 @@ folderRouter.patch(
   controller.updateFolder,
 );
 folderRouter.delete("/:id", validateRequest({ params: folderIdParamsSchema }), controller.deleteFolder);
+
+folderRouter.get("/:id/grants", validateRequest({ params: folderIdParamsSchema }), controller.listFolderGrants);
+folderRouter.post(
+  "/:id/grants",
+  validateRequest({ params: folderIdParamsSchema, body: addFolderGrantsSchema }),
+  controller.addFolderGrants,
+);
+folderRouter.delete(
+  "/:id/grants/:sessionId",
+  validateRequest({ params: folderGrantParamsSchema }),
+  controller.removeFolderGrant,
+);

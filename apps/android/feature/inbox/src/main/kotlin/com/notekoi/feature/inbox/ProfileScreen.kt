@@ -316,7 +316,7 @@ fun ProfileScreen(
                                     role.expiresAt?.let { exp ->
                                         Text(
                                             text = "Exp: $exp",
-                                            style = NoteKoiMonoStyle.copy(fontSize = 11.sp),
+                                            style = NoteKoiMonoStyle.copy(fontSize = 12.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -490,8 +490,7 @@ fun ProfileScreen(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .padding(bottom = 32.dp),
+                .defaultMinSize(minHeight = 52.dp),
         ) {
             Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
@@ -500,6 +499,13 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             )
         }
+
+        // Reserve clearance for the floating glass bottom bar and system navigation bar
+        Spacer(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .height(108.dp),
+        )
     }
 }
 

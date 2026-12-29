@@ -1,20 +1,23 @@
 package com.notekoi.feature.review
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.notekoi.core.ui.components.NoteKoiMotion
+import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import kotlinx.coroutines.flow.merge
 
 @Composable
@@ -55,17 +58,16 @@ fun ReviewDestinationHost(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            when (destination) {
+    val reducedMotion = rememberIsReducedMotionEnabled()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = { NoteKoiMotion.fadeThrough(reducedMotion) },
+            label = "review_destination",
+            modifier = Modifier.fillMaxSize(),
+        ) { targetDestination ->
+            when (targetDestination) {
                 ReviewDestination.CR_UPLOAD_QUEUE -> CrUploadQueueScreen(
                     state = crState,
                     onSelectFilter = crViewModel::setQueueFilter,
@@ -102,6 +104,8 @@ fun ReviewDestinationHost(
                     onLoadMore = { crViewModel.loadPendingStudents(loadMore = true) },
                     onApprove = crViewModel::approveStudent,
                     onReject = crViewModel::rejectStudent,
+                    onSelectCollegeFilter = crViewModel::setStudentCollegeFilter,
+                    onSelectDeptFilter = crViewModel::setStudentDeptFilter,
                 )
 
                 ReviewDestination.CR_BATCH_DIRECTORY -> CrBatchDirectoryScreen(
@@ -144,6 +148,8 @@ fun ReviewDestinationHost(
                     onRefresh = { subAdminViewModel.loadPendingTeachers(refreshing = true) },
                     onApproveTeacher = subAdminViewModel::approveTeacher,
                     onRejectTeacher = subAdminViewModel::rejectTeacher,
+                    onSelectCollegeFilter = subAdminViewModel::setTeacherCollegeFilter,
+                    onLoadVerifyDepartments = subAdminViewModel::loadTeacherVerifyDepartments,
                 )
 
                 ReviewDestination.SUBADMIN_ROLES -> SubAdminRolesScreen(
@@ -166,6 +172,8 @@ fun ReviewDestinationHost(
                     onSelectAppointRoleType = subAdminViewModel::setAppointRoleType,
                     onAppointReasonChange = subAdminViewModel::setAppointReason,
                     onSubmitAppoint = subAdminViewModel::submitAppointCr,
+                    onSelectCollegeFilter = subAdminViewModel::setRoleCollegeFilter,
+                    onSelectAppointCollege = subAdminViewModel::selectAppointCollege,
                 )
 
                 ReviewDestination.SUBADMIN_STUDENTS -> SubAdminStudentsScreen(
@@ -195,8 +203,10 @@ fun ReviewDestinationHost(
                     onRefresh = { subAdminViewModel.loadReports(reset = true, refreshing = true) },
                     onLoadMore = { subAdminViewModel.loadReports(reset = false) },
                     onOpenResource = onOpenResource,
-                    onResolve = subAdminViewModel::resolveReport,
-                    onDismissReport = subAdminViewModel::dismissReport,
+                    onRequestDecision = subAdminViewModel::openReportDecisionDialog,
+                    onDecisionNoteChange = subAdminViewModel::onReportDecisionNoteChange,
+                    onConfirmDecision = subAdminViewModel::confirmReportDecision,
+                    onDismissDecisionDialog = subAdminViewModel::dismissReportDecisionDialog,
                 )
 
                 ReviewDestination.SUBADMIN_DELETIONS -> SubAdminDeletionsScreen(
@@ -219,5 +229,12 @@ fun ReviewDestinationHost(
                 )
             }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        )
     }
 }

@@ -28,6 +28,21 @@ export const updateFolderSchema = z
     message: "Provide a folder name or parent folder",
   });
 
+export const folderGrantParamsSchema = z.object({
+  id: z.uuid("Select a valid folder"),
+  sessionId: z.uuid("Select a valid session"),
+});
+
+export const addFolderGrantsSchema = z.object({
+  sessionIds: z
+    .array(z.uuid("Select a valid session"))
+    .min(1, "Select at least one session")
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, "Duplicate sessions are not allowed"),
+  applyToExisting: z.boolean().optional().default(true),
+});
+
 export type ListFoldersQuery = z.infer<typeof listFoldersQuerySchema>;
 export type CreateFolderInput = z.infer<typeof createFolderSchema>;
 export type UpdateFolderInput = z.infer<typeof updateFolderSchema>;
+export type AddFolderGrantsInput = z.infer<typeof addFolderGrantsSchema>;

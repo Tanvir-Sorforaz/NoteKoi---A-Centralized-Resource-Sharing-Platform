@@ -146,6 +146,7 @@
   place-items: center;
   padding: 16px;
   background: hsl(var(--foreground) / 34%);
+  animation: backdropIn var(--duration-popover) var(--ease-out) both;
 }
 
 .dialog {
@@ -157,6 +158,7 @@
   background: hsl(var(--card));
   color: hsl(var(--foreground));
   box-shadow: 0 16px 48px hsl(var(--foreground) / 18%);
+  animation: dialogIn var(--duration-modal) var(--ease-out) both;
 }
 
 .dialogHeader {
@@ -235,3 +237,29 @@
   .dialog { width: 100%; max-height: 90dvh; border-radius: 16px 16px 0 0; }
 }
 .dialogSubtitle { padding: 14px 20px 0; color: hsl(var(--muted-foreground)); font-size: 13px; }
+
+@keyframes backdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dialogIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sheetIn {
+  from { opacity: 0.9; transform: translateY(100%); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 767px) {
+  .dialog { animation: sheetIn var(--duration-drawer) var(--ease-drawer) both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogBackdrop,
+  .dialog {
+    animation: backdropIn 120ms ease-out both;
+  }
+}

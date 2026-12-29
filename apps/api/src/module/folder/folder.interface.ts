@@ -11,7 +11,19 @@ export interface FolderView {
   updatedAt: string;
   resourceCount: number;
   childCount: number;
+  grantCount: number;
   children: FolderView[];
+}
+
+export interface FolderGrantView {
+  id: string;
+  folderId: string;
+  sessionId: string;
+  sessionName: string;
+  departmentId: string;
+  departmentName: string;
+  collegeId: string;
+  grantedAt: string;
 }
 
 export interface FolderListResult {

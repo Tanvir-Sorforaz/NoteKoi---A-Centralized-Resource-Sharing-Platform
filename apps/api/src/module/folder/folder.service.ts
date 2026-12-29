@@ -2,8 +2,8 @@ import type { Prisma } from "../../../generated/prisma/client.js";
 import { isPlatformAdmin, type AuthUser } from "../../lib/authz.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/AppError.js";
-import type { FolderListResult, FolderView } from "./folder.interface.js";
-import type { CreateFolderInput, ListFoldersQuery, UpdateFolderInput } from "./folder.validation.js";
+import type { FolderGrantView, FolderListResult, FolderView } from "./folder.interface.js";
+import type { AddFolderGrantsInput, CreateFolderInput, ListFoldersQuery, UpdateFolderInput } from "./folder.validation.js";
 
 const MAX_FOLDER_DEPTH = 5;
 
@@ -16,7 +16,7 @@ const folderSelect = {
   state: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { resources: true, children: true } },
+  _count: { select: { resources: true, children: true, batchGrants: true } },
 } as const;
 
 type FolderRow = Prisma.FolderGetPayload<{ select: typeof folderSelect }>;
@@ -74,6 +74,7 @@ const toFolderView = (row: FolderRow): FolderView => ({
   updatedAt: row.updatedAt.toISOString(),
   resourceCount: row._count.resources,
   childCount: row._count.children,
+  grantCount: row._count.batchGrants,
   children: [],
 });
 
@@ -245,4 +246,122 @@ export const deleteFolder = async (auth: AuthUser, id: string): Promise<{ id: st
   });
 
   return { id, deleted: true };
+};
+
+export const listFolderGrants = async (auth: AuthUser, folderId: string): Promise<FolderGrantView[]> => {
+  requireFolderManager(auth);
+  await findFolderRow(auth.userId, folderId);
+
+  const grants = await prisma.folderBatchGrant.findMany({
+    where: { folderId },
+    orderBy: [{ grantedAt: "asc" }],
+    select: {
+      id: true,
+      folderId: true,
+      sessionId: true,
+      collegeId: true,
+      departmentId: true,
+      grantedAt: true,
+      session: { select: { name: true, department: { select: { name: true } } } },
+    },
+  });
+
+  return grants.map((g) => ({
+    id: g.id,
+    folderId: g.folderId,
+    sessionId: g.sessionId,
+    sessionName: g.session.name,
+    departmentId: g.departmentId,
+    departmentName: g.session.department.name,
+    collegeId: g.collegeId,
+    grantedAt: g.grantedAt.toISOString(),
+  }));
+};
+
+export const addFolderGrants = async (
+  auth: AuthUser,
+  folderId: string,
+  input: AddFolderGrantsInput,
+): Promise<{ grants: FolderGrantView[]; appliedResourceCount: number }> => {
+  requireFolderManager(auth);
+  await findFolderRow(auth.userId, folderId);
+
+  const collegeId = auth.profile?.collegeId;
+  if (!collegeId) {
+    throw AppError.badRequest("Your account must belong to a college to share a folder with sessions", "INVALID_COLLEGE");
+  }
+
+  const sessions = await prisma.session.findMany({
+    where: { id: { in: input.sessionIds }, isActive: true },
+    select: { id: true, departmentId: true },
+  });
+  if (sessions.length !== input.sessionIds.length) {
+    throw AppError.badRequest("One or more selected sessions are invalid or inactive", "INVALID_SESSION");
+  }
+
+  let appliedResourceCount = 0;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.folderBatchGrant.createMany({
+      data: sessions.map((session) => ({
+        folderId,
+        sessionId: session.id,
+        collegeId,
+        departmentId: session.departmentId,
+        grantedById: auth.userId,
+      })),
+      skipDuplicates: true,
+    });
+
+    if (input.applyToExisting) {
+      const resources = await tx.resource.findMany({
+        where: { folderId, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
+        select: { id: true, collegeId: true, departmentId: true, audience: true },
+      });
+
+      for (const resource of resources) {
+        const matchingSessions = sessions.filter(
+          (s) => s.departmentId === resource.departmentId && collegeId === resource.collegeId,
+        );
+        if (matchingSessions.length === 0) continue;
+
+        await tx.resourceBatchGrant.createMany({
+          data: matchingSessions.map((s) => ({
+            resourceId: resource.id,
+            sessionId: s.id,
+            collegeId: resource.collegeId,
+            departmentId: resource.departmentId,
+            grantedById: auth.userId,
+          })),
+          skipDuplicates: true,
+        });
+
+        if (resource.audience === "PRIVATE") {
+          await tx.resource.update({
+            where: { id: resource.id },
+            data: { audience: "PERMITTED" },
+          });
+        }
+        appliedResourceCount++;
+      }
+    }
+  });
+
+  const grants = await listFolderGrants(auth, folderId);
+  return { grants, appliedResourceCount };
+};
+
+export const removeFolderGrant = async (
+  auth: AuthUser,
+  folderId: string,
+  sessionId: string,
+): Promise<{ folderId: string; sessionId: string; removed: boolean }> => {
+  requireFolderManager(auth);
+  await findFolderRow(auth.userId, folderId);
+
+  const result = await prisma.folderBatchGrant.deleteMany({
+    where: { folderId, sessionId },
+  });
+
+  return { folderId, sessionId, removed: result.count > 0 };
 };

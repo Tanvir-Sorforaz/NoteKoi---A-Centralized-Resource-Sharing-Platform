@@ -29,6 +29,7 @@ import {
   moderatesResource,
   type Viewer,
 } from "../../lib/visibility.js";
+import { buildPageMeta, resolvePageSkip, type PagedItems } from "../../utils/pagination.js";
 import { AppError } from "../../utils/AppError.js";
 import { findModeratable } from "../moderation/moderation.service.js";
 import { notifyUsers } from "../notification/notification.service.js";
@@ -787,6 +788,36 @@ export const completeUploadSession = async (
         });
       }
 
+      // Inherit FolderBatchGrant rows automatically when uploading into a shared folder.
+      if (input.folderId) {
+        const folderGrants = await tx.folderBatchGrant.findMany({
+          where: {
+            folderId: input.folderId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+          },
+          select: { sessionId: true },
+        });
+        if (folderGrants.length > 0) {
+          await tx.resourceBatchGrant.createMany({
+            data: folderGrants.map((g) => ({
+              resourceId: resource.id,
+              sessionId: g.sessionId,
+              collegeId: context.collegeId,
+              departmentId: context.departmentId,
+              grantedById: auth.userId,
+            })),
+            skipDuplicates: true,
+          });
+          if (context.audience === "PRIVATE") {
+            await tx.resource.update({
+              where: { id: resource.id },
+              data: { audience: "PERMITTED" },
+            });
+          }
+        }
+      }
+
       return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
     });
 
@@ -918,6 +949,36 @@ export const uploadResource = async (
         });
       }
 
+      // Inherit FolderBatchGrant rows automatically when uploading into a shared folder.
+      if (input.folderId) {
+        const folderGrants = await tx.folderBatchGrant.findMany({
+          where: {
+            folderId: input.folderId,
+            collegeId: context.collegeId,
+            departmentId: context.departmentId,
+          },
+          select: { sessionId: true },
+        });
+        if (folderGrants.length > 0) {
+          await tx.resourceBatchGrant.createMany({
+            data: folderGrants.map((g) => ({
+              resourceId: resource.id,
+              sessionId: g.sessionId,
+              collegeId: context.collegeId,
+              departmentId: context.departmentId,
+              grantedById: auth.userId,
+            })),
+            skipDuplicates: true,
+          });
+          if (context.audience === "PRIVATE") {
+            await tx.resource.update({
+              where: { id: resource.id },
+              data: { audience: "PERMITTED" },
+            });
+          }
+        }
+      }
+
       return tx.resource.findUniqueOrThrow({ where: { id: resource.id }, select: detailSelect });
     });
 
@@ -1002,6 +1063,7 @@ export const editResourceMetadata = async (
     where: { id, uploaderId: auth.userId, deletedAt: null, state: { not: "DELETED" } },
     select: {
       id: true,
+      folderId: true,
       collegeId: true,
       departmentId: true,
       courseId: true,
@@ -1078,6 +1140,43 @@ export const editResourceMetadata = async (
       select: detailSelect,
     });
   });
+
+  // Inherit FolderBatchGrant rows when moving/linking a resource into a shared folder.
+  if (input.folderId && input.folderId !== owned.folderId) {
+    const folderGrants = await prisma.folderBatchGrant.findMany({
+      where: {
+        folderId: input.folderId,
+        collegeId: owned.collegeId,
+        departmentId: owned.departmentId,
+      },
+      select: { sessionId: true },
+    });
+    if (folderGrants.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        await tx.resourceBatchGrant.createMany({
+          data: folderGrants.map((g) => ({
+            resourceId: updated.id,
+            sessionId: g.sessionId,
+            collegeId: owned.collegeId,
+            departmentId: owned.departmentId,
+            grantedById: auth.userId,
+          })),
+          skipDuplicates: true,
+        });
+        if (updated.audience === "PRIVATE") {
+          await tx.resource.update({
+            where: { id: updated.id },
+            data: { audience: "PERMITTED" },
+          });
+        }
+      });
+      const refreshed = await prisma.resource.findUniqueOrThrow({
+        where: { id: updated.id },
+        select: detailSelect,
+      });
+      return toResourceDetail(refreshed);
+    }
+  }
 
   return toResourceDetail(updated);
 };
@@ -1854,9 +1953,12 @@ export const listBrowseCourses = async (query: BrowseCoursesQuery) => {
   }));
 };
 
-export const listBrowseFiles = async (viewer: Viewer, query: BrowseFilesQuery): Promise<ResourceListItem[]> => {
+export const listBrowseFiles = async (
+  viewer: Viewer,
+  query: BrowseFilesQuery,
+): Promise<ResourceListItem[] | PagedItems<ResourceListItem>> => {
   const semester = await prisma.semester.findFirst({ where: { name: query.semester }, select: { id: true } });
-  if (!semester) return [];
+  if (!semester) return query.page ? { items: [], meta: buildPageMeta(query.page, query.pageSize ?? 20, 0) } : [];
   const entry = await prisma.semesterCourse.findFirst({
     where: { semesterId: semester.id, courseId: query.courseId, course: { departmentId: query.departmentId } },
     select: {
@@ -1867,7 +1969,7 @@ export const listBrowseFiles = async (viewer: Viewer, query: BrowseFilesQuery): 
       },
     },
   });
-  if (!entry) return [];
+  if (!entry) return query.page ? { items: [], meta: buildPageMeta(query.page, query.pageSize ?? 20, 0) } : [];
   const filters: Prisma.ResourceWhereInput[] = [
     buildVisibilityWhere(viewer),
     { collegeId: query.collegeId, departmentId: query.departmentId, semesterCourseId: entry.id },
@@ -1884,9 +1986,24 @@ export const listBrowseFiles = async (viewer: Viewer, query: BrowseFilesQuery): 
       category: { is: { name: query.categoryName, collegeId: query.collegeId } },
     });
   }
+  const where: Prisma.ResourceWhereInput = { AND: filters };
+  if (query.page) {
+    const pageSize = query.pageSize ?? 20;
+    const [total, rows] = await prisma.$transaction([
+      prisma.resource.count({ where }),
+      prisma.resource.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: resolvePageSkip(query.page, pageSize),
+        take: pageSize,
+        select: listSelect,
+      }),
+    ]);
+    return { items: rows.map(toListItem), meta: buildPageMeta(query.page, pageSize, total) };
+  }
   const rows = await prisma.resource.findMany({
-    where: { AND: filters },
-    orderBy: { createdAt: "desc" },
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: listSelect,
   });
   return rows.map(toListItem);
@@ -1952,11 +2069,11 @@ const toOwnListItem = (row: Prisma.ResourceGetPayload<{ select: typeof ownListSe
   rejectionReason: row.versions[0]?.rejectionReason ?? null,
 });
 
-const orderByOf = (sort: ListResourcesQuery["sort"]): Prisma.ResourceOrderByWithRelationInput => {
-  if (sort === "oldest") return { createdAt: "asc" };
-  if (sort === "title") return { title: "asc" };
+const orderByOf = (sort: ListResourcesQuery["sort"]): Prisma.ResourceOrderByWithRelationInput[] => {
+  if (sort === "oldest") return [{ createdAt: "asc" }, { id: "asc" }];
+  if (sort === "title") return [{ title: "asc" }, { id: "asc" }];
 
-  return { createdAt: "desc" };
+  return [{ createdAt: "desc" }, { id: "desc" }];
 };
 
 const paginate = async (
