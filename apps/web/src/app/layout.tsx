@@ -1,23 +1,24 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Figtree } from "next/font/google";
+import localFont from "next/font/local";
 import { AppShell } from "@/components/app-shell";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const bricolage = Bricolage_Grotesque({
-  subsets: ["latin"],
+// Self-hosted to avoid intermittent Vercel/Next build failures from
+// next/font/google (vercel/next.js#99114: extensionless Google Fonts URLs
+// cause a null-deref in the font loader). Latin subset, same families/weights.
+const bricolage = localFont({
+  src: "./fonts/bricolage-grotesque-latin.woff2",
   variable: "--font-bricolage",
-  weight: ["700", "800"],
+  weight: "700 800",
   display: "swap",
-  adjustFontFallback: true,
 });
 
-const figtree = Figtree({
-  subsets: ["latin"],
+const figtree = localFont({
+  src: "./fonts/figtree-latin.woff2",
   variable: "--font-figtree",
-  weight: ["400", "600"],
+  weight: "400 600",
   display: "swap",
-  adjustFontFallback: true,
 });
 
 export const metadata: Metadata = {
