@@ -5,13 +5,11 @@ import {
   BadgeCheck,
   Bell,
   BookOpen,
-  Building2,
   FileText,
   Flag,
   FolderOpen,
   Globe2,
   GraduationCap,
-  History,
   Inbox,
   LayoutGrid,
   Scale,
@@ -19,7 +17,6 @@ import {
   ShieldAlert,
   Upload,
   UserCheck,
-  UserCog,
   Users,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth-guard";
@@ -28,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { useFixedSemesters } from "@/features/academic/hooks";
 import { useMe } from "@/features/auth/hooks/use-auth";
+import type { Me } from "@/features/auth/types";
+import { PlatformAdminDashboard } from "@/features/dashboard/platform-admin-dashboard";
 import { useOpenEscalationTotal, usePendingReportTotal } from "@/features/governance/hooks";
 import { useModerationQueue } from "@/features/moderation/hooks";
 import { useUnreadNotificationCount } from "@/features/notifications/hooks";
@@ -210,19 +209,26 @@ function firstName(fullName: string) {
 function DashboardContent() {
   const me = useMe();
   const user = me.data;
-  const semesters = useFixedSemesters(Boolean(user));
-  const isPlatformAdmin = user?.roles.some((role) => role.role === "PLATFORM_ADMIN") ?? false;
-  const isSubAdmin = user?.roles.some((role) => role.role === "SUB_ADMIN") ?? false;
-  const isCr = user?.roles.some((role) => role.role === "CR" || role.role === "CO_CR") ?? false;
-  const isStudentOrTeacher = user?.type === "STUDENT" || user?.type === "TEACHER";
-
-  const myResources = useMyResources();
-  const reviewQueue = useModerationQueue("ALL", 1, Boolean(user && isCr), 1);
-  const studentQueue = useStudentVerifications({ status: "PENDING_VERIFICATION" }, Boolean(user && isCr));
-  const unreadAlerts = useUnreadNotificationCount(Boolean(user));
-  const recentResources = useResourceList({ page: 1, pageSize: 4, sort: "newest" }, Boolean(user));
 
   if (!user) return null;
+
+  const isPlatformAdmin = user.roles.some((role) => role.role === "PLATFORM_ADMIN");
+
+  if (isPlatformAdmin) return <PlatformAdminDashboard />;
+
+  return <MemberDashboard user={user} />;
+}
+
+function MemberDashboard({ user }: { user: Me }) {
+  const semesters = useFixedSemesters();
+  const isSubAdmin = user.roles.some((role) => role.role === "SUB_ADMIN");
+  const isCr = user.roles.some((role) => role.role === "CR" || role.role === "CO_CR");
+
+  const myResources = useMyResources();
+  const reviewQueue = useModerationQueue("ALL", 1, isCr, 1);
+  const studentQueue = useStudentVerifications({ status: "PENDING_VERIFICATION" }, isCr);
+  const unreadAlerts = useUnreadNotificationCount(true);
+  const recentResources = useResourceList({ page: 1, pageSize: 4, sort: "newest" });
 
   const profile = user.profile;
   const college =
@@ -261,85 +267,6 @@ function DashboardContent() {
   const shelfResources = recentResources.data?.items?.length
     ? recentResources.data.items
     : myItems.slice(0, 4);
-
-  if (isPlatformAdmin) {
-    const quickAccess: QuickAccessItem[] = [
-      { href: "/admin/colleges", title: "Colleges", description: "Manage participating colleges", icon: Building2, paletteIndex: 0 },
-      { href: "/admin/courses", title: "Courses", description: "Semester course catalog", icon: BookOpen, paletteIndex: 2 },
-      { href: "/admin/sub-admins", title: "Sub Admins", description: "College administrators", icon: UserCog, paletteIndex: 3 },
-      { href: "/admin/audit-log", title: "Audit log", description: "Traceable governance history", icon: History, paletteIndex: 4 },
-    ];
-
-    return (
-      <div className="flex flex-col gap-5">
-        <Panel className="flex flex-col justify-between gap-6 p-6 sm:p-8 lg:flex-row lg:items-end">
-          <div className="flex max-w-[540px] flex-col gap-3">
-            <h1 className="font-display text-[32px] font-extrabold leading-[1.05] tracking-[-0.02em] text-[var(--ink)] sm:text-[42px]">
-              Welcome back, {firstName(user.name)}
-            </h1>
-            <p className="text-[16px] leading-[1.6] text-[var(--text-2)]">
-              Platform Admin · Manage colleges, academic catalogs, and administrator access.
-            </p>
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <Button asChild>
-                <Link href="/admin/colleges">Manage colleges</Link>
-              </Button>
-              <Button asChild variant="secondary">
-                <Link href="/admin/audit-log">Audit log</Link>
-              </Button>
-            </div>
-          </div>
-          <BookShelf items={shelfItems} showRail />
-        </Panel>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            href="/notifications"
-            count={unreadAlerts.data ?? "—"}
-            label="Unread alerts"
-            subtitle="System notifications"
-            icon={Bell}
-            tone="pink"
-          />
-          <StatCard
-            href="/admin/colleges"
-            count={semesters.data?.length ?? "—"}
-            label="Semesters"
-            subtitle="Global catalog"
-            icon={LayoutGrid}
-            tone="amber"
-          />
-          <StatCard
-            href="/admin/sub-admins"
-            count={recentResources.data?.total ?? "—"}
-            label="Accessible files"
-            subtitle="Across NoteKoi"
-            icon={FileText}
-            tone="mint"
-          />
-          <StatCard
-            href="/admin/audit-log"
-            count="Log"
-            label="Governance audit"
-            subtitle="Inspect recent actions"
-            icon={History}
-            tone="cobalt"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <FreshShelfPanel
-            items={shelfResources}
-            loading={recentResources.isPending}
-            seeAllHref="/search"
-            emptyHref="/admin/colleges"
-            emptyLabel="Manage colleges"
-          />
-          <QuickAccessList items={quickAccess} />
-        </div>
-      </div>
-    );
-  }
 
   if (isSubAdmin && profile?.kind === "teacher") {
     return (

@@ -39,6 +39,9 @@ export const fetchPendingDeletionRequests = (signal?: AbortSignal): Promise<Dele
 export const fetchDeletionRequests = (status: "PENDING" | "APPROVED" | "DENIED", signal?: AbortSignal): Promise<DeletionQueueItem[]> =>
   apiGet<DeletionQueueItem[]>(`/deletions/requests${toQueryString({ status, pageSize: 50 })}`, signal);
 
+export const fetchDeletionRequestTotal = (status: "PENDING" | "APPROVED" | "DENIED" = "PENDING"): Promise<number> =>
+  fetchQueueTotal(`/deletions/requests${toQueryString({ status, pageSize: 1 })}`);
+
 export const approveDeletionRequest = (id: string): Promise<unknown> =>
   apiPost<unknown>(`/deletions/requests/${id}/approve`, {}).then((response) => response.data);
 

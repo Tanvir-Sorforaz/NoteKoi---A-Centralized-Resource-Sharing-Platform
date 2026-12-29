@@ -11,6 +11,7 @@ import {
   escalateReport,
   fetchPendingDeletionRequests,
   fetchDeletionRequests,
+  fetchDeletionRequestTotal,
   fetchPendingReports,
   fetchReports,
   fetchReportTotal,
@@ -81,6 +82,13 @@ export const useFetchPendingDeletionRequests = (status: "PENDING" | "APPROVED" |
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 };
+
+export const usePendingDeletionRequestTotal = (enabled = true) => useQuery({
+  queryKey: ["deletionRequests", "PENDING", "total"],
+  queryFn: () => fetchDeletionRequestTotal("PENDING"),
+  enabled,
+  staleTime: 30_000,
+});
 
 const useGovernanceMutation = <TVariables>(mutationFn: (variables: TVariables) => Promise<unknown>, message: string) => {
   const queryClient = useQueryClient();
