@@ -40,9 +40,22 @@ export function RoleManagement() {
       <section aria-labelledby="active-roles-title" className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--border-c)] bg-[var(--panel)] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h2 id="active-roles-title" className="font-display text-xl font-bold tracking-[-0.02em] text-[var(--ink)]">
-              Current assignments
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h2
+                id="active-roles-title"
+                className="font-display text-xl font-bold tracking-[-0.02em] text-[var(--ink)]"
+              >
+                Current assignments
+              </h2>
+              {roles.data ? (
+                <span
+                  aria-live="polite"
+                  className="rounded-full bg-[var(--app)] px-2.5 py-1 text-xs font-medium text-[var(--text-2)]"
+                >
+                  {roles.data.length} {roles.data.length === 1 ? "assignment" : "assignments"}
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-sm text-[var(--text-2)]">Replace or revoke a role from its assignment.</p>
           </div>
           <div className="w-full sm:w-44">
@@ -346,7 +359,7 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
 
   return (
     <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
+      <CardContent className="flex flex-col gap-2 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -354,9 +367,9 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
               <Badge variant={role.role === "SUB_ADMIN" ? "default" : "secondary"}>{roleLabel(role.role)}</Badge>
               {role.appointmentType === "EMERGENCY" ? <Badge variant="destructive">Emergency</Badge> : null}
             </div>
-            <p className="text-sm text-muted-foreground">{role.email}</p>
-            <p className="text-sm text-muted-foreground">{scopeLabel(role)}</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm leading-tight text-muted-foreground">{role.email}</p>
+            <p className="text-sm leading-tight text-muted-foreground">{scopeLabel(role)}</p>
+            <p className="text-xs leading-tight text-muted-foreground">
               Since {formatDate(role.assignedAt)} · {role.expiresAt ? `Expires ${formatDate(role.expiresAt)}` : "No expiry"}
             </p>
           </div>
@@ -367,6 +380,7 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
                   size="sm"
                   variant="outline"
                   className="min-h-[48px]"
+                  aria-label={`Replace ${roleLabel(role.role)} for ${role.name}`}
                   onClick={() => {
                     resetReplace();
                     setIsRevoking(false);
@@ -378,8 +392,9 @@ export function RoleRow({ role }: { role: RoleAssignment }) {
               ) : null}
               <Button
                 size="sm"
-                variant="outline"
-                className="min-h-[48px]"
+                variant="ghost"
+                className="min-h-[48px] text-[var(--danger-c)] hover:bg-[var(--danger-tint)] hover:text-[var(--danger-c)]"
+                aria-label={`Revoke ${roleLabel(role.role)} for ${role.name}`}
                 onClick={() => {
                   setError(null);
                   setIsReplacing(false);
