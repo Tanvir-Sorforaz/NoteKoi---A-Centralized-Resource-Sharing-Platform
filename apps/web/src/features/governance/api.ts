@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiRequest, toQueryString } from "@/lib/api";
-import type { DeletionQueueItem, GovernanceActionResult, ReportQueueItem, EscalationQueueItem, AuditLogItem, ReportStatus, EscalationStatus, ResourceModerationAction } from "./types";
+import type { DeletionQueueItem, GovernanceActionResult, ReportQueueItem, EscalationQueueItem, AuditLogItem, ReportStatus, EscalationStatus, ResourceModerationAction, AdminOverrideResult, OverrideResourcePatch } from "./types";
 
 export const fileResourceReport = async (resourceId: string, reason: string): Promise<unknown> =>
   (await apiPost<unknown>("/reports", { resourceId, reason })).data;
@@ -71,14 +71,11 @@ export const actOnEscalatedResource = (id: string, input: ResourceModerationActi
 export const revokePlatformResource = (id: string): Promise<unknown> =>
   apiPost<unknown>(`/resources/${id}/revoke-platform`, {}).then((response) => response.data);
 
-export const overrideResourceUpdate = (id: string, justification: string, patch: Record<string, unknown>): Promise<unknown> =>
-  apiPatch<unknown>(`/admin/resources/${id}`, { justification, ...patch });
+export const overrideResourceUpdate = (id: string, justification: string, patch: OverrideResourcePatch): Promise<AdminOverrideResult> =>
+  apiPatch<AdminOverrideResult>(`/admin/resources/${id}`, { justification, ...patch });
 
 export const fetchAuditLogs = (signal?: AbortSignal): Promise<AuditLogItem[]> =>
   apiGet<AuditLogItem[]>(`/admin/audit-logs${toQueryString({ pageSize: 50 })}`, signal);
 
-export const softDeleteOverride = (id: string, justification: string): Promise<unknown> =>
-  apiDelete<unknown>(`/admin/resources/${id}`, { data: { justification } });
-
-export const overrideResourceDelete = (id: string, justification: string): Promise<unknown> =>
-  apiDelete<unknown>(`/admin/resources/${id}`, { justification });
+export const overrideResourceDelete = (id: string, justification: string): Promise<AdminOverrideResult> =>
+  apiDelete<AdminOverrideResult>(`/admin/resources/${id}`, { justification });

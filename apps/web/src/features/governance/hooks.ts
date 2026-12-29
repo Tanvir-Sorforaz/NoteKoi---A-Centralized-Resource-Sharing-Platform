@@ -29,7 +29,7 @@ import {
   overrideResourceDelete,
   revokePlatformResource,
 } from "./api";
-import type { GovernanceActionResult, ReportStatus, EscalationStatus, ResourceModerationAction } from "./types";
+import type { GovernanceActionResult, ReportStatus, EscalationStatus, ResourceModerationAction, OverrideResourcePatch, AdminOverrideResult } from "./types";
 
 export const governanceKeys = {
   all: ["governance"] as const,
@@ -90,9 +90,9 @@ export const usePendingDeletionRequestTotal = (enabled = true) => useQuery({
   staleTime: 30_000,
 });
 
-const useGovernanceMutation = <TVariables>(mutationFn: (variables: TVariables) => Promise<unknown>, message: string) => {
+const useGovernanceMutation = <TVariables, TData = unknown>(mutationFn: (variables: TVariables) => Promise<TData>, message: string) => {
   const queryClient = useQueryClient();
-  return useMutation<unknown, unknown, TVariables>({
+  return useMutation<TData, unknown, TVariables>({
     mutationFn,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: governanceKeys.all });
@@ -130,14 +130,13 @@ export const useDecideEscalation = () =>
 export const useRevokePlatformResource = () =>
   useGovernanceMutation((id: string) => revokePlatformResource(id), "PLATFORM publication revoked");
 export const useOverrideResourceUpdate = () =>
-  useGovernanceMutation(
-    ({ id, justification, patch }: { id: string; justification: string; patch: Record<string, unknown> }) =>
-      overrideResourceUpdate(id, justification, patch),
+  useGovernanceMutation<{ id: string; justification: string; patch: OverrideResourcePatch }, AdminOverrideResult>(
+    ({ id, justification, patch }) => overrideResourceUpdate(id, justification, patch),
     "Resource overridden",
   );
 export const useOverrideResourceDelete = () =>
-  useGovernanceMutation(
-    ({ id, justification }: { id: string; justification: string }) => overrideResourceDelete(id, justification),
+  useGovernanceMutation<{ id: string; justification: string }, AdminOverrideResult>(
+    ({ id, justification }) => overrideResourceDelete(id, justification),
     "Resource soft-deleted",
   );
 export const useFetchEscalations = (status: EscalationStatus = "OPEN", enabled = true) => {
