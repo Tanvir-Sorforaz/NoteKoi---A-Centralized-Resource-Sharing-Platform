@@ -257,7 +257,7 @@ export const listModerationQueue = async (
     page: query.page,
     pageSize: query.pageSize,
     total,
-    totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    totalPages: total === 0 ? 0 : Math.ceil(total / query.pageSize),
   };
 };
 

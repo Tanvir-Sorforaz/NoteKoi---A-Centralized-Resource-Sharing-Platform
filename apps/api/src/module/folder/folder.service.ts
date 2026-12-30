@@ -16,7 +16,13 @@ const folderSelect = {
   state: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { resources: true, children: true, batchGrants: true } },
+  _count: {
+    select: {
+      resources: { where: { deletedAt: null, state: { not: "DELETED" } } },
+      children: true,
+      batchGrants: true,
+    },
+  },
 } as const;
 
 type FolderRow = Prisma.FolderGetPayload<{ select: typeof folderSelect }>;
