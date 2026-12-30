@@ -3,6 +3,7 @@
 import { ChevronDown, Download, Eye, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PaginationBar } from "@/components/pagination-bar";
 import { useMe } from "@/features/auth/hooks/use-auth";
 import { useResourceList } from "@/features/resources/hooks";
 import type { ResourceListItem } from "@/features/resources/types";
@@ -34,13 +35,14 @@ export function CourseDirectory() {
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest" | "title">("newest");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     const firstCourse = courses.data?.[0];
     if (!selectedCourseId && firstCourse) setSelectedCourseId(firstCourse.id);
   }, [courses.data, selectedCourseId]);
 
-  const resources = useResourceList({ courseId: selectedCourseId || undefined, keyword: search || undefined, sort, page: 1, pageSize: 50 }, Boolean(selectedCourseId));
+  const resources = useResourceList({ courseId: selectedCourseId || undefined, keyword: search || undefined, sort, page, pageSize: 20 }, Boolean(selectedCourseId));
   const semesterTitle = student?.session.name ?? (semesterNumber ? `Semester ${semesterNumber}` : "Semester");
 
   return (
@@ -62,7 +64,7 @@ export function CourseDirectory() {
               aria-selected={course.id === selectedCourseId}
               key={course.id}
               className={`course-tab ${course.id === selectedCourseId ? "active" : ""}`}
-              onClick={() => setSelectedCourseId(course.id)}
+              onClick={() => { setSelectedCourseId(course.id); setPage(1); }}
             >
               <span className="course-tab-copy"><strong>{course.name}</strong></span>
             </button>
@@ -74,7 +76,7 @@ export function CourseDirectory() {
         <div className="semester-toolbar">
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
             aria-label="Search files"
             placeholder="Search in course"
           />
@@ -188,6 +190,17 @@ export function CourseDirectory() {
           ))}
         </div>
       </section>
+      {resources.data && resources.data.totalPages > 1 ? (
+        <PaginationBar
+          page={page}
+          totalPages={resources.data.totalPages}
+          total={resources.data.total}
+          pageSize={20}
+          isFetching={resources.isFetching}
+          onPageChange={setPage}
+          ariaLabel="Course resources pages"
+        />
+      ) : null}
     </div>
   );
 }

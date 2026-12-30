@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BlueShelfEmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatePanel } from "@/components/state-panel";
@@ -68,6 +68,11 @@ export function PlatformAuditLog() {
     setter(value);
     setPage(1);
   };
+
+  useEffect(() => {
+    const totalPages = result.data?.totalPages ?? 0;
+    if (totalPages > 0 && page > totalPages) setPage(totalPages);
+  }, [page, result.data?.totalPages]);
   const clearFilters = () => {
     setActor("");
     setAction("");

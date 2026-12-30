@@ -5,6 +5,7 @@ import { Download, Eye, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PaginationBar } from "@/components/pagination-bar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useCollegeList, useDepartmentList } from "@/features/academic/hooks";
@@ -35,6 +36,8 @@ export function SubAdminPlatformFiles() {
   const me = useMe();
   const ownCollegeId = me.data?.profile?.kind === "teacher" ? me.data.profile.college.id : "";
   const [filters, setFilters] = useState<PlatformFilters>({ search: "", collegeId: "", departmentId: "", resourceType: "" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [target, setTarget] = useState<ResourceListItem | null>(null);
   const colleges = useCollegeList({ status: "active" });
   const departments = useDepartmentList({ collegeId: filters.collegeId || undefined, status: "active" });
@@ -44,10 +47,13 @@ export function SubAdminPlatformFiles() {
     collegeId: filters.collegeId || undefined,
     departmentId: filters.departmentId || undefined,
     resourceType: filters.resourceType || undefined,
-    page: 1,
-    pageSize: 50,
+    page,
+    pageSize,
   });
-  const update = (key: keyof PlatformFilters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
+  const update = (key: keyof PlatformFilters, value: string) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setPage(1);
+  };
 
   return <section className="portal-page">
     <header className="portal-heading"><h1>Platform files</h1></header>
@@ -66,6 +72,16 @@ export function SubAdminPlatformFiles() {
         {resources.data.items.map((resource) => <PlatformFileRow key={resource.id} resource={resource} canChange={resource.collegeId === ownCollegeId} onChange={() => setTarget(resource)} />)}
       </div>
       <div className="platform-mobile-list">{resources.data.items.map((resource) => <PlatformFileCard key={resource.id} resource={resource} canChange={resource.collegeId === ownCollegeId} onChange={() => setTarget(resource)} />)}</div>
+      <PaginationBar
+        page={page}
+        totalPages={resources.data.totalPages}
+        total={resources.data.total}
+        pageSize={pageSize}
+        isFetching={resources.isFetching}
+        onPageChange={setPage}
+        onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
+        ariaLabel="Platform files pages"
+      />
     </> : null}
     {target ? <VisibilityDialog resource={target} onClose={() => setTarget(null)} /> : null}
   </section>;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Download, Eye } from "lucide-react";
+import { PaginationBar } from "@/components/pagination-bar";
 import { StatePanel } from "@/components/state-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,8 @@ function fileSize(bytes: number | null) {
 
 export function TeacherPlatformFiles() {
   const [filters, setFilters] = useState({ search: "", collegeId: "", departmentId: "", resourceType: "" as ResourceType | "" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const colleges = useCollegeList({ status: "active" });
   const departments = useDepartmentList({ collegeId: filters.collegeId || undefined, status: "active" });
   const resources = useTeacherPlatformResources({
@@ -36,10 +39,13 @@ export function TeacherPlatformFiles() {
     collegeId: filters.collegeId || undefined,
     departmentId: filters.departmentId || undefined,
     resourceType: filters.resourceType || undefined,
-    page: 1,
-    pageSize: 50,
+    page,
+    pageSize,
   });
-  const update = (key: keyof typeof filters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
+  const update = (key: keyof typeof filters, value: string) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setPage(1);
+  };
 
   return <section className="space-y-4">
     <h1 className="text-2xl font-semibold">Platform files</h1>
@@ -64,5 +70,17 @@ export function TeacherPlatformFiles() {
         <div className="flex items-center justify-end gap-1 md:justify-center"><Button asChild size="icon" variant="ghost" aria-label={`View ${resource.title}`}><Link href={`/resources/${resource.id}`}><Eye /></Link></Button><Button asChild size="icon" variant="ghost" aria-label={`Download ${resource.title}`}><a href={`${env.apiBaseUrl}/resources/${encodeURIComponent(resource.id)}/download`}><Download /></a></Button></div>
       </article>)}
     </div> : null}
+    {resources.data && resources.data.total > 0 ? (
+      <PaginationBar
+        page={page}
+        totalPages={resources.data.totalPages}
+        total={resources.data.total}
+        pageSize={pageSize}
+        isFetching={resources.isFetching}
+        onPageChange={setPage}
+        onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
+        ariaLabel="Platform files pages"
+      />
+    ) : null}
   </section>;
 }
