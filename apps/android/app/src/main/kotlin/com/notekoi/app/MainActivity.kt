@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
@@ -47,6 +48,7 @@ import com.notekoi.core.ui.components.NoteKoiTopAppBar
 import com.notekoi.core.ui.components.NoteKoiUploadFab
 import com.notekoi.core.ui.components.rememberIsReducedMotionEnabled
 import com.notekoi.core.ui.theme.NoteKoiTheme
+import com.notekoi.core.ui.theme.ThemeMode
 import com.notekoi.feature.admin.AdminDestinationHost
 import com.notekoi.feature.auth.AuthFlowScreen
 import com.notekoi.feature.auth.ResubmitProfileDialog
@@ -122,7 +124,14 @@ class MainActivity : ComponentActivity() {
         sessionManager.setOffline(!isNetworkAvailable())
 
         setContent {
-            NoteKoiTheme {
+            var themeMode by remember { mutableStateOf(ThemeMode.load(this)) }
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            NoteKoiTheme(darkTheme = darkTheme) {
                 val windowSize = calculateWindowSizeClass(this)
                 val useRail = windowSize.widthSizeClass != WindowWidthSizeClass.Compact
                 val session by sessionManager.state.collectAsStateWithLifecycle()
@@ -132,6 +141,11 @@ class MainActivity : ComponentActivity() {
                 NoteKoiAppShell(
                     session = session,
                     useRail = useRail,
+                    themeMode = themeMode,
+                    onThemeModeChange = { nextMode ->
+                        themeMode = nextMode
+                        ThemeMode.save(this@MainActivity, nextMode)
+                    },
                     savedFiles = savedFiles,
                     onAcknowledgeRevocation = { sessionManager.acknowledgeRevocation() },
                     onSignOut = {
@@ -173,6 +187,8 @@ fun NoteKoiAppShell(
     useRail: Boolean,
     onAcknowledgeRevocation: () -> Unit,
     onSignOut: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
     onUpdateDisplayName: (String) -> Unit = {},
     onClearPreviewCache: () -> Unit = {},
     savedFiles: List<DownloadedFileEntity> = emptyList(),
@@ -445,6 +461,8 @@ fun NoteKoiAppShell(
         activeAuthorityDestination == null && selectedTab == RootTab.HOME
     val hideOuterBarForConsoleHub =
         activeAuthorityDestination == null && selectedTab == RootTab.CONSOLE
+    val hideOuterBarForProfile =
+        activeAuthorityDestination == null && selectedTab == RootTab.PROFILE
     val hideOuterBarForCourseDetail =
         activeAuthorityDestination == null &&
             selectedTab == RootTab.LIBRARY &&
@@ -466,7 +484,7 @@ fun NoteKoiAppShell(
         },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = when {
-            hideOuterBarForHome || hideOuterBarForConsoleHub -> WindowInsets(0, 0, 0, 0)
+            hideOuterBarForHome || hideOuterBarForConsoleHub || hideOuterBarForProfile -> WindowInsets(0, 0, 0, 0)
             useFloatingGlassBar -> ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.navigationBars)
             else -> ScaffoldDefaults.contentWindowInsets
         },
@@ -478,7 +496,7 @@ fun NoteKoiAppShell(
                     onBack = { activeAuthorityDestination = popAuthorityHistory(authorityHistory) },
                     applyStatusBarPadding = true,
                 )
-            } else if (!hideOuterBarForCourseDetail && !hideOuterBarForHome && !hideOuterBarForConsoleHub) {
+            } else if (!hideOuterBarForCourseDetail && !hideOuterBarForHome && !hideOuterBarForConsoleHub && !hideOuterBarForProfile) {
                 NoteKoiTopAppBar(
                     title = selectedTab.label,
                     subtitle = topAppBarSubtitle,
@@ -721,6 +739,10 @@ fun NoteKoiAppShell(
                                     ProfileScreen(
                                         user = auth.user,
                                         savedFiles = savedFiles,
+                                        themeMode = themeMode,
+                                        onThemeModeChange = onThemeModeChange,
+                                        unreadNotificationCount = unreadCount,
+                                        onNotificationClick = { showInboxOverlay = true },
                                         onUpdateDisplayName = onUpdateDisplayName,
                                         onClearPreviewCache = onClearPreviewCache,
                                         onSignOutClick = { showSignOutConfirm = true },

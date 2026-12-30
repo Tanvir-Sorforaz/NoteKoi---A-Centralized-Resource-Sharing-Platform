@@ -20,91 +20,131 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 // =============================================================================
-// Brand & Core Palette Tokens (Monochrome Black, White & Silver)
+// Brand & Core Palette Tokens (Matched to Web apps/web/src/app/globals.css)
 // =============================================================================
 
 object NoteKoiPalette {
-    val Black = Color(0xFF000000)
+    // Web Light Mode (:root)
+    val LightBackground = Color(0xFFF7F6F2)        // hsl(48 24% 96%)
+    val LightForeground = Color(0xFF1B1B1D)        // hsl(240 5% 11%)
+    val LightCard = Color(0xFFFFFFFF)              // hsl(0 0% 100%)
+    val LightSurfaceSecondary = Color(0xFFFBFBF9)  // hsl(48 20% 98%)
+    val LightMuted = Color(0xFFF7F6F3)             // hsl(48 17% 96%)
+    val LightMutedForeground = Color(0xFF686873)   // hsl(240 5% 43%)
+    val LightPrimary = Color(0xFF3F4DCA)           // hsl(234 57% 52%)
+    val LightPrimaryForeground = Color(0xFFFFFFFF) // hsl(0 0% 100%)
+    val LightPrimarySoft = Color(0xFFF0F1FF)       // hsl(233 100% 97%)
+    val LightBorder = Color(0xFFE6E5E0)            // hsl(45 12% 89%)
+    val LightInput = Color(0xFFD6D3CD)             // hsl(45 10% 82%)
+    val LightPurpleSoft = Color(0xFFF1EAFA)        // hsl(267 64% 95%)
+    val LightPurple = Color(0xFF522886)            // hsl(267 54% 34%)
+    val LightSuccessSoft = Color(0xFFE6F4EC)       // hsl(145 38% 93%)
+    val LightSuccess = Color(0xFF1F7A50)           // hsl(152 59% 30%)
+    val LightWarningSoft = Color(0xFFFFF3D6)       // hsl(42 100% 92%)
+    val LightWarning = Color(0xFF8A5A00)           // hsl(39 100% 27%)
+    val LightDangerSoft = Color(0xFFFBE9E9)        // hsl(0 70% 95%)
+    val LightDanger = Color(0xFFA22020)            // hsl(0 67% 38%)
+
+    // Web Dark Mode (.dark)
+    val DarkBackground = Color(0xFF15181E)         // hsl(220 16% 10%)
+    val DarkForeground = Color(0xFFEDEFF3)         // hsl(220 20% 94%)
+    val DarkCard = Color(0xFF1C1F26)               // hsl(220 15% 13%)
+    val DarkSurfaceSecondary = Color(0xFF21242C)   // hsl(220 14% 15%)
+    val DarkMuted = Color(0xFF23272F)              // hsl(220 14% 16%)
+    val DarkMutedForeground = Color(0xFFABB0BA)    // hsl(220 10% 70%)
+    val DarkPrimary = Color(0xFF7883E2)            // hsl(234 65% 68%)
+    val DarkPrimaryForeground = Color(0xFF131720)  // hsl(220 25% 10%)
+    val DarkPrimarySoft = Color(0xFF252946)        // hsl(234 30% 21%)
+    val DarkBorder = Color(0xFF31363F)             // hsl(220 12% 22%)
+    val DarkInput = Color(0xFF3F4550)              // hsl(220 12% 28%)
+    val DarkPurpleSoft = Color(0xFF372B46)         // hsl(267 24% 22%)
+    val DarkPurple = Color(0xFFC3A0EE)             // hsl(267 70% 78%)
+    val DarkSuccessSoft = Color(0xFF214533)        // hsl(150 35% 20%)
+    val DarkSuccess = Color(0xFF70CD96)            // hsl(145 48% 62%)
+    val DarkWarningSoft = Color(0xFF4E3D1D)        // hsl(39 45% 21%)
+    val DarkWarning = Color(0xFFF3C968)            // hsl(42 85% 68%)
+    val DarkDangerSoft = Color(0xFF532222)         // hsl(0 42% 23%)
+    val DarkDanger = Color(0xFFE07B7B)             // hsl(0 62% 68%)
+
+    // Deep slate-indigo hero header anchors (cohesive with web palette)
+    val HeaderSurfaceLight = Color(0xFF1B2038)
+    val HeaderSurfaceDark = Color(0xFF12151C)
+    val HeaderEndLight = Color(0xFF242B4F)
+    val HeaderEndDark = Color(0xFF1A1E2B)
+
+    // Back-compat aliases used across previews / viewer
+    val Black = Color(0xFF15181E)
     val White = Color(0xFFFFFFFF)
-    val Silver = Color(0xFFA2AAAD)          // Icons & accents on light; secondary text on dark
-    val Slate = Color(0xFF5C6366)           // Secondary text on light
-
-    // Light anchors
-    val LightBorder = Color(0xFFD5D8DA)
-    val LightToggleTrack = Color(0xFFEEF0F1)
-
-    // Dark anchors
-    val DarkCard = Color(0xFF121314)
-    val DarkBorder = Color(0xFF2C2F31)
-    val DarkToggleTrack = Color(0xFF1D1F20)
+    val Silver = Color(0xFFABB0BA)
+    val Slate = Color(0xFF686873)
+    val LightToggleTrack = LightMuted
+    val DarkToggleTrack = DarkMuted
 }
 
-// Light Mode: Crisp Black & White
+// Light Mode: Warm Paper, Pure White Cards & Web Indigo
 val NoteKoiLightColors = lightColorScheme(
-    primary = NoteKoiPalette.Black,                  // #000000
-    onPrimary = NoteKoiPalette.White,                // 21.00:1
-    primaryContainer = NoteKoiPalette.LightToggleTrack, // #EEF0F1
-    onPrimaryContainer = NoteKoiPalette.Black,       // 18.39:1
-    secondary = NoteKoiPalette.Slate,                // #5C6366 (6.09:1 on #FFFFFF)
-    onSecondary = NoteKoiPalette.White,              // 6.09:1
-    secondaryContainer = NoteKoiPalette.LightToggleTrack, // #EEF0F1
-    onSecondaryContainer = NoteKoiPalette.Black,     // 18.39:1
-    tertiary = NoteKoiPalette.Slate,                 // #5C6366 (never silver for text on light)
-    onTertiary = NoteKoiPalette.White,               // 6.09:1
-    tertiaryContainer = NoteKoiPalette.LightToggleTrack, // #EEF0F1
-    onTertiaryContainer = NoteKoiPalette.Black,      // 18.39:1
-    background = NoteKoiPalette.White,               // #FFFFFF
-    onBackground = NoteKoiPalette.Black,             // 21.00:1
-    surface = NoteKoiPalette.White,                  // #FFFFFF
-    onSurface = NoteKoiPalette.Black,                // 21.00:1
-    surfaceVariant = NoteKoiPalette.LightToggleTrack,// #EEF0F1
-    onSurfaceVariant = NoteKoiPalette.Slate,         // #5C6366 (5.33:1 on #EEF0F1)
-    surfaceContainerLowest = NoteKoiPalette.White,   // #FFFFFF (card)
-    surfaceContainerLow = Color(0xFFF8F9FA),
-    surfaceContainer = Color(0xFFF4F5F6),
-    surfaceContainerHigh = NoteKoiPalette.LightToggleTrack, // #EEF0F1 (toggle track)
-    surfaceContainerHighest = Color(0xFFE5E8EA),
-    outline = NoteKoiPalette.Slate,                  // #5C6366 (6.09:1 on #FFFFFF)
-    outlineVariant = NoteKoiPalette.LightBorder,     // #D5D8DA
-    // Keep error colors unchanged
-    error = Color(0xFFB3261E),
-    onError = Color(0xFFFFFFFF),                     // 6.54:1
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),            // 12.77:1
+    primary = NoteKoiPalette.LightPrimary,                      // #3F4DCA
+    onPrimary = NoteKoiPalette.LightPrimaryForeground,          // #FFFFFF (6.73:1)
+    primaryContainer = NoteKoiPalette.LightPrimarySoft,         // #F0F1FF
+    onPrimaryContainer = NoteKoiPalette.LightPrimary,           // #3F4DCA (6.01:1)
+    secondary = NoteKoiPalette.LightMutedForeground,            // #686873
+    onSecondary = NoteKoiPalette.LightCard,                     // #FFFFFF (5.49:1)
+    secondaryContainer = NoteKoiPalette.LightMuted,             // #F7F6F3
+    onSecondaryContainer = NoteKoiPalette.LightForeground,      // #1B1B1D (15.99:1)
+    tertiary = NoteKoiPalette.LightPurple,                      // #522886
+    onTertiary = NoteKoiPalette.LightCard,                      // #FFFFFF
+    tertiaryContainer = NoteKoiPalette.LightPurpleSoft,         // #F1EAFA
+    onTertiaryContainer = NoteKoiPalette.LightPurple,           // #522886 (8.95:1)
+    background = NoteKoiPalette.LightBackground,                // #F7F6F2
+    onBackground = NoteKoiPalette.LightForeground,              // #1B1B1D (15.99:1)
+    surface = NoteKoiPalette.LightBackground,                   // #F7F6F2
+    onSurface = NoteKoiPalette.LightForeground,                 // #1B1B1D (15.99:1)
+    surfaceVariant = NoteKoiPalette.LightMuted,                 // #F7F6F3
+    onSurfaceVariant = NoteKoiPalette.LightMutedForeground,     // #686873 (5.09:1 on bg)
+    surfaceContainerLowest = NoteKoiPalette.LightCard,          // #FFFFFF (elevated cards)
+    surfaceContainerLow = NoteKoiPalette.LightSurfaceSecondary, // #FBFBF9
+    surfaceContainer = NoteKoiPalette.LightMuted,               // #F7F6F3
+    surfaceContainerHigh = Color(0xFFEFEEE9),                   // subtle grouped track
+    surfaceContainerHighest = NoteKoiPalette.LightBorder,       // #E6E5E0
+    outline = NoteKoiPalette.LightInput,                        // #D6D3CD
+    outlineVariant = NoteKoiPalette.LightBorder,                // #E6E5E0
+    error = NoteKoiPalette.LightDanger,                         // #A22020
+    onError = NoteKoiPalette.LightCard,                         // #FFFFFF
+    errorContainer = NoteKoiPalette.LightDangerSoft,            // #FBE9E9
+    onErrorContainer = NoteKoiPalette.LightDanger,              // #A22020 (6.52:1)
 )
 
-// Dark Mode: Pure Black, Charcoal & Silver
+// Dark Mode: Deep Slate Navy, Elevated Slate Cards & Periwinkle Indigo
 val NoteKoiDarkColors = darkColorScheme(
-    primary = NoteKoiPalette.White,                  // #FFFFFF
-    onPrimary = NoteKoiPalette.Black,                // 21.00:1
-    primaryContainer = NoteKoiPalette.DarkToggleTrack, // #1D1F20
-    onPrimaryContainer = NoteKoiPalette.White,       // 16.65:1
-    secondary = NoteKoiPalette.Silver,               // #A2AAAD (8.94:1 on #000000)
-    onSecondary = NoteKoiPalette.Black,              // 8.94:1
-    secondaryContainer = NoteKoiPalette.DarkToggleTrack, // #1D1F20
-    onSecondaryContainer = NoteKoiPalette.White,     // 16.65:1
-    tertiary = NoteKoiPalette.Silver,                // #A2AAAD
-    onTertiary = NoteKoiPalette.Black,               // 8.94:1
-    tertiaryContainer = NoteKoiPalette.DarkBorder,   // #2C2F31
-    onTertiaryContainer = NoteKoiPalette.White,      // 13.45:1
-    background = NoteKoiPalette.Black,               // #000000
-    onBackground = NoteKoiPalette.White,             // 21.00:1
-    surface = NoteKoiPalette.Black,                  // #000000
-    onSurface = NoteKoiPalette.White,                // 21.00:1
-    surfaceVariant = NoteKoiPalette.DarkCard,        // #121314
-    onSurfaceVariant = NoteKoiPalette.Silver,        // #A2AAAD (7.93:1 on #121314)
-    surfaceContainerLowest = NoteKoiPalette.Black,   // #000000
-    surfaceContainerLow = Color(0xFF0B0C0D),
-    surfaceContainer = NoteKoiPalette.DarkCard,      // #121314 (card)
-    surfaceContainerHigh = NoteKoiPalette.DarkToggleTrack, // #1D1F20 (toggle track)
-    surfaceContainerHighest = Color(0xFF252829),
-    outline = NoteKoiPalette.Silver,                 // #A2AAAD (8.94:1 on #000000)
-    outlineVariant = NoteKoiPalette.DarkBorder,      // #2C2F31
-    // Keep error colors unchanged
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),                     // 7.66:1
-    errorContainer = Color(0xFF8C1D18),
-    onErrorContainer = Color(0xFFF9DEDC),            // 7.17:1
+    primary = NoteKoiPalette.DarkPrimary,                       // #7883E2
+    onPrimary = NoteKoiPalette.DarkPrimaryForeground,           // #131720 (5.24:1)
+    primaryContainer = NoteKoiPalette.DarkPrimarySoft,          // #252946
+    onPrimaryContainer = NoteKoiPalette.DarkForeground,         // #EDEFF3 (11.7+:1)
+    secondary = NoteKoiPalette.DarkMutedForeground,             // #ABB0BA
+    onSecondary = NoteKoiPalette.DarkPrimaryForeground,         // #131720
+    secondaryContainer = NoteKoiPalette.DarkMuted,              // #23272F
+    onSecondaryContainer = NoteKoiPalette.DarkForeground,       // #EDEFF3
+    tertiary = NoteKoiPalette.DarkPurple,                       // #C3A0EE
+    onTertiary = NoteKoiPalette.DarkPrimaryForeground,          // #131720
+    tertiaryContainer = NoteKoiPalette.DarkPurpleSoft,          // #372B46
+    onTertiaryContainer = NoteKoiPalette.DarkPurple,            // #C3A0EE (6.02:1)
+    background = NoteKoiPalette.DarkBackground,                 // #15181E
+    onBackground = NoteKoiPalette.DarkForeground,               // #EDEFF3 (15.38:1)
+    surface = NoteKoiPalette.DarkBackground,                    // #15181E
+    onSurface = NoteKoiPalette.DarkForeground,                  // #EDEFF3 (15.38:1)
+    surfaceVariant = NoteKoiPalette.DarkCard,                   // #1C1F26
+    onSurfaceVariant = NoteKoiPalette.DarkMutedForeground,      // #ABB0BA (7.54:1 on card)
+    surfaceContainerLowest = NoteKoiPalette.HeaderSurfaceDark,  // #12151C
+    surfaceContainerLow = Color(0xFF181B22),
+    surfaceContainer = NoteKoiPalette.DarkCard,                 // #1C1F26 (elevated cards)
+    surfaceContainerHigh = NoteKoiPalette.DarkMuted,            // #23272F (tracks)
+    surfaceContainerHighest = Color(0xFF2B303A),
+    outline = NoteKoiPalette.DarkInput,                         // #3F4550
+    outlineVariant = NoteKoiPalette.DarkBorder,                 // #31363F
+    error = NoteKoiPalette.DarkDanger,                          // #E07B7B
+    onError = NoteKoiPalette.DarkPrimaryForeground,             // #131720
+    errorContainer = NoteKoiPalette.DarkDangerSoft,             // #532222
+    onErrorContainer = Color(0xFFF2B8B5),                       // crisp contrast on #532222
 )
 
 // =============================================================================
@@ -141,58 +181,56 @@ data class NoteKoiExtendedColors(
 
 val NoteKoiLightExtendedColors = NoteKoiExtendedColors(
     isDark = false,
-    adminHeader = NoteKoiPalette.Black,              // #000000 in both modes
-    onAdminHeader = NoteKoiPalette.White,            // 21.00:1
-    onAdminHeaderMuted = NoteKoiPalette.Silver,      // #A2AAAD (8.94:1 on #000000)
-    headerBorder = NoteKoiPalette.DarkBorder,        // #2C2F31 hairline below black header
-    toggleTrack = NoteKoiPalette.LightToggleTrack,   // #EEF0F1
-    activeTab = NoteKoiPalette.Black,                // primary text color as fill
-    onActiveTab = NoteKoiPalette.White,              // background color as label (21.00:1)
-    progress = NoteKoiPalette.Black,                 // #000000
-    progressTrack = NoteKoiPalette.LightToggleTrack, // #EEF0F1
-    progressText = NoteKoiPalette.Black,             // 21.00:1
-    onProgress = NoteKoiPalette.White,
-    gold = NoteKoiPalette.Silver,                    // remapped monochrome accent/badge fill (never text on light)
-    onGold = NoteKoiPalette.Black,                   // 8.94:1 on #A2AAAD
-    orchid = NoteKoiPalette.Black,                   // remapped monochrome accent
-    onOrchid = NoteKoiPalette.White,                 // 21.00:1
-    // Keep warning and success colors unchanged
-    warningContainer = Color(0xFFFBEAC6),
-    onWarningContainer = Color(0xFF3F2A04),          // 11.45:1
-    successContainer = Color(0xFFDCF3E5),
-    onSuccessContainer = Color(0xFF123822),          // 11.15:1
-    glassFill = Color(0xCCFFFFFF),                   // 80% white frosted glass
-    glassBorder = NoteKoiPalette.LightBorder,        // #D5D8DA
-    headerGradientStart = NoteKoiPalette.Black,      // #000000
-    headerGradientEnd = NoteKoiPalette.Black,        // #000000
+    adminHeader = NoteKoiPalette.HeaderSurfaceLight,            // #1B2038
+    onAdminHeader = Color(0xFFFFFFFF),
+    onAdminHeaderMuted = Color(0xFFC2C9DC),
+    headerBorder = NoteKoiPalette.DarkBorder,                   // #31363F
+    toggleTrack = Color(0xFFEFEEE9),                            // soft warm track
+    activeTab = NoteKoiPalette.LightPrimarySoft,                // #F0F1FF (matches web active nav)
+    onActiveTab = NoteKoiPalette.LightPrimary,                  // #3F4DCA (6.01:1)
+    progress = NoteKoiPalette.LightPrimary,                     // #3F4DCA
+    progressTrack = NoteKoiPalette.LightBorder,                 // #E6E5E0
+    progressText = NoteKoiPalette.LightPrimary,                 // #3F4DCA
+    onProgress = NoteKoiPalette.LightPrimaryForeground,
+    gold = NoteKoiPalette.DarkWarning,                          // #F3C968 badge pop on dark header
+    onGold = NoteKoiPalette.DarkPrimaryForeground,              // #131720
+    orchid = NoteKoiPalette.LightPurple,                        // #522886
+    onOrchid = NoteKoiPalette.LightCard,                        // #FFFFFF
+    warningContainer = NoteKoiPalette.LightWarningSoft,         // #FFF3D6
+    onWarningContainer = NoteKoiPalette.LightWarning,           // #8A5A00 (5.40:1)
+    successContainer = NoteKoiPalette.LightSuccessSoft,         // #E6F4EC
+    onSuccessContainer = NoteKoiPalette.LightSuccess,           // #1F7A50 (4.70:1)
+    glassFill = Color(0xCCFBFBF9),                              // 80% frosted warm white
+    glassBorder = NoteKoiPalette.LightBorder,                   // #E6E5E0
+    headerGradientStart = NoteKoiPalette.HeaderSurfaceLight,    // #1B2038
+    headerGradientEnd = NoteKoiPalette.HeaderEndLight,          // #242B4F
 )
 
 val NoteKoiDarkExtendedColors = NoteKoiExtendedColors(
     isDark = true,
-    adminHeader = NoteKoiPalette.Black,              // #000000 in both modes
-    onAdminHeader = NoteKoiPalette.White,            // 21.00:1
-    onAdminHeaderMuted = NoteKoiPalette.Silver,      // #A2AAAD (8.94:1 on #000000)
-    headerBorder = NoteKoiPalette.DarkBorder,        // #2C2F31 hairline below black header
-    toggleTrack = NoteKoiPalette.DarkToggleTrack,    // #1D1F20
-    activeTab = NoteKoiPalette.White,                // primary text color as fill
-    onActiveTab = NoteKoiPalette.Black,              // background color as label (21.00:1)
-    progress = NoteKoiPalette.White,                 // #FFFFFF
-    progressTrack = NoteKoiPalette.DarkBorder,       // #2C2F31
-    progressText = NoteKoiPalette.Silver,            // #A2AAAD (8.94:1 on #000000)
-    onProgress = NoteKoiPalette.Black,
-    gold = NoteKoiPalette.White,                     // remapped monochrome accent/badge fill
-    onGold = NoteKoiPalette.Black,                   // 21.00:1
-    orchid = NoteKoiPalette.White,                   // remapped monochrome accent
-    onOrchid = NoteKoiPalette.Black,                 // 21.00:1
-    // Keep warning and success colors unchanged
-    warningContainer = Color(0xFF4B330B),
-    onWarningContainer = Color(0xFFFDE7BA),          // 9.74:1
-    successContainer = Color(0xFF183B27),
-    onSuccessContainer = Color(0xFFCBEED8),          // 9.90:1
-    glassFill = Color(0xC2121314),                   // 76% dark card frosted glass
-    glassBorder = NoteKoiPalette.DarkBorder,         // #2C2F31
-    headerGradientStart = NoteKoiPalette.Black,      // #000000
-    headerGradientEnd = NoteKoiPalette.Black,        // #000000
+    adminHeader = NoteKoiPalette.HeaderSurfaceDark,             // #12151C
+    onAdminHeader = NoteKoiPalette.DarkForeground,              // #EDEFF3
+    onAdminHeaderMuted = NoteKoiPalette.DarkMutedForeground,    // #ABB0BA
+    headerBorder = NoteKoiPalette.DarkBorder,                   // #31363F
+    toggleTrack = NoteKoiPalette.DarkMuted,                     // #23272F
+    activeTab = NoteKoiPalette.DarkPrimarySoft,                 // #252946 (matches web dark active nav)
+    onActiveTab = NoteKoiPalette.DarkForeground,                // #EDEFF3
+    progress = NoteKoiPalette.DarkPrimary,                      // #7883E2
+    progressTrack = NoteKoiPalette.DarkBorder,                  // #31363F
+    progressText = NoteKoiPalette.DarkPrimary,                  // #7883E2
+    onProgress = NoteKoiPalette.DarkPrimaryForeground,
+    gold = NoteKoiPalette.DarkWarning,                          // #F3C968
+    onGold = NoteKoiPalette.DarkPrimaryForeground,              // #131720
+    orchid = NoteKoiPalette.DarkPurple,                         // #C3A0EE
+    onOrchid = NoteKoiPalette.DarkPrimaryForeground,            // #131720
+    warningContainer = NoteKoiPalette.DarkWarningSoft,          // #4E3D1D
+    onWarningContainer = NoteKoiPalette.DarkWarning,            // #F3C968 (6.68:1)
+    successContainer = NoteKoiPalette.DarkSuccessSoft,          // #214533
+    onSuccessContainer = NoteKoiPalette.DarkSuccess,            // #70CD96 (5.52:1)
+    glassFill = Color(0xCC1C1F26),                              // 80% frosted dark slate
+    glassBorder = NoteKoiPalette.DarkBorder,                    // #31363F
+    headerGradientStart = NoteKoiPalette.HeaderSurfaceDark,     // #12151C
+    headerGradientEnd = NoteKoiPalette.HeaderEndDark,           // #1A1E2B
 )
 
 val LocalNoteKoiColors = staticCompositionLocalOf { NoteKoiLightExtendedColors }
