@@ -32,7 +32,8 @@ import {
   useRequestResourceDeletion,
 } from "@/features/governance/hooks";
 import { getErrorMessage } from "@/lib/api";
-import { useMyResources, useUpdateResourceMetadata, useUploadResourceVersion } from "../hooks";
+import { useMyResources, useUpdateResourceMetadata } from "../hooks";
+import { useUploadQueue } from "../upload-queue";
 import type { ResourceListItem } from "../types";
 
 type UploadFilter = "ALL" | "APPROVED" | "IN_REVIEW" | "REJECTED";
@@ -74,7 +75,7 @@ export function MyUploads() {
   const me = useMe();
   const resources = useMyResources();
   const updateMetadata = useUpdateResourceMetadata();
-  const uploadVersion = useUploadResourceVersion();
+  const { enqueueVersionUpload } = useUploadQueue();
   const deleteRequest = useRequestResourceDeletion();
   const cancelRequest = useCancelDeletionRequest();
   const semesters = useSemesters(false);
@@ -188,7 +189,9 @@ export function MyUploads() {
           setDialogError("Choose a file for the new version.");
           return;
         }
-        await uploadVersion.mutateAsync({ id: dialog.resource.id, file: versionFile });
+        enqueueVersionUpload(dialog.resource.id, dialog.resource.title, versionFile);
+        closeDialog();
+        return;
       } else if (dialog.kind === "request-delete") {
         const reason = new FormData(event.currentTarget).get("reason");
         const trimmedReason = typeof reason === "string" ? reason.trim() : "";
@@ -210,7 +213,6 @@ export function MyUploads() {
 
   const isSaving =
     updateMetadata.isPending ||
-    uploadVersion.isPending ||
     deleteRequest.isPending ||
     cancelRequest.isPending;
 

@@ -5,6 +5,7 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { Toaster } from "sonner";
+import { UploadQueueProvider } from "@/features/resources/upload-queue";
 
 function ThemedToaster() {
   const { resolvedTheme } = useTheme();
@@ -33,8 +34,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <MotionConfig reducedMotion="user">
         <LazyMotion features={domAnimation} strict>
           <QueryClientProvider client={queryClient}>
-            {children}
-            <ThemedToaster />
+            <UploadQueueProvider>
+              {children}
+              <ThemedToaster />
+            </UploadQueueProvider>
           </QueryClientProvider>
         </LazyMotion>
       </MotionConfig>

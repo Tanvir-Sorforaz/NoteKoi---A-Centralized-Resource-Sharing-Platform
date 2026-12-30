@@ -22,7 +22,7 @@ import { motionTokens } from "@/lib/motion";
 import { getSpinePalette } from "@/lib/spine-palette";
 import { cn } from "@/lib/utils";
 import { formatFileSize, formatResourceType } from "../format";
-import { useUploadResource } from "../hooks";
+import { useUploadQueue } from "../upload-queue";
 import { resourceUploadSchema, type ResourceUploadInput } from "../schemas";
 
 const FILE_ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg";
@@ -47,7 +47,7 @@ export function ResourceUploadForm() {
   const semesters = useSemesters(canUpload);
   const teacherCourses = useTeacherCourses(Boolean(canUpload && isTeacher));
   const [selectedSemesterId, setSelectedSemesterId] = useState("");
-  const upload = useUploadResource();
+  const { enqueueUpload } = useUploadQueue();
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -159,26 +159,19 @@ export function ResourceUploadForm() {
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      await upload.mutateAsync({ input, file });
-      form.reset({
-        title: "",
-        description: "",
-        tags: "",
-        resourceType: "NOTES",
-        courseId: "",
-        semesterCourseId: "",
-        categoryId: "",
-        audience: isTeacher ? "PRIVATE" : "COLLEGE",
-      });
-      setShowOptional(false);
-      clearFile();
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setIsSubmitting(false);
-    }
+    enqueueUpload(input, file);
+    form.reset({
+      title: "",
+      description: "",
+      tags: "",
+      resourceType: "NOTES",
+      courseId: "",
+      semesterCourseId: "",
+      categoryId: "",
+      audience: isTeacher ? "PRIVATE" : "COLLEGE",
+    });
+    setShowOptional(false);
+    clearFile();
   });
 
   if (!user) return null;
@@ -211,7 +204,7 @@ export function ResourceUploadForm() {
     ? `${profile.department.name} · ${profile.session.name}`
     : `${profile.college.name} · ${profile.departments.map((department) => department.name).join(", ")}`;
 
-  const busy = isSubmitting || upload.isPending || semesters.isPending || selectedSemester.isPending;
+  const busy = isSubmitting || semesters.isPending || selectedSemester.isPending;
 
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5">

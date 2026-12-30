@@ -21,18 +21,57 @@ interface InitUploadResponseData {
   sessionUri?: string;
 }
 
-const sendFileForm = async <T>(path: string, form: FormData, file: File): Promise<T> => {
-  if (env.uploadApiBaseUrl) {
-    const { data: uploadToken } = await apiPost<UploadTokenResult>("/auth/upload-token", {});
-    const response = await apiRequest<T>(path, {
-      method: "POST",
-      baseUrl: env.uploadApiBaseUrl,
-      credentials: "omit",
-      headers: { Authorization: `Bearer ${uploadToken.token}` },
-      body: form,
+const sendFileForm = async <T>(
+  path: string,
+  form: FormData,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<T> => {
+  const sendWithXhr = (url: string, headers?: Record<string, string>, withCredentials = true): Promise<T> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      xhr.withCredentials = withCredentials;
+      if (headers) {
+        for (const [k, v] of Object.entries(headers)) {
+          xhr.setRequestHeader(k, v);
+        }
+      }
+      if (xhr.upload && onProgress) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            onProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+      }
+      xhr.onload = () => {
+        try {
+          const body = JSON.parse(xhr.responseText || "{}") as {
+            success?: boolean;
+            message?: string;
+            code?: string;
+            data?: T;
+          };
+          if (xhr.status >= 200 && xhr.status < 300 && body.success !== false && body.data !== undefined) {
+            resolve(body.data);
+          } else {
+            reject(new ApiError(xhr.status, body.message ?? `Upload failed (${xhr.status})`, body.code));
+          }
+        } catch {
+          reject(new ApiError(xhr.status, `Upload failed (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Network error during upload"));
+      xhr.send(form);
     });
 
-    return response.data;
+  if (env.uploadApiBaseUrl) {
+    const { data: uploadToken } = await apiPost<UploadTokenResult>("/auth/upload-token", {});
+    return sendWithXhr(
+      `${env.uploadApiBaseUrl}${path}`,
+      { Authorization: `Bearer ${uploadToken.token}` },
+      false,
+    );
   }
 
   if (file.size > PROXY_BODY_LIMIT_BYTES) {
@@ -43,7 +82,7 @@ const sendFileForm = async <T>(path: string, form: FormData, file: File): Promis
     );
   }
 
-  return (await apiRequest<T>(path, { method: "POST", body: form })).data;
+  return sendWithXhr(`${env.apiBaseUrl}${path}`, undefined, true);
 };
 
 const directUploadToDrive = async (
@@ -84,7 +123,7 @@ const directUploadToDrive = async (
 };
 
 export const uploadResource = async (
-  input: ResourceUploadInput & { isProtected?: boolean },
+  input: ResourceUploadInput & { isProtected?: boolean; folderId?: string },
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<ResourceUploadResult> => {
@@ -114,6 +153,7 @@ export const uploadResource = async (
       description: input.description,
       tags: parsedTags,
       isProtected: input.isProtected,
+      ...(input.folderId ? { folderId: input.folderId } : {}),
     });
 
     return completed;
@@ -128,13 +168,50 @@ export const uploadResource = async (
   form.set("audience", input.audience);
   if (input.description) form.set("description", input.description);
   if (input.tags) form.set("tags", input.tags);
+  if (input.folderId) form.set("folderId", input.folderId);
   form.set("file", file);
 
-  return sendFileForm<ResourceUploadResult>("/resources", form, file);
+  return sendFileForm<ResourceUploadResult>("/resources", form, file, onProgress);
 };
 
-export const fetchMyResources = (state?: ResourceState): Promise<ResourceListItem[]> =>
-  apiGet<ResourceListItem[]>(`/resources/mine${toQueryString({ state, pageSize: 50 })}`);
+export const fetchMyResourcesPage = async (
+  params: { state?: ResourceState; folderId?: string; page: number; pageSize: number },
+  signal?: AbortSignal,
+): Promise<ResourceListResult> => {
+  const response = await apiRequest<ResourceListItem[]>(`/resources/mine${toQueryString(params)}`, { signal });
+  const metaNumber = (key: string, fallback: number): number =>
+    typeof response.meta[key] === "number" ? (response.meta[key] as number) : fallback;
+  return {
+    items: response.data,
+    page: metaNumber("page", params.page),
+    pageSize: metaNumber("pageSize", params.pageSize),
+    total: metaNumber("total", response.data.length),
+    totalPages: metaNumber("totalPages", response.data.length > 0 ? 1 : 0),
+  };
+};
+
+/**
+ * Fetches all matching own uploads across pages (capped safely at 10 pages / 500 items)
+ * so flat views (`My files`, `Published`, `My uploads`, folder lists) never silently truncate at 50.
+ */
+export const fetchMyResources = async (state?: ResourceState, folderId?: string): Promise<ResourceListItem[]> => {
+  const pageSize = 50;
+  const maxPages = 10;
+  const first = await fetchMyResourcesPage({ state, folderId, page: 1, pageSize });
+  if (first.totalPages <= 1) return first.items;
+
+  const all: ResourceListItem[] = [...first.items];
+  const lastPage = Math.min(first.totalPages, maxPages);
+  const rest = await Promise.all(
+    Array.from({ length: lastPage - 1 }, (_, idx) =>
+      fetchMyResourcesPage({ state, folderId, page: idx + 2, pageSize }),
+    ),
+  );
+  for (const pageResult of rest) {
+    all.push(...pageResult.items);
+  }
+  return all;
+};
 
 export const deleteResourceAsCr = (id: string): Promise<ResourceDetail> => apiDelete<ResourceDetail>(`/resources/${id}`);
 
@@ -175,6 +252,9 @@ export const fetchResourceDetail = (id: string, signal?: AbortSignal): Promise<R
 export const updateResourceMetadata = (id: string, input: ResourceMetadataInput): Promise<ResourceDetail> =>
   apiPatch<ResourceDetail>(`/resources/${id}`, input);
 
+export const moveResourceToFolder = (id: string, folderId: string | null): Promise<ResourceDetail> =>
+  apiPatch<ResourceDetail>(`/resources/${id}`, { folderId });
+
 export const uploadResourceVersion = async (
   id: string,
   file: File,
@@ -202,7 +282,7 @@ export const uploadResourceVersion = async (
   const form = new FormData();
   form.set("file", file);
 
-  return sendFileForm<ResourceVersionUploadResult>(`/resources/${id}/versions`, form, file);
+  return sendFileForm<ResourceVersionUploadResult>(`/resources/${id}/versions`, form, file, onProgress);
 };
 
 export interface SaveResourceSharingInput {

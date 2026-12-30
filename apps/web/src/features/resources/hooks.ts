@@ -8,6 +8,7 @@ import {
   fetchResourceList,
   fetchTeacherPlatformResources,
   fetchResourceDetail,
+  moveResourceToFolder,
   saveResourceSharing,
   shareResources,
   changeResourceVisibility,
@@ -30,7 +31,8 @@ import type { SaveResourceSharingInput } from "./api";
 export const resourceKeys = {
   all: ["resources"] as const,
   mine: ["resources", "mine"] as const,
-  mineByState: (state?: ResourceState) => ["resources", "mine", state ?? "all"] as const,
+  mineByState: (state?: ResourceState, folderId?: string) =>
+    ["resources", "mine", state ?? "all", folderId ?? "all"] as const,
   list: (filters: object) => ["resources", "list", filters] as const,
   detail: (id: string) => ["resources", "detail", id] as const,
 };
@@ -38,19 +40,21 @@ export const resourceKeys = {
 export const useUploadResource = () => {
   const queryClient = useQueryClient();
 
-  return useMutation<ResourceUploadResult, unknown, { input: ResourceUploadInput; file: File }>({
+  return useMutation<ResourceUploadResult, unknown, { input: ResourceUploadInput & { folderId?: string }; file: File }>({
     mutationFn: ({ input, file }) => uploadResource(input, file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: resourceKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["folders"] });
       toast.success("Resource uploaded");
     },
   });
 };
 
-export const useMyResources = (state?: ResourceState) =>
+export const useMyResources = (state?: ResourceState, folderId?: string, enabled = true) =>
   useQuery<ResourceListItem[]>({
-    queryKey: resourceKeys.mineByState(state),
-    queryFn: () => fetchMyResources(state),
+    queryKey: resourceKeys.mineByState(state, folderId),
+    queryFn: () => fetchMyResources(state, folderId),
+    enabled,
   });
 
 export const useResourceDetail = (id: string) =>
@@ -75,6 +79,20 @@ export const useTeacherPlatformResources = (filters: ResourceListFilters, enable
     enabled,
     placeholderData: (previous) => previous,
   });
+
+export const useMoveResourceToFolder = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation<ResourceDetail, unknown, { id: string; folderId: string | null }>({
+    mutationFn: ({ id, folderId }) => moveResourceToFolder(id, folderId),
+    onSuccess: (resource, input) => {
+      void queryClient.invalidateQueries({ queryKey: resourceKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["folders"] });
+      void queryClient.invalidateQueries({ queryKey: resourceKeys.detail(resource.id) });
+      toast.success(input.folderId ? "Moved to folder" : "Removed from folder");
+    },
+  });
+};
 
 export const useUpdateResourceMetadata = () => {
   const queryClient = useQueryClient();
