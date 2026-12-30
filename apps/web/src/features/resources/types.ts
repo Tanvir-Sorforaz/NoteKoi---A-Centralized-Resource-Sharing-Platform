@@ -41,6 +41,7 @@ export interface ResourceListItem {
   semesterCourseId?: string | null;
   categoryId?: string | null;
   category?: string | null;
+  folderId?: string | null;
   pendingDeletionRequestId?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -84,6 +85,7 @@ export interface ResourceListFilters {
   audience?: ResourceAudience;
   collegeId?: string;
   departmentId?: string;
+  sessionId?: string;
   courseId?: string;
   semesterCourseId?: string;
   categoryId?: string;

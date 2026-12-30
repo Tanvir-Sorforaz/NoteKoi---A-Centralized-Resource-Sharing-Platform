@@ -173,16 +173,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <nav className="hidden items-center gap-1 min-[1100px]:flex" aria-label="Public navigation">
                 <Link
                   href="/search"
+                  aria-current={pathname === "/search" ? "page" : undefined}
                   className={cn(
                     "bs-pill-link",
-                    (pathname === "/search" || pathname.startsWith("/courses")) && "active",
+                    pathname === "/search" && "active bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
                   )}
                 >
-                  Browse public resources
+                  Browse
+                </Link>
+                <Link
+                  href="/colleges"
+                  aria-current={pathname.startsWith("/colleges") ? "page" : undefined}
+                  className={cn(
+                    "bs-pill-link",
+                    pathname.startsWith("/colleges") && "active bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
+                >
+                  Colleges
                 </Link>
                 <Link
                   href="/help"
-                  className={cn("bs-pill-link", pathname === "/help" && "active")}
+                  aria-current={pathname === "/help" ? "page" : undefined}
+                  className={cn(
+                    "bs-pill-link",
+                    pathname === "/help" && "active bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
                 >
                   Help
                 </Link>
@@ -248,10 +263,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <X className="size-5" />
                   </button>
                 </div>
-                <Link href="/search" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                <Link
+                  href="/search"
+                  className={cn(
+                    "bs-sheet-link",
+                    pathname === "/search" && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
+                  onClick={() => setDrawerOpen(false)}
+                >
                   Browse public resources
                 </Link>
-                <Link href="/help" className="bs-sheet-link" onClick={() => setDrawerOpen(false)}>
+                <Link
+                  href="/colleges"
+                  className={cn(
+                    "bs-sheet-link",
+                    pathname.startsWith("/colleges") && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  Colleges
+                </Link>
+                <Link
+                  href="/help"
+                  className={cn(
+                    "bs-sheet-link",
+                    pathname === "/help" && "bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+                  )}
+                  onClick={() => setDrawerOpen(false)}
+                >
                   Help
                 </Link>
                 <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[var(--border-c)] pt-3">
@@ -345,7 +384,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } else if (user.type === "TEACHER") {
     primaryNav = [
       { href: "/dashboard", label: "Dashboard", icon: Home, active: pathname === "/dashboard" },
-      { href: firstSemesterHref, label: "Semesters", icon: LayoutGrid, active: pathname.startsWith("/semesters") || pathname.startsWith("/courses") },
       { href: "/my-files", label: "My files", icon: FolderOpen, active: pathname === "/my-files" },
       { href: "/published", label: "Published", icon: Send, active: pathname === "/published" },
     ];
