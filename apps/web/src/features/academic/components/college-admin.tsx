@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { StatePanel } from "@/components/state-panel";
+import { LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -40,8 +41,8 @@ export function CollegeAdmin() {
       </div>
 
       {colleges.isPending ? <LoadingState label="Loading colleges…" /> : null}
-      {colleges.isError ? <ErrorState title="Could not load colleges" description={getErrorMessage(colleges.error)} onRetry={() => void colleges.refetch()} /> : null}
-      {colleges.data?.length === 0 ? <EmptyState title="No colleges found" description="Create a college to get started." /> : null}
+      {colleges.isError ? <StatePanel variant="error" title="Could not load colleges" description={getErrorMessage(colleges.error)} action={<Button type="button" variant="outline" onClick={() => void colleges.refetch()}>Retry</Button>} /> : null}
+      {colleges.data?.length === 0 ? <StatePanel variant="library" title="No colleges found" description="Create a college to begin structuring departments, sessions, and Sub Admins." action={<Button type="button" onClick={() => setDialog("create")}><Plus aria-hidden="true" /> New college</Button>} /> : null}
       {colleges.data && colleges.data.length > 0 ? (
         <>
           <div className={styles.table} role="table" aria-label="Colleges">

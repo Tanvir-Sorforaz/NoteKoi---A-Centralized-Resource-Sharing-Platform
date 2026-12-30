@@ -3,26 +3,40 @@ import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-semibold leading-none whitespace-nowrap transition-colors",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground",
-        secondary: "border-transparent bg-secondary text-secondary-foreground",
-        outline: "text-foreground",
-        success: "border-transparent bg-emerald-100 text-emerald-800",
-        warning: "border-transparent bg-amber-100 text-amber-900",
-        destructive: "border-transparent bg-red-100 text-red-800",
+        default: "border-transparent bg-[var(--active-nav-bg)] text-[var(--active-nav-fg)]",
+        secondary: "border-[var(--control)] bg-[var(--app)] text-[var(--text-2)]",
+        outline: "border-[var(--control)] bg-transparent text-[var(--text-2)]",
+        planned: "border-dashed border-[var(--dashed)] bg-transparent text-[var(--text-2)]",
+        success: "border-transparent bg-[var(--success-tint)] text-[var(--success-c)]",
+        warning: "border-transparent bg-[var(--notice)] text-[var(--warning-c)]",
+        destructive: "border-transparent bg-[var(--danger-tint)] text-[var(--danger-c)]",
+        koi: "border-transparent bg-[var(--alert-tint)] text-[var(--alert)]",
       },
     },
     defaultVariants: { variant: "default" },
   },
 );
 
-export function Badge({
-  className,
-  variant,
-  ...props
-}: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+export interface BadgeProps
+  extends React.ComponentProps<"span">,
+    VariantProps<typeof badgeVariants> {
+  dot?: boolean;
+}
+
+export function Badge({ className, variant, dot = false, children, ...props }: BadgeProps) {
+  return (
+    <span className={cn(badgeVariants({ variant }), className)} {...props}>
+      {dot ? (
+        <span
+          aria-hidden="true"
+          className="size-1.5 shrink-0 rounded-full bg-current"
+        />
+      ) : null}
+      {children}
+    </span>
+  );
 }

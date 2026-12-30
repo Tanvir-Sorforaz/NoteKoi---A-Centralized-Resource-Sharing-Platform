@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useMe } from "@/features/auth/hooks/use-auth";
+import { StatePanel } from "@/components/state-panel";
 import { useAddTeacherCourse, useCatalogEntries, useFixedSemesters, useRemoveTeacherCourse, useSessionList, useTeacherCourses } from "@/features/academic/hooks";
 import type { TeacherCourseView } from "@/features/academic/types";
 import { useMyResources, useResourceDetail, useShareResources, useUpdateResourceMetadata, useUploadResource, useUploadResourceVersion } from "@/features/resources/hooks";
@@ -158,14 +159,14 @@ export function TeacherMyFiles() {
       </header>
 
       {teacherCourses.isPending || semesters.isPending ? <div className="space-y-2" aria-label="Loading courses"><div className="h-10 animate-pulse rounded-lg bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-muted" /></div> : null}
-      {teacherCourses.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(teacherCourses.error)}</p> : null}
-      {!teacherCourses.isPending && courses.length === 0 ? <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground"><p>Add the courses you teach to start uploading.</p><Button variant="outline" className="mt-3 border-dashed" disabled={pendingVerification} onClick={openAddCourse}>+ Add course</Button></div> : null}
+      {teacherCourses.isError ? <StatePanel variant="error" title="Could not load courses" description={getErrorMessage(teacherCourses.error)} action={<Button type="button" variant="outline" onClick={() => void teacherCourses.refetch()}>Retry</Button>} /> : null}
+      {!teacherCourses.isPending && courses.length === 0 ? <StatePanel variant="library" title="Add the courses you teach" description="Link your courses to organize private files, upload new versions, and share with batches." action={<Button variant="outline" className="border-dashed" disabled={pendingVerification} onClick={openAddCourse}>+ Add course</Button>} /> : null}
 
       {activeCourse ? <>
         <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Courses">
           {courses.map((entry) => <div key={entry.id} className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 ${entry.id === activeCourse.id ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>
             <button type="button" role="tab" aria-selected={entry.id === activeCourse.id} onClick={() => { setActiveCourseId(entry.id); setSelectedIds([]); }} className="min-w-0 max-w-48 px-1 text-left">
-              <span className="block truncate text-[13px] font-semibold">{entry.courseName}</span><span className="block truncate text-[11px] opacity-80">Semester {entry.semesterNumber}, {entry.departmentName}</span>
+              <span className="block truncate text-[13px] font-semibold">{entry.courseName}</span><span className="block truncate text-xs opacity-85">Semester {entry.semesterNumber}, {entry.departmentName}</span>
             </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Course actions for ${entry.courseName}`} disabled={pendingVerification} className="size-5 shrink-0 rounded-full text-current"><MoreHorizontal aria-hidden className="size-4" /></Button></DropdownMenuTrigger>
@@ -190,9 +191,9 @@ export function TeacherMyFiles() {
           </div>
           {resources.isPending ? <div className="space-y-3 p-4"><div className="h-10 animate-pulse rounded bg-muted" /><div className="h-10 animate-pulse rounded bg-muted" /></div> : null}
           {resources.isError ? <div role="alert" className="p-5 text-sm text-destructive">{getErrorMessage(resources.error)}</div> : null}
-          {!resources.isPending && !resources.isError && rows.length === 0 ? <div className="flex flex-col items-center gap-3 p-8 text-center text-sm text-muted-foreground"><p>No files in this course yet.</p><Button variant="outline" disabled={pendingVerification} onClick={() => setUploadOpen(true)}><UploadCloud aria-hidden /> Upload</Button></div> : null}
+          {!resources.isPending && !resources.isError && rows.length === 0 ? <div className="p-4"><StatePanel variant="upload" className="border-0 py-8" title={courseResources.length === 0 ? "No files in this course yet" : "No files match your filter"} description={courseResources.length === 0 ? "New teacher uploads start as Private until you share them with a batch or everyone." : "Try clearing your search or changing the audience filter."} action={courseResources.length === 0 ? <Button variant="outline" disabled={pendingVerification} onClick={() => setUploadOpen(true)}><UploadCloud aria-hidden /> Upload</Button> : <Button variant="outline" onClick={() => { setSearch(""); setAudienceFilter("ALL"); }}>Clear filters</Button>} /></div> : null}
           {rows.length ? <>
-            <div className={`grid ${fileGrid(selectMode)} items-center gap-1 border-b bg-muted/40 px-2 py-2 text-[9px] font-semibold uppercase text-muted-foreground sm:gap-2 sm:px-4 sm:text-[11px]`}>
+            <div className={`hidden ${fileGrid(selectMode)} items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground sm:grid`}>
               {selectMode ? <span /> : null}<span>File</span><span className="text-center">Audience</span><span className="text-center">Date added</span><span className="text-center">Size</span><span />
             </div>
             {rows.map((resource) => <TeacherMyFileRow key={resource.id} resource={resource} canManage={!pendingVerification} selectMode={selectMode} selected={selectedIds.includes(resource.id)} onToggleSelected={() => toggleSelected(resource.id)} onManageBatches={() => setManageBatchesResourceId(resource.id)} onVisibilityAction={(action) => setAudienceDialog({ resources: [resource], action })} />)}
@@ -200,9 +201,9 @@ export function TeacherMyFiles() {
         </div>
       </> : null}
 
-      {selectedIds.length ? <div className="fixed inset-x-3 bottom-20 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-[#1B1B1F] px-4 py-2.5 text-white shadow-lg md:inset-x-auto md:bottom-4 md:left-[calc(var(--sidebar-width)+20px)] md:right-5 md:flex-nowrap">
-        <div className="flex shrink-0 items-center gap-2"><strong className="whitespace-nowrap text-sm">{selectedIds.length} {selectedIds.length === 1 ? "file" : "files"} selected</strong><Button variant="ghost" size="sm" className="text-white" onClick={() => setSelectedIds(rows.map((row) => row.id))}>Select all</Button><Button variant="ghost" size="sm" className="text-white" onClick={() => { setSelectedIds([]); setSelectMode(false); }}>Clear</Button></div>
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-1"><Button disabled={pendingVerification || !activeCourse} onClick={() => activeCourse && setBatchDialog({ resourceIds: selectedIds, departmentId: activeCourse.departmentId })} className="min-w-0 bg-primary text-primary-foreground"><span className="truncate">Give permission to batches</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More selection actions" className="shrink-0 text-white"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" collisionPadding={8}><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PLATFORM")}>Make visible to everyone</DropdownMenuItem><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PRIVATE")}>Make private</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+      {selectedIds.length ? <div className="fixed inset-x-3 bottom-20 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-foreground px-4 py-2.5 text-background shadow-lg md:inset-x-auto md:bottom-4 md:left-[calc(var(--sidebar-width)+20px)] md:right-5 md:flex-nowrap">
+        <div className="flex shrink-0 items-center gap-2"><strong className="whitespace-nowrap text-sm nk-tabular">{selectedIds.length} {selectedIds.length === 1 ? "file" : "files"} selected</strong><Button variant="ghost" size="sm" className="text-background hover:bg-background/15 hover:text-background" onClick={() => setSelectedIds(rows.map((row) => row.id))}>Select all</Button><Button variant="ghost" size="sm" className="text-background hover:bg-background/15 hover:text-background" onClick={() => { setSelectedIds([]); setSelectMode(false); }}>Clear</Button></div>
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1"><Button disabled={pendingVerification || !activeCourse} onClick={() => activeCourse && setBatchDialog({ resourceIds: selectedIds, departmentId: activeCourse.departmentId })} className="min-w-0 bg-primary text-primary-foreground"><span className="truncate">Give permission to batches</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More selection actions" className="shrink-0 text-background hover:bg-background/15 hover:text-background"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" collisionPadding={8}><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PLATFORM")}>Make visible to everyone</DropdownMenuItem><DropdownMenuItem disabled={pendingVerification} onSelect={() => updateSelectedVisibility("PRIVATE")}>Make private</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
       </div> : null}
       {batchDialog ? <TeacherBatchDialog resourceIds={batchDialog.resourceIds} departmentId={batchDialog.departmentId} onClose={() => setBatchDialog(null)} onSaved={() => { setBatchDialog(null); setSelectedIds([]); setSelectMode(false); }} /> : null}
       {manageBatchesResourceId ? <ManageBatchesDialog resourceId={manageBatchesResourceId} onClose={() => setManageBatchesResourceId("")} /> : null}
@@ -286,12 +287,12 @@ function TeacherMyFileRow({ resource, canManage, selectMode, selected, onToggleS
     <article className={`grid ${fileGrid(selectMode)} min-w-0 items-center gap-1 border-t px-2 py-2.5 sm:gap-2 sm:px-4 sm:py-3`}>
       {selectMode ? <input type="checkbox" aria-label={`Select ${resource.title}`} checked={selected} onChange={onToggleSelected} className="size-[18px] justify-self-center accent-primary" /> : null}
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-        <span className={`grid size-[38px] shrink-0 place-items-center rounded-lg text-[10px] font-bold ${fileTypeStyle[fileType(resource)] ?? "bg-muted text-muted-foreground"}`}>{fileType(resource)}</span>
-        <div className="min-w-0"><Link href={`/resources/${resource.id}`} className="block truncate text-xs font-semibold hover:underline sm:text-sm">{resource.title}</Link><span className="block truncate text-[10px] text-muted-foreground sm:text-xs">{fileType(resource)}</span></div>
+        <span className={`grid size-[38px] shrink-0 place-items-center rounded-lg text-xs font-bold ${fileTypeStyle[fileType(resource)] ?? "bg-muted text-muted-foreground"}`}>{fileType(resource)}</span>
+        <div className="min-w-0"><Link href={`/resources/${resource.id}`} className="block truncate text-xs font-semibold hover:underline sm:text-sm">{resource.title}</Link><span className="block truncate text-xs text-muted-foreground">{fileType(resource)}</span></div>
       </div>
-      <span className={`flex min-w-0 max-w-full justify-center truncate rounded-full px-1 py-1 text-[9px] sm:px-2 sm:text-xs ${share.tone}`} title={resource.audience === "PERMITTED" ? detail.data?.grants.map((grant) => grant.sessionName).join(", ") : share.label}>{share.label}{resource.audience === "PERMITTED" ? `: ${detail.data?.grants.map((grant) => grant.sessionName).join(", ") || "Loading batches"}` : ""}</span>
-      <span className="flex justify-center text-center text-[10px] text-muted-foreground sm:text-xs">{displayDate(resource.createdAt)}</span>
-      <span className="flex justify-center text-center text-[10px] text-muted-foreground sm:text-xs">{resource.sizeBytes ? `${(resource.sizeBytes / 1024 / 1024).toFixed(1)} MB` : "—"}</span>
+      <span className={`flex min-w-0 max-w-full justify-center truncate rounded-full px-2 py-1 text-xs ${share.tone}`} title={resource.audience === "PERMITTED" ? detail.data?.grants.map((grant) => grant.sessionName).join(", ") : share.label}>{share.label}{resource.audience === "PERMITTED" ? `: ${detail.data?.grants.map((grant) => grant.sessionName).join(", ") || "Loading batches"}` : ""}</span>
+      <span className="flex justify-center text-center text-xs text-muted-foreground nk-tabular">{displayDate(resource.createdAt)}</span>
+      <span className="flex justify-center text-center text-xs text-muted-foreground nk-tabular">{resource.sizeBytes ? `${(resource.sizeBytes / 1024 / 1024).toFixed(1)} MB` : "—"}</span>
       <div className="flex justify-center"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${resource.title}`} disabled={!canManage} className="size-8"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" collisionPadding={8}>
         <DropdownMenuItem onSelect={() => { setTitle(resource.title); setTags(resource.tags.join(", ")); setError(""); setDialog("edit"); }}>Edit details</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => { setError(""); setDialog("version"); }}>Upload new version</DropdownMenuItem>
@@ -360,7 +361,7 @@ function TeacherBatchDialog({ resourceIds, departmentId, onClose, onSaved }: {
         {!loadingDetails && !sessions.isPending && !sessions.isError && !sessions.data?.length ? <p className="py-4 text-sm text-muted-foreground">No batches found.</p> : null}
         {!loadingDetails && !sessions.isPending ? [...(sessions.data ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((session) => {
           const alreadyShared = sharedByAll.includes(session.id);
-          return <label key={session.id} className={`flex min-h-10 items-center gap-3 border-b last:border-0 ${alreadyShared ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer"}`}><input type="checkbox" checked={selectedIds.includes(session.id)} disabled={alreadyShared || pending} onChange={() => toggleSession(session.id)} className="size-[18px] shrink-0 accent-[#3B4CCA]" /><span className="min-w-0 flex-1 truncate text-sm">{session.name}</span>{alreadyShared ? <span className="shrink-0 text-xs text-muted-foreground">Already shared</span> : null}</label>;
+          return <label key={session.id} className={`flex min-h-10 items-center gap-3 border-b last:border-0 ${alreadyShared ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer"}`}><input type="checkbox" checked={selectedIds.includes(session.id)} disabled={alreadyShared || pending} onChange={() => toggleSession(session.id)} className="size-[18px] shrink-0 accent-primary" /><span className="min-w-0 flex-1 truncate text-sm">{session.name}</span>{alreadyShared ? <span className="shrink-0 text-xs text-muted-foreground">Already shared</span> : null}</label>;
         }) : null}
         {sessions.isError ? <p role="alert" className="py-3 text-sm text-destructive">{getErrorMessage(sessions.error)}</p> : null}
       </div>
@@ -371,9 +372,9 @@ function TeacherBatchDialog({ resourceIds, departmentId, onClose, onSaved }: {
 }
 
 const fileTypeStyle: Record<string, string> = {
-  PPTX: "bg-[#FFE9D6] text-[#B4540A]",
-  PDF: "bg-[#FBE7E7] text-[#A32020]",
-  DOCX: "bg-[#E3EEFF] text-[#1F5FBF]",
+  PPTX: "bg-[hsl(var(--tile-pptx-bg))] text-[hsl(var(--tile-pptx-fg))]",
+  PDF: "bg-[hsl(var(--tile-pdf-bg))] text-[hsl(var(--tile-pdf-fg))]",
+  DOCX: "bg-[hsl(var(--tile-docx-bg))] text-[hsl(var(--tile-docx-fg))]",
 };
 
 const fileGrid = (selectMode: boolean) => selectMode

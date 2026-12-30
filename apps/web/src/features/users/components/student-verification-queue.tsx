@@ -2,14 +2,26 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { EmptyState, ErrorState, LoadingState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { BlueShelfEmptyState } from "@/components/empty-state";
+import { QueueClearIllustration } from "@/components/illustrations/blue-shelf-illustrations";
+import { StatePanel } from "@/components/state-panel";
+import { LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeaderCell,
+  DataTableRow,
+  Panel,
+  PanelToolbar,
+} from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/api";
 import type { ProfileVerificationStatus } from "@/features/auth/types";
-import { formatDate, formatDateTime, verificationLabel, verificationVariant } from "../format";
+import { formatDate, verificationLabel } from "../format";
 import { useApproveStudent, useRejectStudent, useStudentVerifications } from "../hooks";
 import type { StudentVerificationItem } from "../types";
 import { RejectForm } from "./reject-form";
@@ -20,17 +32,21 @@ const STATUS_OPTIONS: { value: ProfileVerificationStatus; label: string }[] = [
   { value: "REJECTED", label: "Rejected" },
 ];
 
-/** S2-F3 — CR / Co-CR queue for the students of their own batch. */
+const statusTone = (status: ProfileVerificationStatus) => {
+  if (status === "ACTIVE") return "success" as const;
+  if (status === "REJECTED") return "danger" as const;
+  return "warning" as const;
+};
+
+/** CR / Co-CR queue for students of their own batch inside a unified Panel + DataTable. */
 export function StudentVerificationQueue() {
   const [status, setStatus] = useState<ProfileVerificationStatus>("PENDING_VERIFICATION");
   const queue = useStudentVerifications({ status });
+  const count = queue.data?.length ?? 0;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Only students of your own batch appear here — the API narrows the queue for you.
-        </p>
+    <Panel>
+      <PanelToolbar>
         <div className="w-full sm:w-48">
           <Select
             aria-label="Filter students by status"
@@ -44,19 +60,35 @@ export function StudentVerificationQueue() {
             ))}
           </Select>
         </div>
-      </div>
+        <span className="text-[13px] font-semibold text-[var(--text-3)] tnum" role="status">
+          {queue.isPending ? "Loading…" : `${count} ${count === 1 ? "student" : "students"}`}
+        </span>
+      </PanelToolbar>
 
-      {queue.isPending ? <LoadingState label="Loading the student queue…" /> : null}
+      {queue.isPending ? (
+        <div className="p-5">
+          <LoadingState label="Loading the student queue…" />
+        </div>
+      ) : null}
       {queue.isError ? (
-        <ErrorState
-          title="Could not load the student queue"
-          description={queue.error instanceof Error ? queue.error.message : undefined}
-          onRetry={() => void queue.refetch()}
-        />
+        <div className="p-6">
+          <StatePanel
+            variant="error"
+            className="border-0 p-4"
+            title="Could not load the student queue"
+            description={queue.error instanceof Error ? queue.error.message : "Check your connection and try again."}
+            action={
+              <Button type="button" variant="secondary" onClick={() => void queue.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
       ) : null}
       {queue.data && queue.data.length === 0 ? (
-        <EmptyState
-          title={status === "PENDING_VERIFICATION" ? "No student is waiting" : "Nothing here"}
+        <BlueShelfEmptyState
+          illustration={<QueueClearIllustration />}
+          title={status === "PENDING_VERIFICATION" ? "No student is waiting" : "Nothing in this view"}
           description={
             status === "PENDING_VERIFICATION"
               ? "New registrations of your batch will show up in this list."
@@ -65,14 +97,26 @@ export function StudentVerificationQueue() {
         />
       ) : null}
 
-      <ul className="flex flex-col gap-3">
-        {queue.data?.map((item) => (
-          <li key={item.profileId}>
-            <StudentRow item={item} />
-          </li>
-        ))}
-      </ul>
-    </div>
+      {queue.data && queue.data.length > 0 ? (
+        <DataTable>
+          <DataTableHead>
+            <tr>
+              <DataTableHeaderCell>Student</DataTableHeaderCell>
+              <DataTableHeaderCell>Reg no</DataTableHeaderCell>
+              <DataTableHeaderCell>Email</DataTableHeaderCell>
+              <DataTableHeaderCell>Registered</DataTableHeaderCell>
+              <DataTableHeaderCell>Status</DataTableHeaderCell>
+              <DataTableHeaderCell className="text-right">Decision</DataTableHeaderCell>
+            </tr>
+          </DataTableHead>
+          <DataTableBody>
+            {queue.data.map((item) => (
+              <StudentRow key={item.profileId} item={item} />
+            ))}
+          </DataTableBody>
+        </DataTable>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -101,54 +145,63 @@ function StudentRow({ item }: { item: StudentVerificationItem }) {
   const isPending = item.verificationStatus === "PENDING_VERIFICATION";
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <p className="font-medium">
-              {item.name} <span className="text-muted-foreground">· {item.regNo}</span>
-            </p>
-            <p className="text-sm text-muted-foreground">{item.email}</p>
-            <p className="text-sm text-muted-foreground">
-              {item.college.name} · {item.department.name} · {item.session.name}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Registered {formatDate(item.registeredAt)} ·{" "}
-              {item.emailVerifiedAt ? `Email verified ${formatDateTime(item.emailVerifiedAt)}` : "Email not verified"}
-            </p>
+    <>
+      <DataTableRow>
+        <DataTableCell>
+          <div className="min-w-0">
+            <p className="font-semibold text-[var(--ink)]">{item.name}</p>
+            <p className="truncate text-[13px] text-[var(--text-3)]">{item.email}</p>
           </div>
-          <div className="flex flex-col items-end gap-1">
-            <Badge variant={verificationVariant(item.verificationStatus)}>
-              {verificationLabel(item.verificationStatus)}
-            </Badge>
-            {!item.emailVerifiedAt ? <Badge variant="secondary">Email pending</Badge> : null}
-          </div>
-        </div>
-
-        {item.rejectedReason ? (
-          <p className="text-sm text-destructive">Rejected reason: {item.rejectedReason}</p>
-        ) : null}
-
-        {isPending ? (
-          isRejecting ? (
+        </DataTableCell>
+        <DataTableCell className="tnum whitespace-nowrap text-[var(--text-2)]">
+          {item.regNo}
+        </DataTableCell>
+        <DataTableCell>
+          <Chip tone={item.emailVerifiedAt ? "success" : "warning"} dot>
+            {item.emailVerifiedAt ? "Email verified" : "Email pending"}
+          </Chip>
+        </DataTableCell>
+        <DataTableCell className="tnum whitespace-nowrap text-[var(--text-2)]">
+          {formatDate(item.registeredAt)}
+        </DataTableCell>
+        <DataTableCell>
+          <Chip tone={statusTone(item.verificationStatus)} dot>
+            {verificationLabel(item.verificationStatus)}
+          </Chip>
+        </DataTableCell>
+        <DataTableCell className="text-right">
+          {isPending ? (
+            <div className="inline-flex items-center justify-end gap-2">
+              <Button size="sm" onClick={handleApprove} disabled={approve.isPending}>
+                {approve.isPending ? "Approving…" : "Approve"}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="text-[var(--alert)] hover:border-[var(--alert)] hover:bg-[var(--danger-tint)]"
+                onClick={() => setIsRejecting((v) => !v)}
+                disabled={reject.isPending}
+              >
+                Reject
+              </Button>
+            </div>
+          ) : (
+            <span className="text-[13px] text-[var(--text-3)]">—</span>
+          )}
+        </DataTableCell>
+      </DataTableRow>
+      {isPending && isRejecting ? (
+        <tr className="bg-[var(--app)]/50">
+          <td colSpan={6} className="px-5 py-4">
             <RejectForm
               title={`Reject ${item.name}`}
               isPending={reject.isPending}
               onCancel={() => setIsRejecting(false)}
               onSubmit={handleReject}
             />
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={handleApprove} disabled={approve.isPending}>
-                {approve.isPending ? "Approving…" : "Approve"}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setIsRejecting(true)} disabled={reject.isPending}>
-                Reject
-              </Button>
-            </div>
-          )
-        ) : null}
-      </CardContent>
-    </Card>
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 }

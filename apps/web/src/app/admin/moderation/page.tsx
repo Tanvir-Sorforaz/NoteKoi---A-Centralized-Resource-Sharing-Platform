@@ -3,7 +3,7 @@ import { ModerationQueue } from "@/features/moderation/components/moderation-que
 
 export default function ModerationPage() {
   return (
-    <RequireRole roles={["CR", "CO_CR", "SUB_ADMIN"]}>
+    <RequireRole roles={["CR", "CO_CR"]}>
       <ModerationQueue />
     </RequireRole>
   );

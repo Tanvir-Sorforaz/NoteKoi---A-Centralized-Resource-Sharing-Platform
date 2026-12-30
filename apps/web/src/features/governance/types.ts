@@ -1,3 +1,5 @@
+import type { ResourceAudience, ResourceState, ResourceType } from "@/features/resources/types";
+
 export interface GovernanceActionResult {
   resourceId: string;
   action: "CANCELED" | "FLAGGED" | "REQUESTED" | "DELETED";
@@ -88,4 +90,34 @@ export interface AuditLogItem {
   targetId: string;
   justification: string | null;
   createdAt: string;
+}
+
+/** Resource fields a Platform Admin may override through `PATCH /admin/resources/:id`. */
+export interface OverrideResourcePatch {
+  title?: string;
+  description?: string | null;
+  tags?: string[];
+  resourceType?: ResourceType;
+  audience?: ResourceAudience;
+  state?: ResourceState;
+}
+
+export interface AdminResourceView {
+  id: string;
+  title: string;
+  description: string | null;
+  tags: string[];
+  resourceType: ResourceType;
+  audience: ResourceAudience;
+  state: ResourceState;
+  uploaderId: string;
+  currentVersionId: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminOverrideResult {
+  resource: AdminResourceView;
+  action: "RESOURCE_UPDATED" | "RESOURCE_SOFT_DELETED";
 }

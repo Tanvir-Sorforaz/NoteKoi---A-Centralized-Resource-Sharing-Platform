@@ -7,10 +7,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { NotebookIllustration } from "@/components/illustrations/blue-shelf-illustrations";
 import { FormField } from "@/components/form-field";
+import { PasswordInput } from "@/components/password-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useLogin } from "@/features/auth/hooks/use-auth";
 import { loginSchema, type LoginValues } from "@/features/auth/schemas";
@@ -84,10 +86,13 @@ export default function LoginPage() {
   });
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Sign in</CardTitle>
+    <div className="mx-auto flex w-full max-w-[480px] flex-col gap-4">
+      <Card className="shadow-[var(--shadow-elevated)]">
+        <CardHeader className="items-center gap-2 text-center">
+          <NotebookIllustration className="mb-1" />
+          <h1 className="font-display text-[32px] font-extrabold leading-[1.08] tracking-[-0.02em] text-[var(--ink)]">
+            Sign in
+          </h1>
           <CardDescription>Use the email you registered with.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -112,7 +117,7 @@ export default function LoginPage() {
             </FormField>
 
             <FormField id="login-password" label="Password" error={errors.password?.message}>
-              <Input id="login-password" type="password" autoComplete="current-password" {...register("password")} />
+              <PasswordInput id="login-password" autoComplete="current-password" {...register("password")} />
             </FormField>
 
             <Button type="submit" disabled={isSubmitting || login.isPending}>

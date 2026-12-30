@@ -2,18 +2,45 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .heading {
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.viewBar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
+.inlineFilter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inlineFilter > div {
+  width: 200px;
+}
+
+.inlineFilter select {
+  height: 40px;
+  font-size: 13px;
+}
+
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 10px;
   padding: 10px 12px;
@@ -22,25 +49,27 @@
   background: hsl(var(--card));
 }
 
+.toolbarSpacer { flex: 1; }
+.required { color: hsl(var(--destructive)); }
+
 .filter {
   display: flex;
   width: min(100%, 240px);
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   color: hsl(var(--muted-foreground));
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .filter select {
-  height: 32px;
+  height: 40px;
   width: 100%;
-  border-color: hsl(var(--primary));
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .table {
-  overflow: visible;
+  overflow: hidden;
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
   background: hsl(var(--card));
@@ -51,41 +80,85 @@
   display: grid;
   grid-template-columns: var(--admin-columns);
   align-items: center;
-  gap: 10px;
+  gap: 16px;
 }
 
 .tableHead {
-  min-height: 30px;
-  padding: 7px 14px;
+  min-height: 38px;
+  padding: 9px 16px;
   background: hsl(var(--surface-secondary));
   color: hsl(var(--muted-foreground));
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: .04em;
   text-transform: uppercase;
 }
 
 .tableRow {
-  min-height: 50px;
-  padding: 8px 14px;
+  min-height: 60px;
+  padding: 12px 16px;
   border-top: 1px solid hsl(var(--border));
   font-size: 13px;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.tableRow:hover {
+  background: hsl(var(--muted) / 35%);
 }
 
 .tableHead > *,
 .tableRow > * {
   min-width: 0;
-  justify-self: center;
-  text-align: center;
-}
-
-.tableHead > :first-child,
-.tableRow > :first-child {
   justify-self: start;
   text-align: left;
 }
 
+.tableHead > :last-child,
+.tableRow > :last-child {
+  justify-self: end;
+  text-align: right;
+}
+
+.departmentRow {
+  --admin-columns: minmax(140px, .85fr) minmax(0, 1.6fr) 110px 360px;
+}
+
+.sessionRow {
+  --admin-columns: minmax(150px, 1fr) 150px 150px 110px 320px;
+}
+
+.sessionRow .actions {
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .sessionTable { display: none; }
+  .mobileCards.sessionCards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    gap: 10px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .departmentRow {
+    --admin-columns: minmax(120px, .8fr) minmax(0, 1.2fr) 100px 230px;
+  }
+
+  .departmentRow .actionStack {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .departmentRow > :last-child {
+    justify-self: start;
+    text-align: left;
+  }
+}
+
 .primaryCell {
   overflow: hidden;
+  font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -95,7 +168,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 .dangerButton { border-color: hsl(var(--destructive) / 25%) !important; background: hsl(var(--card)) !important; color: hsl(var(--destructive)) !important; }
@@ -110,7 +183,7 @@
   width: fit-content;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
@@ -137,6 +210,11 @@
 
 .mobileCard h2 { font-size: 16px; font-weight: 600; }
 .mobileCard .actions { justify-content: flex-start; }
+
+.rowEnter {
+  animation: rowEnter var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--row-index, 0), 5) * 24ms);
+}
 
 .dialogBackdrop {
   position: fixed;
@@ -172,11 +250,14 @@
 .dialogForm { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
 .dialogField { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; }
 .dialogActions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
-.dialogError { padding: 8px 10px; border-left: 3px solid hsl(var(--destructive)); background: hsl(var(--danger-soft)); color: hsl(var(--destructive)); font-size: 13px; }
+.dialogError { padding: 8px 10px; border-left: 3px solid hsl(var(--destructive)); background: hsl(var(--danger-soft)); color: hsl(var(--destructive)); font-size: 13px; animation: errorIn var(--duration-fast) var(--ease-out) backwards; }
 
 @media (max-width: 767px) {
-  .heading { align-items: flex-start; }
+  .heading { flex-wrap: wrap; align-items: flex-start; }
   .heading > button { flex: none; }
+  .viewBar { align-items: stretch; }
+  .inlineFilter { width: 100%; }
+  .inlineFilter > div { flex: 1; width: auto; }
   .table { display: none; }
   .mobileCards { display: flex; flex-direction: column; gap: 10px; }
   .filter { width: 100%; }
@@ -184,45 +265,28 @@
   .dialog { width: 100%; max-height: 90dvh; overflow-y: auto; border-radius: 16px 16px 0 0; }
 }
 
-.tabs {
+.actionStack {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
-.tabs button {
-  min-height: 30px;
-  padding: 5px 12px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 999px;
-  background: hsl(var(--card));
-  color: hsl(var(--foreground));
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.tabs button.activeTab {
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-
-.actionStack {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-}
-
-.inlineError { width: 100%; color: hsl(var(--destructive)); font-size: 11px; }
+.inlineError { width: 100%; color: hsl(var(--destructive)); font-size: 12px; animation: errorIn var(--duration-fast) var(--ease-out) backwards; }
 .muted { color: hsl(var(--muted-foreground)); }
-.chipList { display: flex; flex-wrap: wrap; align-items: center; justify-self: center; gap: 5px; }
+.chipList { display: flex; flex-wrap: wrap; align-items: center; justify-self: start; gap: 6px; }
+.mobileCard .chipList { justify-content: flex-start; }
+.mobileCard .actionStack { flex-wrap: wrap; justify-content: flex-start; }
 .personCell { display: inline-flex; align-items: center; gap: 8px; text-align: left; }
 .personCell > span:last-child { display: flex; flex-direction: column; align-items: flex-start; }
 .avatar { width: 28px; height: 28px; display: grid; flex: none; place-items: center; border-radius: 999px; background: hsl(var(--purple-soft)); color: hsl(var(--purple)); font-size: 12px; font-weight: 600; }
 .collegeChecklist { display: flex; max-height: 320px; flex-direction: column; }
-.checklistRow { display: flex; min-height: 40px; align-items: center; gap: 9px; border-bottom: 1px solid hsl(var(--border)); font-size: 13px; cursor: pointer; }
+.checklistRow { display: flex; min-height: 40px; align-items: center; gap: 9px; margin: 0 -8px; padding: 0 8px; border-bottom: 1px solid hsl(var(--border)); border-radius: 8px; font-size: 13px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-out); }
+.checklistRow:has(input:checked) { background: hsl(var(--primary-soft) / 55%); }
+@media (hover: hover) and (pointer: fine) {
+  .checklistRow:hover { background: hsl(var(--muted) / 50%); }
+}
 .checklistRow input { accent-color: hsl(var(--primary)); }
 .checklistRow span:nth-child(2) { flex: 1; }
 .pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: hsl(var(--muted-foreground)); font-size: 12px; }
@@ -234,6 +298,16 @@
 @keyframes backdropIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes rowEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes errorIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes dialogIn {
@@ -254,5 +328,12 @@
   .dialogBackdrop,
   .dialog {
     animation: backdropIn 120ms ease-out both;
+  }
+
+  .rowEnter,
+  .inlineError,
+  .dialogError {
+    animation: backdropIn 120ms ease-out both;
+    animation-delay: 0ms;
   }
 }
