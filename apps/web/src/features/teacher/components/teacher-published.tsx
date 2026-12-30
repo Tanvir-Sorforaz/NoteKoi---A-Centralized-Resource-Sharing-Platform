@@ -3,7 +3,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { MoreHorizontal, X } from "lucide-react";
+import { Folder, MoreHorizontal, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/features/auth/hooks/use-auth";
 import { StatePanel } from "@/components/state-panel";
@@ -11,26 +11,41 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useSessionList } from "@/features/academic/hooks";
+import { useFolderGrants, useFolderTree } from "@/features/folders/hooks";
+import type { FolderTreeItem } from "@/features/folders/types";
 import { useChangeResourceVisibility, useMyResources, useResourceDetail } from "@/features/resources/hooks";
 import { deleteTeacherResource } from "@/features/resources/api";
 import type { ResourceAudience, ResourceListItem } from "@/features/resources/types";
 import { getErrorMessage } from "@/lib/api";
+import { buildFolderPathMap, flattenFolderTree, FolderSharingDialog } from "./teacher-folders-panel";
 
 type PublishedFilter = "ALL" | "PERMITTED" | "PLATFORM";
 
 export function TeacherPublished() {
   const me = useMe();
+  const canManage = me.data?.profile?.kind === "teacher" && me.data.profile.verificationStatus === "ACTIVE";
   const resources = useMyResources("APPROVED");
+  const folderTree = useFolderTree(undefined, canManage);
   const [filter, setFilter] = useState<PublishedFilter>("ALL");
   const [search, setSearch] = useState("");
+  const [sharingFolder, setSharingFolder] = useState<FolderTreeItem | null>(null);
   const published = (resources.data ?? []).filter((item) => item.audience === "PERMITTED" || item.audience === "PLATFORM");
   const term = search.trim().toLowerCase();
   const rows = published.filter((item) =>
     (filter === "ALL" || item.audience === filter) &&
     (!term || [item.title, item.course.name, item.department.name].some((value) => value.toLowerCase().includes(term))),
   );
+  const flatFolders = flattenFolderTree(folderTree.data ?? []);
+  const folderPaths = buildFolderPathMap(flatFolders);
+  const sharedFolders = (filter === "ALL" || filter === "PERMITTED")
+    ? flatFolders.filter((folder) => {
+        const hasGrants = (folder.grantCount ?? 0) > 0;
+        const path = (folderPaths.get(folder.id) ?? folder.name).toLowerCase();
+        return hasGrants && (!term || path.includes(term));
+      })
+    : [];
+  const totalSharedFolders = flatFolders.filter((folder) => (folder.grantCount ?? 0) > 0).length;
   const groups = [...new Set(rows.map((item) => item.course.name))];
-  const canManage = me.data?.profile?.kind === "teacher" && me.data.profile.verificationStatus === "ACTIVE";
 
   return <section className="space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">Published</h1></header>
@@ -42,14 +57,76 @@ export function TeacherPublished() {
     </div>
     {resources.isPending ? <div className="h-28 animate-pulse rounded-xl bg-muted" aria-label="Loading published files" /> : null}
     {resources.isError ? <StatePanel variant="error" title="Could not load published files" description={getErrorMessage(resources.error)} action={<Button type="button" variant="outline" onClick={() => void resources.refetch()}>Retry</Button>} /> : null}
-    {!resources.isPending && !resources.isError && published.length === 0 ? <StatePanel variant="library" title="No published files yet" description="Files you share with batches or publish to everyone appear here." action={<Button asChild variant="outline"><Link href="/my-files">Open My files</Link></Button>} /> : null}
-    {!resources.isPending && !resources.isError && published.length > 0 && rows.length === 0 ? <StatePanel variant="search" title="No files match this filter" description="Try clearing your search or switching audience tabs." action={<Button type="button" variant="outline" onClick={() => { setFilter("ALL"); setSearch(""); }}>Clear filters</Button>} /> : null}
+    {!resources.isPending && !resources.isError && published.length === 0 && totalSharedFolders === 0 ? <StatePanel variant="library" title="No published files yet" description="Files you share with batches or publish to everyone appear here." action={<Button asChild variant="outline"><Link href="/my-files">Open My files</Link></Button>} /> : null}
+    {!resources.isPending && !resources.isError && (published.length > 0 || totalSharedFolders > 0) && rows.length === 0 && sharedFolders.length === 0 ? <StatePanel variant="search" title="No files match this filter" description="Try clearing your search or switching audience tabs." action={<Button type="button" variant="outline" onClick={() => { setFilter("ALL"); setSearch(""); }}>Clear filters</Button>} /> : null}
+    {sharedFolders.length > 0 ? <section className="overflow-hidden rounded-xl border bg-card">
+      <h2 className="border-b px-4 py-3 text-sm font-semibold">Shared folders</h2>
+      <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_112px_40px] items-center gap-3 bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground md:grid"><span>Folder</span><span className="text-center">Files</span><span className="text-center">Shared with</span><span className="text-center">Updated</span><span /></div>
+      {sharedFolders.map((folder) => <PublishedFolderRow key={folder.id} folder={folder} pathLabel={folderPaths.get(folder.id) ?? folder.name} canManage={canManage} onManage={() => setSharingFolder(folder)} />)}
+    </section> : null}
     {groups.map((courseName) => <section key={courseName} className="overflow-hidden rounded-xl border bg-card">
       <h2 className="border-b px-4 py-3 text-sm font-semibold">{courseName}</h2>
       <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_112px_40px] items-center gap-3 bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground md:grid"><span>File</span><span className="text-center">Course</span><span className="text-center">Shared with</span><span className="text-center">Date added</span><span /></div>
       {rows.filter((item) => item.course.name === courseName).map((item) => <PublishedRow key={item.id} resource={item} canManage={canManage} />)}
     </section>)}
+    {sharingFolder ? <FolderSharingDialog folder={sharingFolder} onClose={() => setSharingFolder(null)} /> : null}
   </section>;
+}
+
+function PublishedFolderRow({ folder, pathLabel, canManage, onManage }: {
+  folder: FolderTreeItem;
+  pathLabel: string;
+  canManage: boolean;
+  onManage: () => void;
+}) {
+  const grants = useFolderGrants(folder.id);
+  const batchNames = (grants.data ?? []).map((grant) => grant.sessionName);
+
+  return (
+    <article className="grid grid-cols-[minmax(0,1fr)_36px] items-center gap-3 border-t px-4 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_112px_40px]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--border-c)] bg-[var(--app)] text-[var(--primary-c)]" aria-hidden="true">
+          <Folder className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <Link href="/my-files" className="block truncate text-sm font-semibold hover:underline">{pathLabel}</Link>
+          <span className="text-xs text-muted-foreground md:hidden">
+            {folder.resourceCount} {folder.resourceCount === 1 ? "file" : "files"} · {batchNames.join(", ") || "Shared folder"}
+          </span>
+        </div>
+      </div>
+      <span className="hidden text-center text-sm md:block nk-tabular">
+        {folder.resourceCount} {folder.resourceCount === 1 ? "file" : "files"}
+      </span>
+      <span className="hidden flex-wrap justify-center gap-1 md:flex">
+        {grants.isPending ? (
+          <span className="text-xs text-muted-foreground">Loading…</span>
+        ) : batchNames.length ? (
+          batchNames.map((name) => (
+            <span key={name} className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{name}</span>
+          ))
+        ) : (
+          <span className="text-xs text-muted-foreground">Shared</span>
+        )}
+      </span>
+      <span className="hidden text-center text-xs text-muted-foreground nk-tabular md:block">
+        {new Date(folder.updatedAt).toLocaleDateString()}
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" disabled={!canManage} aria-label={`Actions for ${folder.name}`}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onManage}>Manage batches</DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/my-files">Open in My files</Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </article>
+  );
 }
 
 function PublishedRow({ resource, canManage }: { resource: ResourceListItem; canManage: boolean }) {
@@ -73,7 +150,7 @@ function PublishedRow({ resource, canManage }: { resource: ResourceListItem; can
     <article className="grid grid-cols-[minmax(0,1fr)_36px] items-center gap-3 border-t px-4 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_112px_40px]">
       <div className="min-w-0"><Link href={`/resources/${resource.id}`} className="block truncate text-sm font-semibold hover:underline">{resource.title}</Link><span className="text-xs text-muted-foreground md:hidden">{resource.course.name} · {resource.audience === "PLATFORM" ? "Everyone" : batchNames.join(", ") || "Batches"}</span></div>
       <span className="hidden text-center text-sm md:block">{resource.course.name}</span>
-      <span className="hidden justify-center gap-1 md:flex">{resource.audience === "PLATFORM" ? <span className="rounded-full bg-[hsl(var(--success-soft))] px-3 py-1 text-xs text-[hsl(var(--success))]">Everyone</span> : batchNames.length ? batchNames.map((name) => <span key={name} className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{name}</span>) : <span className="text-xs text-muted-foreground">Loading…</span>}</span>
+      <span className="hidden justify-center gap-1 md:flex">{resource.audience === "PLATFORM" ? <span className="rounded-full bg-[hsl(var(--success-soft))] px-3 py-1 text-xs text-[hsl(var(--success))]">Everyone</span> : detail.isPending ? <span className="text-xs text-muted-foreground">Loading…</span> : batchNames.length ? batchNames.map((name) => <span key={name} className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{name}</span>) : <span className="text-xs text-muted-foreground">No batches</span>}</span>
       <span className="hidden text-center text-xs text-muted-foreground nk-tabular md:block">{new Date(resource.createdAt).toLocaleDateString()}</span>
       <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={!canManage} aria-label={`Actions for ${resource.title}`}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => setAudienceAction("manage")}>Manage batches</DropdownMenuItem>
